@@ -64,7 +64,7 @@ function analyseLevels(bars) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), [bars,setBars]=useState([]), [status,setStatus]=useState("Connecting to independent market feed…");
+  const host=useRef(null), chart=useRef(null), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…");
   const levels=analyseLevels(bars);
   useEffect(()=>{
     let alive=true, timer=null, current=[];
@@ -88,7 +88,8 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
     c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
     c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-    c.createIndicator("VOL");\n    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);\n    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+    c.createIndicator("VOL");
+    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);\n    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
     c.setDataLoader({getBars:({callback})=>callback(bars)});
     const ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
     return ()=>{ro.disconnect();dispose(host.current);chart.current=null;};
