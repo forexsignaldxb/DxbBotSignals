@@ -1,7 +1,45 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { init, dispose } from "klinecharts";
+import { init, dispose, registerIndicator } from "klinecharts";
+
+let customIndicatorsReady = false;
+function registerCustomIndicators() {
+  if (customIndicatorsReady) return;
+  registerIndicator({
+    name: "DXB_SUPERTREND", shortName: "Supertrend", series: "price", calcParams: [10, 3],
+    figures: [{ key: "up", title: "ST Up: ", type: "line" }, { key: "down", title: "ST Down: ", type: "line" }],
+    calc: (list, indicator) => {
+      const period=Number(indicator.calcParams?.[0]||10), mult=Number(indicator.calcParams?.[1]||3), out={};
+      let atr=0, upper=0, lower=0, trend=1;
+      list.forEach((k,i)=>{
+        const prev=list[i-1], tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
+        atr=i<period?((atr*i+tr)/(i+1)):((atr*(period-1)+tr)/period);
+        const mid=(k.high+k.low)/2, basicUpper=mid+mult*atr, basicLower=mid-mult*atr;
+        upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
+        lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
+        if(k.close>upper) trend=1; else if(k.close<lower) trend=-1;
+        out[k.timestamp]={up:trend===1?lower:null,down:trend===-1?upper:null};
+      });
+      return out;
+    }
+  });
+  registerIndicator({
+    name: "DXB_AUTO_FIB", shortName: "Auto Fib", series: "price", calcParams: [100],
+    figures: [0.236,0.382,0.5,0.618,0.786].map((v,i)=>({key:"f"+i,title:(v*100).toFixed(1)+"%: ",type:"line"})),
+    calc: (list, indicator) => {
+      const n=Math.min(list.length,Number(indicator.calcParams?.[0]||100));
+      const slice=list.slice(-n); if(!slice.length) return {};
+      const high=Math.max(...slice.map(x=>x.high)), low=Math.min(...slice.map(x=>x.low));
+      const bullish=slice[slice.length-1].close>=slice[0].close, range=high-low;
+      const ratios=[0.236,0.382,0.5,0.618,0.786];
+      const vals=ratios.map(r=>bullish?high-range*r:low+range*r);
+      const out={}; list.forEach(k=>{out[k.timestamp]={f0:vals[0],f1:vals[1],f2:vals[2],f3:vals[3],f4:vals[4]};});
+      return out;
+    }
+  });
+  customIndicatorsReady=true;
+}
 
 const PERIODS = {
   M1:{span:1,type:"minute"}, M5:{span:5,type:"minute"}, M15:{span:15,type:"minute"},
@@ -39,7 +77,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         if(alive){setBars(current);setStatus(current.length?"External market feed connected":"No market candles returned yet");}
       } catch(e) { if(alive) setStatus(e.message); }
     }
-    load(); timer=setInterval(load,15000);
+    load(); timer=setInterval(load,60000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,timeframe]);
   useEffect(()=>{
@@ -50,7 +88,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
     c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
     c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-    c.createIndicator("VOL");
+    c.createIndicator("VOL");\n    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);\n    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
     c.setDataLoader({getBars:({callback})=>callback(bars)});
     const ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
     return ()=>{ro.disconnect();dispose(host.current);chart.current=null;};
