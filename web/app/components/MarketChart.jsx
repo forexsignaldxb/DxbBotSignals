@@ -74,7 +74,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||body.message||"Market data is not configured");
         current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume||0)}));
-        if(alive){setBars(current);setStatus(current.length?"External market feed connected":"No market candles returned yet");}
+        if(alive){setPivot(body.pivot_points||null);setBars(current);setStatus(current.length?"External market feed connected":"No market candles returned yet");}
       } catch(e) { if(alive) setStatus(e.message); }
     }
     load(); timer=setInterval(load,60000);
@@ -93,7 +93,15 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     const ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
     return ()=>{ro.disconnect();dispose(host.current);chart.current=null;};
   },[symbol,timeframe]);
-  useEffect(()=>{if(chart.current) chart.current.setDataLoader({getBars:({callback})=>callback(bars)});},[bars]);
+  useEffect(()=>{
+    if(!chart.current) return;
+    chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
+    if(bars.length && pivot) {
+      Object.entries(pivot).forEach(([key,value])=>{
+        try { chart.current.createOverlay({name:"priceLine",points:[{timestamp:bars[bars.length-1].timestamp,value:Number(value)}],extendData:{name:key.toUpperCase()}}); } catch(e) {}
+      });
+    }
+  },[bars,pivot]);
   return <div style={{display:"grid",gap:12}}>
     <div style={{height:440,minHeight:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
@@ -104,6 +112,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>TAKE PROFIT</small><b style={{display:"block"}}>{levels.target.toFixed(5)}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>RISK / REWARD</small><b style={{display:"block"}}>1 : {levels.rr.toFixed(2)}</b></div>
     </div>}
+    {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (previous completed daily candle)</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
     {levels&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Automatic Fibonacci retracement</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{levels.fib.map(x=><span key={x.ratio} style={{fontSize:12,color:"#cbd5e1"}}>{(x.ratio*100).toFixed(1)}%: {x.price.toFixed(5)}</span>)}</div><small style={{display:"block",color:"#94a3b8",marginTop:8}}>Swing range: {levels.low.toFixed(5)} – {levels.high.toFixed(5)}</small></div>}
     <div style={{fontSize:12,color:"#94a3b8"}}>Automatic levels are analytical estimates, not guaranteed entries or safe trades. Confirm spread, volatility and broker pricing before acting.</div>
   </div>;
