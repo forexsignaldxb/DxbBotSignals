@@ -48,7 +48,7 @@ export default function Home() {
     if(pl.data?.length&&!selectedPlan){setSelectedPlan(pl.data[0].id);setAmount(String(pl.data[0].price));}
     if(pr.data?.role==="admin"){
       const [ap,all]=await Promise.all([
-        db.from("payments").select("*,profiles(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
+        db.from("payments").select("*,payer:profiles!payments_user_id_fkey(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
         db.from("plans").select("*").order("duration_days")
       ]);
       if(ap.error)throw ap.error;if(all.error)throw all.error;setPending(ap.data||[]);setPlans(all.data||[]);
