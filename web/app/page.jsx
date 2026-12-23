@@ -1,30 +1,150 @@
-async function getSignals() {
-  const base = process.env.NEXT_PUBLIC_API_URL;
-  if (!base) return {items:[], error:"Set NEXT_PUBLIC_API_URL to your Render API URL."};
-  try {
-    const r = await fetch(`${base}/v1/signals`, {cache:"no-store"});
-    if (!r.ok) throw new Error(`API returned ${r.status}`);
-    return await r.json();
-  } catch (e) { return {items:[], error:e.message}; }
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
+const db = url && key ? createClient(url, key) : null;
+const API = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
+const panel = {background:"#111827",border:"1px solid #263244",borderRadius:15,padding:18};
+const input = {width:"100%",boxSizing:"border-box",background:"#080d18",border:"1px solid #334155",borderRadius:9,padding:12,color:"#e5e7eb",marginTop:6};
+const button = {background:"#38bdf8",color:"#06111e",border:0,borderRadius:9,padding:"11px 15px",fontWeight:800,cursor:"pointer"};
+const muted = {color:"#94a3b8",fontSize:13};
+const timeframes = ["M1","M2","M3","M4","M5","M6","M10","M12","M15","M20","M30","H1","H2","H3","H4","H6","H8","H12","D1","W1","MN1"];
+
+function Chart({items=[]}) {
+  const data=items.slice(-80);
+  if(!data.length) return <div style={{...panel,color:"#94a3b8"}}>No candles received yet. Start the MT5 bridge on your Windows PC to populate this chart.</div>;
+  const W=900,H=300,p=18,lo=Math.min(...data.map(x=>+x.low)),hi=Math.max(...data.map(x=>+x.high)),span=hi-lo||1;
+  const y=v=>H-p-((+v-lo)/span)*(H-2*p),slot=(W-2*p)/data.length,bw=Math.max(2,slot*.55);
+  return <div style={{...panel,overflowX:"auto"}}><svg viewBox={"0 0 "+W+" "+H} style={{width:"100%",minWidth:480,height:"auto"}}>
+    {[0,1,2,3,4].map(i=><line key={i} x1={p} x2={W-p} y1={p+i*(H-2*p)/4} y2={p+i*(H-2*p)/4} stroke="#263244" strokeDasharray="3 5"/>)}
+    {data.map((c,i)=>{const x=p+i*slot+slot/2,up=+c.close>=+c.open,col=up?"#34d399":"#fb7185",top=y(Math.max(+c.open,+c.close)),bottom=y(Math.min(+c.open,+c.close));return <g key={i}><line x1={x} x2={x} y1={y(c.high)} y2={y(c.low)} stroke={col}/><rect x={x-bw/2} y={top} width={bw} height={Math.max(2,bottom-top)} fill={col}/></g>;})}
+  </svg><div style={muted}>Latest {data.length} candles · broker tick volume</div></div>;
 }
-export default async function Home() {
-  const data = await getSignals();
-  return <main style={{maxWidth:1200,margin:"0 auto",padding:28}}>
-    <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:16,flexWrap:"wrap"}}>
-      <div><div style={{color:"#7dd3fc",fontSize:12,letterSpacing:2}}>DIRHAM • MARKETS</div><h1 style={{margin:"8px 0"}}>Forex Signal Engine</h1><p style={{color:"#94a3b8"}}>Market analysis · Signals only · MT5 bridge</p></div>
-      <span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24"}}>PAPER / SIGNAL MODE</span>
+
+export default function Home() {
+  const [session,setSession]=useState(null),[profile,setProfile]=useState(null);
+  const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
+  const [plans,setPlans]=useState([]),[banks,setBanks]=useState([]),[payments,setPayments]=useState([]),[subscription,setSubscription]=useState(null);
+  const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10)),[proof,setProof]=useState(null);
+  const [signals,setSignals]=useState([]),[symbol,setSymbol]=useState("GOLD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
+  const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"",account_name:"",iban:"",account_number:"",swift_code:"",instructions:""}),[priceEdits,setPriceEdits]=useState({});
+  const [tab,setTab]=useState("dashboard"),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const say=m=>{setMessage(m);setError("");}, bad=e=>{setError(e?.message||String(e));setMessage("");};
+  const load=useCallback(async(s)=>{
+    if(!db||!s?.user)return;
+    const id=s.user.id;
+    const [pr,pl,ba,pa,su]=await Promise.all([
+      db.from("profiles").select("*").eq("id",id).maybeSingle(),
+      db.from("plans").select("*").eq("is_active",true).order("duration_days"),
+      db.from("bank_details").select("*").eq("is_active",true),
+      db.from("payments").select("*,plans(name)").order("created_at",{ascending:false}).limit(30),
+      db.from("subscriptions").select("*,plans(name)").eq("status","active").gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1)
+    ]);
+    if(pr.error)throw pr.error;
+    setProfile(pr.data);setPlans(pl.data||[]);setBanks(ba.data||[]);setPayments(pa.data||[]);setSubscription(su.data?.[0]||null);
+    if(pl.data?.length&&!selectedPlan){setSelectedPlan(pl.data[0].id);setAmount(String(pl.data[0].price));}
+    if(pr.data?.role==="admin"){
+      const [ap,all]=await Promise.all([
+        db.from("payments").select("*,profiles(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
+        db.from("plans").select("*").order("duration_days")
+      ]);
+      if(ap.error)throw ap.error;if(all.error)throw all.error;setPending(ap.data||[]);setPlans(all.data||[]);
+    }
+  },[selectedPlan]);
+  useEffect(()=>{
+    if(!db){setError("Supabase is not configured. Add the two public Supabase settings to the Render website service.");return;}
+    db.auth.getSession().then(({data})=>{setSession(data.session);if(data.session)load(data.session).catch(bad);});
+    const {data:{subscription:sub}}=db.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s)load(s).catch(bad);else{setProfile(null);setSubscription(null);}});
+    return ()=>sub.unsubscribe();
+  },[load]);
+  const allowed=profile?.role==="admin"||!!subscription;
+  const refresh=useCallback(async()=>{
+    if(!session?.access_token||!allowed||!API)return;
+    try{
+      const headers={Authorization:"Bearer "+session.access_token};
+      const [a,b]=await Promise.all([
+        fetch(API+"/v1/signals",{headers,cache:"no-store"}),
+        fetch(API+"/v1/market/candles?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe),{headers,cache:"no-store"})
+      ]);
+      if(a.ok){const j=await a.json();setSignals(j.items||[]);}
+      if(b.ok){const j=await b.json();setCandles(j.candles||[]);}
+    }catch(e){console.warn(e);}
+  },[session,allowed,symbol,timeframe]);
+  useEffect(()=>{refresh();if(!allowed)return;const t=setInterval(refresh,15000);return()=>clearInterval(t);},[refresh,allowed]);
+  const chosen=plans.find(p=>p.id===selectedPlan);
+  const activeName=subscription?.plans?.name||"No active subscription";
+  const field=(label,value,onChange,type="text",placeholder="")=><label style={{display:"block",fontSize:13,color:"#cbd5e1",marginTop:11}}>{label}<input style={input} type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>;
+  async function auth(e){
+    e.preventDefault();setBusy(true);
+    try{
+      if(mode==="register"){
+        const {data,error}=await db.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName}}});
+        if(error)throw error;
+        if(data.session){setSession(data.session);await load(data.session);}else say("Registration created. Check your email to verify your account, then sign in.");
+      }else{
+        const {data,error}=await db.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
+        if(error)throw error;setSession(data.session);await load(data.session);say("Signed in.");
+      }
+    }catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function logout(){await db.auth.signOut();setSession(null);setProfile(null);setTab("dashboard");}
+  async function sendPayment(e){
+    e.preventDefault();setBusy(true);
+    try{
+      if(!proof)throw new Error("Attach the transfer receipt.");
+      if(!chosen||Number(amount)<=0||Number(amount)!==Number(chosen.price))throw new Error("Enter the exact price of the selected plan.");
+      const ext=(proof.name.split(".").pop()||"jpg").toLowerCase(),path=session.user.id+"/"+Date.now()+"-"+Math.random().toString(36).slice(2)+"."+ext;
+      const up=await db.storage.from("payment-proofs").upload(path,proof,{contentType:proof.type,upsert:false});if(up.error)throw up.error;
+      const ins=await db.from("payments").insert({user_id:session.user.id,plan_id:chosen.id,amount:Number(amount),currency:"AED",transaction_reference:reference.trim(),transfer_date:transferDate,proof_path:path,status:"pending"});
+      if(ins.error)throw ins.error;
+      say("Transfer submitted. Paid access starts only after the administrator verifies the money in the bank account.");setReference("");setProof(null);await load(session);
+    }catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function approve(id){
+    setBusy(true);try{const {error}=await db.rpc("admin_approve_payment",{p_payment_id:id});if(error)throw error;say("Payment approved and subscription activated.");await load(session);}catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function reject(id){
+    setBusy(true);try{const {error}=await db.from("payments").update({status:"rejected",reviewed_by:session.user.id,reviewed_at:new Date().toISOString()}).eq("id",id);if(error)throw error;say("Payment rejected.");await load(session);}catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function savePrice(p){
+    setBusy(true);try{const price=Number(priceEdits[p.id]??p.price);if(price<=0)throw new Error("Set a price above zero.");const {error}=await db.from("plans").update({price,is_active:true}).eq("id",p.id);if(error)throw error;say("Plan price saved.");await load(session);}catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function saveBank(e){
+    e.preventDefault();setBusy(true);try{const {error}=await db.from("bank_details").insert({...bankForm,is_active:true});if(error)throw error;setBankForm({bank_name:"",account_name:"",iban:"",account_number:"",swift_code:"",instructions:""});say("Bank details saved.");await load(session);}catch(e){bad(e);}finally{setBusy(false);}
+  }
+  async function openProof(path){
+    const {data,error}=await db.storage.from("payment-proofs").createSignedUrl(path,300);if(error)throw error;window.open(data.signedUrl,"_blank","noopener,noreferrer");
+  }
+  const nav=[["dashboard","Dashboard"],["charts","Live charts"],["signals","Signals"],["subscription","Subscription"],["payments","Payments"]];
+  if(profile?.role==="admin")nav.push(["admin","Admin panel"]);
+  const title={fontSize:20,margin:"0 0 14px"};
+  return <main style={{maxWidth:1180,margin:"0 auto",padding:"24px 16px 60px"}}>
+    <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:22}}>
+      <div><div style={{color:"#7dd3fc",fontSize:12,letterSpacing:3,fontWeight:800}}>DXB • BOT SIGNALS</div><h1 style={{fontSize:28,margin:"7px 0"}}>Forex intelligence platform</h1><div style={muted}>MT5-powered analysis · Signals only · No automatic trading</div></div>
+      {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>MEMBERSHIP ACCESS</span>}
     </header>
-    <section style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(180px,1fr))",gap:12,marginTop:24}}>
-      {["Gold","Forex","Indices","Crypto"].map(x=><div key={x} style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:18}}><small style={{color:"#94a3b8"}}>MARKET</small><h2>{x}</h2><span style={{color:"#64748b"}}>Awaiting MT5 feed</span></div>)}
-    </section>
-    <section style={{marginTop:24,background:"#111827",border:"1px solid #263244",borderRadius:12,padding:20}}>
-      <h2>Latest analysis</h2>
-      {data.error && <p style={{color:"#fbbf24"}}>{data.error}</p>}
-      {!data.items?.length && <p style={{color:"#94a3b8"}}>No market data received yet. Start the Windows bridge after configuring the API.</p>}
-      {data.items?.map(x=><div key={`${x.symbol}-${x.timeframe}`} style={{borderTop:"1px solid #263244",padding:"14px 0",display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
-        <b>{x.symbol} · {x.timeframe}</b><span>{x.analysis?.trend}</span><strong style={{color:x.analysis?.signal==="BUY_CANDIDATE"?"#34d399":x.analysis?.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{x.analysis?.signal}</strong><span>{x.last_price}</span>
-      </div>)}
-    </section>
-    <p style={{color:"#64748b",fontSize:12,marginTop:24}}>Tick volume is broker-provided activity, not centralized traded volume. Signals are analytical candidates, not financial advice.</p>
+    {message&&<div style={{...panel,borderColor:"#166534",color:"#86efac",marginBottom:14}}>{message}</div>}
+    {error&&<div style={{...panel,borderColor:"#9f1239",color:"#fda4af",marginBottom:14}}>{error}</div>}
+    {!session?<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(280px,1fr))",gap:16}}>
+      <section style={panel}><h2 style={title}>{mode==="login"?"Member sign in":"Create your account"}</h2><form onSubmit={auth}>
+        {mode==="register"&&field("Full name",fullName,setFullName,"text","Your name")}
+        {field("Email address",email,setEmail,"email","name@example.com")}
+        {field("Password",password,setPassword,"password","At least 8 characters")}
+        <button disabled={busy} style={{...button,width:"100%",marginTop:18}}>{busy?"Please wait…":mode==="login"?"Sign in":"Register"}</button>
+      </form><p style={muted}>{mode==="login"?"New here?":"Already registered?"} <button onClick={()=>setMode(mode==="login"?"register":"login")} style={{background:"none",border:0,color:"#7dd3fc",cursor:"pointer"}}>{mode==="login"?"Create an account":"Sign in"}</button></p></section>
+      <section style={panel}><h2 style={title}>Subscription access</h2><p style={muted}>Register, choose a plan, transfer to the displayed bank account and submit your transaction reference and receipt. The admin verifies the incoming funds before enabling access.</p>{[["Weekly","7 days"],["Monthly","30 days"],["Quarterly","90 days"],["Yearly","365 days"]].map(x=><div key={x[0]} style={{padding:12,border:"1px solid #263244",borderRadius:9,marginTop:9,display:"flex",justifyContent:"space-between"}}><b>{x[0]}</b><span style={muted}>{x[1]}</span></div>)}</section>
+    </div>:!profile?<section style={panel}>Loading your account…</section>:<>
+      <nav style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:12,marginBottom:14}}>{nav.map(([id,label])=><button key={id} onClick={()=>setTab(id)} style={{whiteSpace:"nowrap",border:"1px solid "+(tab===id?"#38bdf8":"#334155"),background:tab===id?"#0c3448":"#111827",color:tab===id?"#7dd3fc":"#cbd5e1",borderRadius:9,padding:"10px 13px",cursor:"pointer"}}>{label}</button>)}</nav>
+      {tab==="dashboard"&&<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginBottom:14}}><div style={panel}><div style={muted}>ACCOUNT</div><b>{profile.role==="admin"?"Administrator":"Member"}</b><div style={muted}>{profile.email}</div></div><div style={panel}><div style={muted}>SUBSCRIPTION</div><b style={{color:subscription?"#34d399":"#fbbf24"}}>{activeName}</b><div style={muted}>{subscription?"Expires "+new Date(subscription.expires_at).toLocaleString():"Choose a plan to unlock charts and signals."}</div></div><div style={panel}><div style={muted}>PAYMENT REQUESTS</div><b>{payments.length}</b><div style={muted}>Submitted bank transfers</div></div></div><section style={panel}><h2 style={title}>Welcome to DXB BOT SIGNALS</h2><p style={muted}>Charts and signals are available while your subscription is active. This is a signals-only platform; it does not place trades.</p><button style={button} onClick={()=>setTab(allowed?"charts":"subscription")}>{allowed?"Open live charts":"View subscription plans"}</button></section></>}
+      {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"flex",gap:12,flexWrap:"wrap"}}><label style={{...muted,flex:"1 1 150px"}}>Symbol<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{["GOLD","XAUUSD","EURUSD","GBPUSD","USDJPY","BTCUSD"].map(x=><option key={x}>{x}</option>)}</select></label><label style={{...muted,flex:"1 1 150px"}}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · LIVE CHART</div><Chart items={candles}/></div></section>}
+      {tab==="signals"&&<section style={panel}><h2 style={title}>Latest trading analysis</h2>{signals.length?signals.map(x=><div key={x.symbol+x.timeframe} style={{borderTop:"1px solid #263244",padding:"14px 0",display:"flex",gap:16,justifyContent:"space-between",flexWrap:"wrap"}}><b>{x.symbol} · {x.timeframe}</b><span>{x.analysis?.trend}</span><strong style={{color:x.analysis?.signal==="BUY_CANDIDATE"?"#34d399":x.analysis?.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{x.analysis?.signal}</strong><span>{x.last_price}</span></div>):<p style={muted}>No MT5 data received yet. The Windows bridge must be running and connected to your MT5 terminal.</p>}</section>}
+      {tab==="subscription"&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:14}}><section style={panel}><h2 style={title}>Choose a plan</h2>{plans.map(p=><label key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:12,border:"1px solid #334155",borderRadius:9,marginBottom:9,cursor:"pointer"}}><span><input type="radio" checked={selectedPlan===p.id} onChange={()=>{setSelectedPlan(p.id);setAmount(String(p.price));}}/> <b>{p.name}</b><div style={muted}>{p.duration_days} days</div></span><b>{Number(p.price).toFixed(2)} AED</b></label>)}{!plans.length&&<p style={muted}>Plans are not active yet. The administrator must set prices.</p>}</section><section style={panel}><h2 style={title}>Bank transfer details</h2>{banks.length?banks.map(b=><div key={b.id} style={{borderBottom:"1px solid #263244",padding:"9px 0"}}><b>{b.bank_name}</b><p style={muted}>Account name: {b.account_name}<br/>IBAN: {b.iban}{b.account_number&&<><br/>Account: {b.account_number}</>}{b.swift_code&&<><br/>SWIFT: {b.swift_code}</>}{b.instructions&&<><br/>{b.instructions}</>}</p></div>):<p style={muted}>Bank details will be displayed here after the administrator adds them.</p>}</section><section style={{...panel,gridColumn:"1/-1"}}><h2 style={title}>Submit bank transfer</h2><form onSubmit={sendPayment} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:12}}><label style={{...muted,display:"block"}}>Plan<select style={input} value={selectedPlan} onChange={e=>{setSelectedPlan(e.target.value);const p=plans.find(x=>x.id===e.target.value);if(p)setAmount(String(p.price));}}>{plans.map(p=><option key={p.id} value={p.id}>{p.name} — {Number(p.price).toFixed(2)} AED</option>)}</select></label>{field("Amount (AED)",amount,setAmount,"number")}{field("Transaction reference",reference,setReference,"text","Bank transaction ID")}{field("Transfer date",transferDate,setTransferDate,"date")}<label style={{display:"block",fontSize:13,color:"#cbd5e1",marginTop:11}}>Receipt file<input style={input} type="file" accept=".jpg,.jpeg,.png,.pdf" onChange={e=>setProof(e.target.files?.[0]||null)}/></label><button disabled={busy} style={{...button,alignSelf:"end"}}>{busy?"Submitting…":"Submit for verification"}</button></form><p style={muted}>A receipt alone does not activate access. The admin must confirm the money arrived in the bank account. Duplicate transaction references are blocked.</p></section></div>}
+      {tab==="payments"&&<section style={panel}><h2 style={title}>Payment history</h2>{payments.length?payments.map(p=><div key={p.id} style={{borderTop:"1px solid #263244",padding:"12px 0",display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><span><b>{p.plans?.name||"Subscription"}</b><div style={muted}>{p.transaction_reference} · {p.transfer_date}</div></span><span>{Number(p.amount).toFixed(2)} AED · <b style={{color:p.status==="approved"?"#34d399":p.status==="rejected"?"#fb7185":"#fbbf24"}}>{p.status}</b></span></div>):<p style={muted}>No payments submitted.</p>}</section>}
+      {tab==="admin"&&profile.role==="admin"&&<div style={{display:"grid",gap:14}}><section style={panel}><h2 style={title}>Pending bank transfers</h2>{pending.length?pending.map(p=><div key={p.id} style={{borderTop:"1px solid #263244",padding:"14px 0",display:"flex",gap:12,justifyContent:"space-between",flexWrap:"wrap"}}><div><b>{p.profiles?.full_name||p.profiles?.email||p.user_id}</b><div style={muted}>{p.plans?.name} · {Number(p.amount).toFixed(2)} AED · {p.transfer_date}</div><div style={muted}>Reference: {p.transaction_reference}</div>{p.proof_path&&<button onClick={()=>openProof(p.proof_path).catch(bad)} style={{...button,marginTop:8,background:"#263244",color:"#e5e7eb"}}>View receipt</button>}</div><div style={{display:"flex",gap:8,alignItems:"center"}}><button disabled={busy} onClick={()=>approve(p.id)} style={button}>Approve</button><button disabled={busy} onClick={()=>reject(p.id)} style={{...button,background:"#7f1d1d",color:"#fee2e2"}}>Reject</button></div></div>):<p style={muted}>No pending payments.</p>}</section><section style={panel}><h2 style={title}>Plan pricing (AED)</h2>{plans.map(p=><div key={p.id} style={{display:"flex",gap:10,alignItems:"center",marginBottom:10,flexWrap:"wrap"}}><b style={{minWidth:95}}>{p.name}</b><span style={muted}>{p.duration_days} days</span><input type="number" min="0.01" step="0.01" value={priceEdits[p.id]??p.price} onChange={e=>setPriceEdits(v=>({...v,[p.id]:e.target.value}))} style={{...input,width:130,margin:0}}/><button style={button} onClick={()=>savePrice(p)}>Save price</button></div>)}</section><section style={panel}><h2 style={title}>Add bank account</h2><form onSubmit={saveBank} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:10}}>{field("Bank name",bankForm.bank_name,v=>setBankForm(s=>({...s,bank_name:v})))}{field("Account name",bankForm.account_name,v=>setBankForm(s=>({...s,account_name:v})))}{field("IBAN",bankForm.iban,v=>setBankForm(s=>({...s,iban:v})))}{field("Account number",bankForm.account_number,v=>setBankForm(s=>({...s,account_number:v})))}{field("SWIFT code",bankForm.swift_code,v=>setBankForm(s=>({...s,swift_code:v})))}{field("Instructions",bankForm.instructions,v=>setBankForm(s=>({...s,instructions:v})))}<button style={{...button,alignSelf:"end"}}>Save bank details</button></form></section></div>}
+    </>}
+    <p style={{...muted,marginTop:24}}>Tick volume is broker-provided activity, not centralized traded volume. Signals are analytical candidates, not guaranteed profit. Automatic trade execution is disabled.</p>
   </main>;
 }
