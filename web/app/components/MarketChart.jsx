@@ -64,7 +64,7 @@ function analyseLevels(bars) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…");
+  const host=useRef(null), chart=useRef(null), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
   const levels=analyseLevels(bars);
   useEffect(()=>{
     let alive=true, timer=null, current=[];
@@ -120,8 +120,11 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       });
     }
   },[bars,pivot]);
-  return <div style={{display:"grid",gap:12}}>
-    <div style={{height:440,minHeight:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+  return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:12,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:12}}>
+    <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8}}>
+      <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
+    </div>
+    <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
