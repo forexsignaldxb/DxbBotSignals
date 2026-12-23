@@ -52,6 +52,7 @@ function registerCustomIndicators(registerIndicator) {
       const multiplier=Number(indicator.calcParams?.[1]||3);
       const trs=[];
       const out={};
+      let direction=1, previousLong=null, previousShort=null;
       list.forEach((k,i)=>{
         const prev=list[i-1];
         const tr=prev
@@ -59,14 +60,22 @@ function registerCustomIndicators(registerIndicator) {
           : k.high-k.low;
         trs.push(tr);
         const from=Math.max(0,i-period+1);
-        const atr=trs.slice(from,i+1).reduce((sum,v)=>sum+v,0)/(i-from+1);
         const window=list.slice(from,i+1);
+        const atr=trs.slice(from,i+1).reduce((sum,v)=>sum+v,0)/(i-from+1);
         const highest=Math.max(...window.map(v=>v.high));
         const lowest=Math.min(...window.map(v=>v.low));
+        const rawLong=highest-multiplier*atr;
+        const rawShort=lowest+multiplier*atr;
+        const longStop=previousLong===null?rawLong:Math.max(rawLong,previousLong);
+        const shortStop=previousShort===null?rawShort:Math.min(rawShort,previousShort);
+        if (previousShort!==null && k.close>previousShort) direction=1;
+        else if (previousLong!==null && k.close<previousLong) direction=-1;
         out[k.timestamp]={
-          longStop:highest-multiplier*atr,
-          shortStop:lowest+multiplier*atr
+          longStop:direction===1?longStop:null,
+          shortStop:direction===-1?shortStop:null
         };
+        previousLong=longStop;
+        previousShort=shortStop;
       });
       return out;
     }
