@@ -81,7 +81,7 @@ export default function Home() {
     e.preventDefault();setBusy(true);
     try{
       if(mode==="register"){
-        const {data,error}=await db.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName}}});
+        const {data,error}=await db.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName},emailRedirectTo:window.location.origin}});
         if(error)throw error;
         if(data.session){setSession(data.session);await load(data.session);}else say("Registration created. Check your email to verify your account, then sign in.");
       }else{
