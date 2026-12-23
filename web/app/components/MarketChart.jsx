@@ -38,6 +38,39 @@ function registerCustomIndicators(registerIndicator) {
       return out;
     }
   });
+  registerIndicator({
+    name: "DXB_CHANDELIER_EXIT",
+    shortName: "Chandelier Exit",
+    series: "price",
+    calcParams: [22, 3],
+    figures: [
+      { key: "longStop", title: "CE Long: ", type: "line" },
+      { key: "shortStop", title: "CE Short: ", type: "line" }
+    ],
+    calc: (list, indicator) => {
+      const period=Math.max(1,Number(indicator.calcParams?.[0]||22));
+      const multiplier=Number(indicator.calcParams?.[1]||3);
+      const trs=[];
+      const out={};
+      list.forEach((k,i)=>{
+        const prev=list[i-1];
+        const tr=prev
+          ? Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close))
+          : k.high-k.low;
+        trs.push(tr);
+        const from=Math.max(0,i-period+1);
+        const atr=trs.slice(from,i+1).reduce((sum,v)=>sum+v,0)/(i-from+1);
+        const window=list.slice(from,i+1);
+        const highest=Math.max(...window.map(v=>v.high));
+        const lowest=Math.min(...window.map(v=>v.low));
+        out[k.timestamp]={
+          longStop:highest-multiplier*atr,
+          shortStop:lowest+multiplier*atr
+        };
+      });
+      return out;
+    }
+  });
   customIndicatorsReady=true;
 }
 
@@ -139,6 +172,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         c.setPaneOptions({id:"volume_pane",height:105,minHeight:75,dragEnabled:true,order:2});
         c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
         c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+        c.createIndicator({name:"DXB_CHANDELIER_EXIT",calcParams:[22,3],paneId:"candle_pane"},true);
         c.setDataLoader({getBars:({callback})=>callback(bars)});
         ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
       } catch(error) {
