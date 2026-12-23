@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { init, dispose, registerIndicator } from "klinecharts";
+
 
 let customIndicatorsReady = false;
-function registerCustomIndicators() {
+function registerCustomIndicators(registerIndicator) {
   if (customIndicatorsReady) return;
   registerIndicator({
     name: "DXB_SUPERTREND", shortName: "Supertrend", series: "price", calcParams: [10, 3],
@@ -81,19 +81,35 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,timeframe]);
   useEffect(()=>{
-    if(!host.current) return;
-    const c=init(host.current,{styles:"dark",timezone:"Etc/UTC"});
-    chart.current=c;
-    c.setSymbol({ticker:symbol,pricePrecision:symbol.includes("JPY")?3:5,volumePrecision:0});
-    c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
-    c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
-    c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-    c.createIndicator("VOL");
-    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
-    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
-    c.setDataLoader({getBars:({callback})=>callback(bars)});
-    const ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
-    return ()=>{ro.disconnect();dispose(host.current);chart.current=null;};
+    let alive=true, ro=null, library=null;
+    async function startChart(){
+      try {
+        library=await import("klinecharts");
+        if(!alive || !host.current) return;
+        registerCustomIndicators(library.registerIndicator);
+        const c=library.init(host.current,{styles:"dark",timezone:"Etc/UTC"});
+        if(!c) throw new Error("Chart could not initialize");
+        chart.current=c;
+        c.setSymbol({ticker:symbol,pricePrecision:symbol.includes("JPY")?3:5,volumePrecision:0});
+        c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
+        c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
+        c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
+        c.createIndicator("VOL");
+        c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
+        c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+        c.setDataLoader({getBars:({callback})=>callback(bars)});
+        ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
+      } catch(error) {
+        if(alive) setStatus("Chart initialization failed: "+error.message);
+      }
+    }
+    startChart();
+    return ()=>{
+      alive=false;
+      if(ro) ro.disconnect();
+      if(chart.current && library) library.dispose(host.current);
+      chart.current=null;
+    };
   },[symbol,timeframe]);
   useEffect(()=>{
     if(!chart.current) return;
