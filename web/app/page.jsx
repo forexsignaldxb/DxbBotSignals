@@ -35,7 +35,7 @@ function Chart({items=[]}) {
 }
 
 export default function Home() {
-  const [session,setSession]=useState(null),[profile,setProfile]=useState(null);
+  const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[accountLoading,setAccountLoading]=useState(true);
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
   const [plans,setPlans]=useState([]),[banks,setBanks]=useState([]),[payments,setPayments]=useState([]),[subscription,setSubscription]=useState(null);
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
@@ -45,32 +45,55 @@ export default function Home() {
   const [tab,setTab]=useState("dashboard"),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false);
   const say=m=>{setMessage(m);setError("");}, bad=e=>{setError(e?.message||String(e));setMessage("");};
   const load=useCallback(async(s)=>{
-    if(!db||!s?.user)return;
-    const id=s.user.id;
-    const [pr,pl,ba,pa,su]=await Promise.all([
-      db.from("profiles").select("*").eq("id",id).maybeSingle(),
-      db.from("plans").select("*").eq("is_active",true).order("duration_days"),
-      db.from("bank_details").select("*").eq("is_active",true),
-      db.from("payments").select("*,plans(name)").order("created_at",{ascending:false}).limit(30),
-      db.from("subscriptions").select("*,plans(name)").eq("status","active").gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1)
-    ]);
-    if(pr.error)throw pr.error;
-    setProfile(pr.data);setPlans(pl.data||[]);setBanks(ba.data||[]);setPayments(pa.data||[]);setSubscription(su.data?.[0]||null);
-    if(pl.data?.length&&!selectedPlan){setSelectedPlan(pl.data[0].id);setAmount(String(pl.data[0].price));}
-    if(pr.data?.role==="admin"){
-      const [ap,all]=await Promise.all([
-        db.from("payments").select("*,payer:profiles!payments_user_id_fkey(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
-        db.from("plans").select("*").order("duration_days")
+    if(!db||!s?.user){setAccountLoading(false);return;}
+    setAccountLoading(true);
+    try {
+      const id=s.user.id;
+      const [pr,pl,ba,pa,su]=await Promise.all([
+        db.from("profiles").select("*").eq("id",id).maybeSingle(),
+        db.from("plans").select("*").eq("is_active",true).order("duration_days"),
+        db.from("bank_details").select("*").eq("is_active",true),
+        db.from("payments").select("*,plans(name)").order("created_at",{ascending:false}).limit(30),
+        db.from("subscriptions").select("*,plans(name)").eq("status","active").gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1)
       ]);
-      if(ap.error)throw ap.error;if(all.error)throw all.error;setPending(ap.data||[]);setPlans(all.data||[]);
+      const failed=[pr,pl,ba,pa,su].find(x=>x.error);
+      if(failed) throw failed.error;
+      if(!pr.data) throw new Error("Your account profile could not be found. Please sign out and sign in again, or contact the administrator.");
+      setProfile(pr.data);setPlans(pl.data||[]);setBanks(ba.data||[]);setPayments(pa.data||[]);setSubscription(su.data?.[0]||null);
+      if(pl.data?.length&&!selectedPlan){setSelectedPlan(pl.data[0].id);setAmount(String(pl.data[0].price));}
+      if(pr.data.role==="admin"){
+        const [ap,all]=await Promise.all([
+          db.from("payments").select("*,payer:profiles!payments_user_id_fkey(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
+          db.from("plans").select("*").order("duration_days")
+        ]);
+        if(ap.error)throw ap.error;if(all.error)throw all.error;setPending(ap.data||[]);setPlans(all.data||[]);
+      }
+      setError("");
+    } catch(e) {
+      setProfile(null);
+      bad(e);
+    } finally {
+      setAccountLoading(false);
     }
   },[selectedPlan]);
   useEffect(()=>{
-    if(!db){setError("Supabase is not configured. Add the two public Supabase settings to the Render website service.");return;}
-    db.auth.getSession().then(({data})=>{setSession(data.session);if(data.session)load(data.session).catch(bad);});
-    const {data:{subscription:sub}}=db.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s)load(s).catch(bad);else{setProfile(null);setSubscription(null);}});
-    return ()=>sub.unsubscribe();
-  },[load]);
+    if(!db){setError("Supabase is not configured. Add the two public Supabase settings to the Render website service.");setAccountLoading(false);return;}
+    let active=true;
+    db.auth.getSession().then(({data,error})=>{
+      if(error) throw error;
+      if(active) setSession(data.session);
+    }).catch(e=>{if(active){bad(e);setAccountLoading(false);}});
+    const {data:{subscription:sub}}=db.auth.onAuthStateChange((_e,s)=>{
+      if(!active)return;
+      setSession(s);
+      if(!s){setProfile(null);setSubscription(null);setAccountLoading(false);}
+    });
+    return ()=>{active=false;sub.unsubscribe();};
+  },[]);
+  useEffect(()=>{
+    if(session) load(session);
+    else setAccountLoading(false);
+  },[session,load]);
   const allowed=profile?.role==="admin"||!!subscription;
   const refresh=useCallback(async()=>{
     if(!session?.access_token||!allowed||!API)return;
@@ -138,7 +161,7 @@ export default function Home() {
         <button disabled={busy} style={{...button,width:"100%",marginTop:18}}>{busy?"Please wait…":mode==="login"?"Sign in":"Register"}</button>
       </form><p style={muted}>{mode==="login"?"New here?":"Already registered?"} <button onClick={()=>setMode(mode==="login"?"register":"login")} style={{background:"none",border:0,color:"#7dd3fc",cursor:"pointer"}}>{mode==="login"?"Create an account":"Sign in"}</button></p></section>
       <section style={panel}><h2 style={title}>Subscription access</h2><p style={muted}>Register, choose a plan, transfer to the displayed bank account and submit your transaction reference and receipt. The admin verifies the incoming funds before enabling access.</p>{[["Weekly","7 days"],["Monthly","30 days"],["Quarterly","90 days"],["Yearly","365 days"]].map(x=><div key={x[0]} style={{padding:12,border:"1px solid #263244",borderRadius:9,marginTop:9,display:"flex",justifyContent:"space-between"}}><b>{x[0]}</b><span style={muted}>{x[1]}</span></div>)}</section>
-    </div>:!profile?<section style={panel}>Loading your account…</section>:<>
+    </div>:!profile?<section style={panel}>{accountLoading?"Loading your account…":(error||"Account details could not be loaded. Please sign out and sign in again.")}<div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap"}}><button style={button} onClick={()=>session&&load(session)}>Retry account loading</button><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div></section>:<>
       <nav style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:12,marginBottom:14}}>{nav.map(([id,label])=><button key={id} onClick={()=>setTab(id)} style={{whiteSpace:"nowrap",border:"1px solid "+(tab===id?"#38bdf8":"#334155"),background:tab===id?"#0c3448":"#111827",color:tab===id?"#7dd3fc":"#cbd5e1",borderRadius:9,padding:"10px 13px",cursor:"pointer"}}>{label}</button>)}</nav>
       {tab==="dashboard"&&<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginBottom:14}}><div style={panel}><div style={muted}>ACCOUNT</div><b>{profile.role==="admin"?"Administrator":"Member"}</b><div style={muted}>{profile.email}</div></div><div style={panel}><div style={muted}>SUBSCRIPTION</div><b style={{color:subscription?"#34d399":"#fbbf24"}}>{activeName}</b><div style={muted}>{subscription?"Expires "+new Date(subscription.expires_at).toLocaleString():"Choose a plan to unlock charts and signals."}</div></div><div style={panel}><div style={muted}>PAYMENT REQUESTS</div><b>{payments.length}</b><div style={muted}>Submitted bank transfers</div></div></div><section style={panel}><h2 style={title}>Welcome to DXB BOT SIGNALS</h2><p style={muted}>Charts and signals are available while your subscription is active. This is a signals-only platform; it does not place trades.</p><button style={button} onClick={()=>setTab(allowed?"charts":"subscription")}>{allowed?"Open live charts":"View subscription plans"}</button></section></>}
       {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstruments.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.category}</option>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div><div style={{...muted,marginTop:10}}>Forex major and minor pairs, commodities, crypto and metals. XM symbol availability can vary by account type and region.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} timeframe={timeframe}/></div></section>}
