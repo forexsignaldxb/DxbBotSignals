@@ -1,0 +1,94 @@
+from math import isfinite
+
+def sma(values, period):
+    if len(values) < period:
+        return None
+    return sum(values[-period:]) / period
+
+def atr(candles, period=10):
+    trs = []
+    for i, c in enumerate(candles):
+        prev_close = candles[i-1]["close"] if i else c["close"]
+        trs.append(max(c["high"]-c["low"], abs(c["high"]-prev_close), abs(c["low"]-prev_close)))
+    if len(trs) < period:
+        return None
+    value = sum(trs[:period]) / period
+    for tr in trs[period:]:
+        value = (value * (period - 1) + tr) / period
+    return value
+
+def supertrend(candles, period=10, multiplier=3.0):
+    a = atr(candles, period)
+    if a is None:
+        return {"value": None, "direction": "UNKNOWN"}
+    c = candles[-1]
+    mid = (c["high"] + c["low"]) / 2
+    upper, lower = mid + multiplier*a, mid - multiplier*a
+    direction = "BULLISH" if c["close"] >= mid else "BEARISH"
+    return {"value": round(lower if direction == "BULLISH" else upper, 6), "direction": direction}
+
+def classic_daily_pivots(daily_candles):
+    # Classic daily pivots use the previous completed D1 candle.
+    if len(daily_candles) < 2:
+        return {}
+    p = daily_candles[-2]
+    pivot = (p["high"] + p["low"] + p["close"]) / 3
+    r1 = 2*pivot - p["low"]
+    s1 = 2*pivot - p["high"]
+    r2 = pivot + (p["high"] - p["low"])
+    s2 = pivot - (p["high"] - p["low"])
+    r3 = p["high"] + 2*(pivot-p["low"])
+    s3 = p["low"] - 2*(p["high"]-pivot)
+    return {k: round(v, 6) for k,v in {
+        "P":pivot, "R1":r1, "S1":s1, "R2":r2, "S2":s2, "R3":r3, "S3":s3
+    }.items()}
+
+def fibonacci_levels(candles, lookback=100):
+    data = candles[-lookback:]
+    if len(data) < 10:
+        return {}
+    hi = max(c["high"] for c in data)
+    lo = min(c["low"] for c in data)
+    span = hi-lo
+    if span <= 0:
+        return {}
+    # Retracement levels measured down from the swing high.
+    return {label: round(hi-span*ratio, 6) for label,ratio in {
+        "23.6%":0.236, "38.2%":0.382, "50.0%":0.5, "61.8%":0.618, "78.6%":0.786
+    }.items()}
+
+def analyse(candles, daily_candles):
+    closes = [float(c["close"]) for c in candles]
+    volumes = [float(c.get("tick_volume", 0)) for c in candles]
+    last = closes[-1]
+    st = supertrend(candles)
+    fast, slow = sma(closes, 20), sma(closes, 50)
+    if fast is None or slow is None:
+        trend = "INSUFFICIENT_DATA"
+    elif last > fast > slow:
+        trend = "UPTREND"
+    elif last < fast < slow:
+        trend = "DOWNTREND"
+    else:
+        trend = "SIDEWAYS"
+    avg_vol = sum(volumes[-20:]) / min(20, len(volumes))
+    vol_ratio = (volumes[-1] / avg_vol) if avg_vol > 0 else None
+    pivots = classic_daily_pivots(daily_candles)
+    fib = fibonacci_levels(candles)
+    # Conservative, transparent candidate logic. No order is ever sent.
+    buy = trend == "UPTREND" and st["direction"] == "BULLISH"
+    sell = trend == "DOWNTREND" and st["direction"] == "BEARISH"
+    signal = "BUY_CANDIDATE" if buy else "SELL_CANDIDATE" if sell else "HOLD"
+    return {
+        "signal": signal,
+        "trend": trend,
+        "supertrend": st,
+        "pivot_points_standard": pivots,
+        "fibonacci_retracements": fib,
+        "volume": {"last_tick_volume": volumes[-1], "average_20": round(avg_vol, 2),
+                   "relative_to_average": round(vol_ratio, 2) if vol_ratio is not None else None,
+                   "type": "broker_tick_volume"},
+        "last_price": last,
+        "ruleset": "baseline-v0.1",
+        "warning": "Analytical candidate only; not a validated trading strategy."
+    }
