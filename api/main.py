@@ -93,3 +93,41 @@ def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=
     record=LATEST.get(f"{symbol}:{timeframe}")
     if not record: return {"symbol":symbol,"timeframe":timeframe,"candles":[]}
     return {"symbol":symbol,"timeframe":timeframe,"candles":record.get("candles",[]),"received_at":record["received_at"]}
+
+
+TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
+TD_SYMBOLS = {"GOLD":"XAU/USD","XAUUSD":"XAU/USD","EURUSD":"EUR/USD","GBPUSD":"GBP/USD","USDJPY":"USD/JPY","BTCUSD":"BTC/USD"}
+TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H4":"4h","D1":"1day","W1":"1week","MN1":"1month"}
+
+@app.get("/v1/market/external-candles")
+def external_market_candles(
+    symbol: str=Query(min_length=1,max_length=40),
+    timeframe: str=Query(min_length=1,max_length=12),
+    authorization: str | None=Header(default=None)
+):
+    require_member(authorization)
+    if not TD_API_KEY:
+        raise HTTPException(503,"Independent market data is not configured yet. Admin must add TWELVE_DATA_API_KEY after obtaining the required commercial redistribution licence.")
+    ticker=TD_SYMBOLS.get(symbol.upper(),symbol.upper())
+    interval=TD_INTERVALS.get(timeframe.upper())
+    if not interval:
+        raise HTTPException(400,"This timeframe is not supported by the independent market data provider yet.")
+    params=urllib.parse.urlencode({"symbol":ticker,"interval":interval,"outputsize":"500","format":"JSON","apikey":TD_API_KEY})
+    request=urllib.request.Request("https://api.twelvedata.com/time_series?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
+    try:
+        with urllib.request.urlopen(request,timeout=18) as response:
+            payload=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(502,"Market data provider request failed")
+    except Exception:
+        raise HTTPException(502,"Could not connect to independent market data provider")
+    if payload.get("status")=="error" or "values" not in payload:
+        raise HTTPException(502,payload.get("message","No market data returned for this symbol"))
+    candles=[]
+    for row in reversed(payload.get("values",[])):
+        try:
+            stamp=datetime.strptime(row["datetime"],"%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+            candles.append({"timestamp":int(stamp.timestamp()*1000),"open":float(row["open"]),"high":float(row["high"]),"low":float(row["low"]),"close":float(row["close"]),"volume":float(row.get("volume") or 0)})
+        except (KeyError,TypeError,ValueError):
+            continue
+    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,"count":len(candles),"updated_at":datetime.now(timezone.utc).isoformat()}
