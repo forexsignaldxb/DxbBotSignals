@@ -5,7 +5,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return <html lang="en"><body style={{margin:0,background:"#080d18",color:"#e5e7eb",fontFamily:"Arial,Helvetica,sans-serif"}}>
     {children}
-    <style jsx global>{`
+    <style>{`
       *,*::before,*::after{box-sizing:border-box}
       html{width:100%;overflow-x:hidden;-webkit-text-size-adjust:100%}
       body{width:100%;min-width:320px;overflow-x:hidden}
