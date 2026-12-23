@@ -89,7 +89,8 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
     c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
     c.createIndicator("VOL");
-    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);\n    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+    c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
+    c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
     c.setDataLoader({getBars:({callback})=>callback(bars)});
     const ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
     return ()=>{ro.disconnect();dispose(host.current);chart.current=null;};
