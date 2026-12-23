@@ -64,7 +64,7 @@ function analyseLevels(bars) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
   const levels=analyseLevels(bars);
   useEffect(()=>{
     let alive=true, timer=null, current=[];
@@ -114,9 +114,31 @@ export default function MarketChart({api,token,symbol,timeframe}) {
   useEffect(()=>{
     if(!chart.current) return;
     chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
+    // Draw Pivot Points Standard directly on the main price pane.
+    // Remove the previous set first so refreshes/timeframe changes do not stack duplicate lines.
+    pivotOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
+    pivotOverlayIds.current=[];
     if(bars.length && pivot) {
+      const pivotStyles={
+        pp:{color:"#facc15",size:2,style:"dashed"},
+        r1:{color:"#f87171",size:1,style:"dashed"},
+        r2:{color:"#fb7185",size:1,style:"dashed"},
+        s1:{color:"#34d399",size:1,style:"dashed"},
+        s2:{color:"#10b981",size:1,style:"dashed"}
+      };
       Object.entries(pivot).forEach(([key,value])=>{
-        try { chart.current.createOverlay({name:"priceLine",points:[{timestamp:bars[bars.length-1].timestamp,value:Number(value)}],extendData:{name:key.toUpperCase()}}); } catch(e) {}
+        const price=Number(value);
+        if(!Number.isFinite(price)) return;
+        try {
+          const id=chart.current.createOverlay({
+            name:"horizontalStraightLine",
+            points:[{timestamp:bars[bars.length-1].timestamp,value:price}],
+            lock:true,
+            extendData:{label:"PPS "+key.toUpperCase()},
+            styles:{line:pivotStyles[key]||{color:"#facc15",size:1,style:"dashed"}}
+          });
+          if(id) pivotOverlayIds.current.push(id);
+        } catch(e) {}
       });
     }
   },[bars,pivot]);
@@ -133,7 +155,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>TAKE PROFIT</small><b style={{display:"block"}}>{levels.target.toFixed(5)}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>RISK / REWARD</small><b style={{display:"block"}}>1 : {levels.rr.toFixed(2)}</b></div>
     </div>}
-    {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (previous completed daily candle)</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
+    {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (PPS) · Previous completed daily candle</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
     {levels&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Automatic Fibonacci retracement</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{levels.fib.map(x=><span key={x.ratio} style={{fontSize:12,color:"#cbd5e1"}}>{(x.ratio*100).toFixed(1)}%: {x.price.toFixed(5)}</span>)}</div><small style={{display:"block",color:"#94a3b8",marginTop:8}}>Swing range: {levels.low.toFixed(5)} – {levels.high.toFixed(5)}</small></div>}
     <div style={{fontSize:12,color:"#94a3b8"}}>Automatic levels are analytical estimates, not guaranteed entries or safe trades. Confirm spread, volatility and broker pricing before acting.</div>
   </div>;
