@@ -41,6 +41,46 @@ function registerCustomIndicators(registerIndicator) {
   customIndicatorsReady=true;
 }
 
+let fvgOverlayReady = false;
+function registerFvgOverlay(registerOverlay) {
+  if (fvgOverlayReady) return;
+  registerOverlay({
+    name: "DXB_FVG_ZONE",
+    totalStep: 3,
+    createPointFigures: ({ coordinates, overlay }) => {
+      if (!coordinates || coordinates.length < 2) return [];
+      const a=coordinates[0], b=coordinates[1];
+      const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x);
+      const top=Math.min(a.y,b.y), bottom=Math.max(a.y,b.y);
+      const color=overlay.extendData?.direction==="BULLISH"
+        ? "rgba(34,197,94,0.16)" : "rgba(248,113,113,0.16)";
+      const border=overlay.extendData?.direction==="BULLISH" ? "#22c55e" : "#f87171";
+      return [{
+        type:"polygon",
+        attrs:{coordinates:[{x:left,y:top},{x:right,y:top},{x:right,y:bottom},{x:left,y:bottom}]},
+        styles:{style:"fill",fill:{color},border:{color,size:1,style:"dashed"}}
+      }];
+    }
+  });
+  fvgOverlayReady=true;
+}
+
+function findFairValueGaps(data, timeframe) {
+  if (!Array.isArray(data) || data.length < 3) return [];
+  const duration=({M1:60000,M5:300000,M15:900000,M30:1800000,H1:3600000,H4:14400000,D1:86400000,W1:604800000,MN1:2592000000})[timeframe] || 900000;
+  const zones=[];
+  const start=Math.max(2,data.length-80);
+  for(let i=start;i<data.length;i++){
+    const older=data[i-2], current=data[i];
+    if(current.low>older.high){
+      zones.push({direction:"BULLISH",from:older.timestamp,to:data[data.length-1].timestamp+duration*8,low:older.high,high:current.low});
+    } else if(current.high<older.low){
+      zones.push({direction:"BEARISH",from:older.timestamp,to:data[data.length-1].timestamp+duration*8,low:current.high,high:older.low});
+    }
+  }
+  return zones.slice(-18);
+}
+
 const PERIODS = {
   M1:{span:1,type:"minute"}, M5:{span:5,type:"minute"}, M15:{span:15,type:"minute"},
   M30:{span:30,type:"minute"}, H1:{span:1,type:"hour"}, H4:{span:4,type:"hour"},
@@ -64,7 +104,7 @@ function analyseLevels(bars) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
   const levels=analyseLevels(bars);
   useEffect(()=>{
     let alive=true, timer=null, current=[];
@@ -86,7 +126,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       try {
         library=await import("klinecharts");
         if(!alive || !host.current) return;
-        registerCustomIndicators(library.registerIndicator);
+        registerCustomIndicators(library.registerIndicator);\n        registerFvgOverlay(library.registerOverlay);
         const c=library.init(host.current,{styles:"dark",timezone:"Etc/UTC"});
         if(!c) throw new Error("Chart could not initialize");
         chart.current=c;
@@ -114,6 +154,24 @@ export default function MarketChart({api,token,symbol,timeframe}) {
   useEffect(()=>{
     if(!chart.current) return;
     chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
+    // Draw detected three-candle Fair Value Gap zones on the main price pane.
+    fvgOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
+    fvgOverlayIds.current=[];
+    findFairValueGaps(bars,timeframe).forEach(zone=>{
+      try {
+        const id=chart.current.createOverlay({
+          name:"DXB_FVG_ZONE",
+          paneId:"candle_pane",
+          lock:true,
+          points:[
+            {timestamp:zone.from,value:zone.high},
+            {timestamp:zone.to,value:zone.low}
+          ],
+          extendData:{direction:zone.direction}
+        });
+        if(id) fvgOverlayIds.current.push(id);
+      } catch(e) {}
+    });
     // Draw Pivot Points Standard directly on the main price pane.
     // Remove the previous set first so refreshes/timeframe changes do not stack duplicate lines.
     pivotOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
@@ -141,7 +199,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         } catch(e) {}
       });
     }
-  },[bars,pivot]);
+  },[bars,pivot,timeframe]);
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:12,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:12}}>
     <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8}}>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
@@ -155,6 +213,14 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>TAKE PROFIT</small><b style={{display:"block"}}>{levels.target.toFixed(5)}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>RISK / REWARD</small><b style={{display:"block"}}>1 : {levels.rr.toFixed(2)}</b></div>
     </div>}
+    <div style={{background:"#111827",padding:12,borderRadius:10}}>
+      <b>Fair Value Gaps (FVG)</b>
+      <div style={{display:"flex",gap:14,flexWrap:"wrap",marginTop:8,fontSize:12,color:"#cbd5e1"}}>
+        <span style={{color:"#4ade80"}}>■ Bullish gap</span><span style={{color:"#f87171"}}>■ Bearish gap</span>
+        <span>{findFairValueGaps(bars,timeframe).length} detected zones</span>
+      </div>
+      <small style={{display:"block",color:"#94a3b8",marginTop:6}}>Three-candle imbalance zones are highlighted on the chart; older zones are limited to keep the chart readable.</small>
+    </div>
     {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (PPS) · Previous completed daily candle</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
     {levels&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Automatic Fibonacci retracement</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{levels.fib.map(x=><span key={x.ratio} style={{fontSize:12,color:"#cbd5e1"}}>{(x.ratio*100).toFixed(1)}%: {x.price.toFixed(5)}</span>)}</div><small style={{display:"block",color:"#94a3b8",marginTop:8}}>Swing range: {levels.low.toFixed(5)} – {levels.high.toFixed(5)}</small></div>}
     <div style={{fontSize:12,color:"#94a3b8"}}>Automatic levels are analytical estimates, not guaranteed entries or safe trades. Confirm spread, volatility and broker pricing before acting.</div>
