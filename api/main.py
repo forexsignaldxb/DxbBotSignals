@@ -1,4 +1,4 @@
-import os, hmac, json, urllib.request, urllib.parse, urllib.error
+import os, hmac, json, time, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -98,6 +98,7 @@ def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 TD_SYMBOLS = {"GOLD":"XAU/USD","XAUUSD":"XAU/USD","EURUSD":"EUR/USD","GBPUSD":"GBP/USD","USDJPY":"USD/JPY","BTCUSD":"BTC/USD"}
 TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H4":"4h","D1":"1day","W1":"1week","MN1":"1month"}
+DAILY_PIVOT_CACHE: dict[str, tuple[float, dict[str, float]]] = {}
 
 @app.get("/v1/market/external-candles")
 def external_market_candles(
@@ -130,4 +131,23 @@ def external_market_candles(
             candles.append({"timestamp":int(stamp.timestamp()*1000),"open":float(row["open"]),"high":float(row["high"]),"low":float(row["low"]),"close":float(row["close"]),"volume":float(row.get("volume") or 0)})
         except (KeyError,TypeError,ValueError):
             continue
-    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,"count":len(candles),"updated_at":datetime.now(timezone.utc).isoformat()}
+    pivot=None
+    cached=DAILY_PIVOT_CACHE.get(ticker)
+    if cached and time.time()-cached[0] < 3600:
+        pivot=cached[1]
+    else:
+        daily_params=urllib.parse.urlencode({"symbol":ticker,"interval":"1day","outputsize":"3","format":"JSON","apikey":TD_API_KEY})
+        daily_request=urllib.request.Request("https://api.twelvedata.com/time_series?"+daily_params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
+        try:
+            with urllib.request.urlopen(daily_request,timeout=18) as response:
+                daily_payload=json.loads(response.read().decode("utf-8"))
+            daily_values=daily_payload.get("values",[])
+            if len(daily_values)>=2:
+                previous=daily_values[1]
+                dh,dl,dc=float(previous["high"]),float(previous["low"]),float(previous["close"])
+                pp=(dh+dl+dc)/3
+                pivot={"pp":pp,"r1":2*pp-dl,"s1":2*pp-dh,"r2":pp+(dh-dl),"s2":pp-(dh-dl)}
+                DAILY_PIVOT_CACHE[ticker]=(time.time(),pivot)
+        except Exception:
+            pivot=None
+    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,"count":len(candles),"pivot_points":pivot,"updated_at":datetime.now(timezone.utc).isoformat()}
