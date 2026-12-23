@@ -126,7 +126,8 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       try {
         library=await import("klinecharts");
         if(!alive || !host.current) return;
-        registerCustomIndicators(library.registerIndicator);\n        registerFvgOverlay(library.registerOverlay);
+        registerCustomIndicators(library.registerIndicator);
+        registerFvgOverlay(library.registerOverlay);
         const c=library.init(host.current,{styles:"dark",timezone:"Etc/UTC"});
         if(!c) throw new Error("Chart could not initialize");
         chart.current=c;
@@ -134,7 +135,8 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
         c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
         c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-        c.createIndicator("VOL");
+        c.createIndicator({name:"VOL",paneId:"volume_pane",calcParams:[5,10,20]});
+        c.setPaneOptions({id:"volume_pane",height:105,minHeight:75,dragEnabled:true,order:2});
         c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
         c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
         c.setDataLoader({getBars:({callback})=>callback(bars)});
