@@ -1,0 +1,77 @@
+import os, time, logging
+from dotenv import load_dotenv
+import requests
+import MetaTrader5 as mt5
+
+load_dotenv()
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+BASE = os.getenv("API_BASE_URL", "").rstrip("/")
+KEY = os.getenv("BRIDGE_API_KEY", "")
+SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "XAUUSD,EURUSD").split(",") if s.strip()]
+TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M5,M15,H1,H4").split(",") if s.strip()]
+BARS = int(os.getenv("BARS", "300"))
+POLL = int(os.getenv("POLL_SECONDS", "15"))
+
+TF_MAP = {
+    "M1":mt5.TIMEFRAME_M1, "M2":mt5.TIMEFRAME_M2, "M3":mt5.TIMEFRAME_M3,
+    "M4":mt5.TIMEFRAME_M4, "M5":mt5.TIMEFRAME_M5, "M6":mt5.TIMEFRAME_M6,
+    "M10":mt5.TIMEFRAME_M10, "M12":mt5.TIMEFRAME_M12, "M15":mt5.TIMEFRAME_M15,
+    "M20":mt5.TIMEFRAME_M20, "M30":mt5.TIMEFRAME_M30, "H1":mt5.TIMEFRAME_H1,
+    "H2":mt5.TIMEFRAME_H2, "H3":mt5.TIMEFRAME_H3, "H4":mt5.TIMEFRAME_H4,
+    "H6":mt5.TIMEFRAME_H6, "H8":mt5.TIMEFRAME_H8, "H12":mt5.TIMEFRAME_H12,
+    "D1":mt5.TIMEFRAME_D1, "W1":mt5.TIMEFRAME_W1, "MN1":mt5.TIMEFRAME_MN1
+}
+
+def main():
+    if not BASE or not KEY:
+        raise SystemExit("Set API_BASE_URL and BRIDGE_API_KEY in bridge/.env")
+    if not mt5.initialize():
+        raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
+    logging.info("Connected to MT5 terminal: %s", mt5.terminal_info())
+    session = requests.Session()
+    while True:
+        for symbol in SYMBOLS:
+            if not mt5.symbol_select(symbol, True):
+                logging.warning("Symbol unavailable in Market Watch: %s", symbol)
+                continue
+            for tf_name in TF_NAMES:
+                timeframe = TF_MAP.get(tf_name)
+                if timeframe is None:
+                    continue
+                rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, BARS)
+                if rates is None or len(rates) < 60:
+                    logging.warning("Insufficient history for %s %s: %s", symbol, tf_name, mt5.last_error())
+                    continue
+                daily_rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 10)
+                if daily_rates is None or len(daily_rates) < 2:
+                    logging.warning("Insufficient D1 history for pivot calculation: %s", symbol)
+                    continue
+                daily_candles = [{
+                    "time": int(r["time"]), "open": float(r["open"]),
+                    "high": float(r["high"]), "low": float(r["low"]),
+                    "close": float(r["close"]), "tick_volume": float(r["tick_volume"])
+                } for r in daily_rates]
+                candles = []
+                for r in rates:
+                    candles.append({
+                        "time": int(r["time"]), "open": float(r["open"]),
+                        "high": float(r["high"]), "low": float(r["low"]),
+                        "close": float(r["close"]), "tick_volume": float(r["tick_volume"])
+                    })
+                try:
+                    resp = session.post(
+                        f"{BASE}/v1/market/update",
+                        json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
+                        headers={"X-Bridge-Key":KEY}, timeout=20
+                    )
+                    resp.raise_for_status()
+                    logging.info("Updated %s %s", symbol, tf_name)
+                except Exception as exc:
+                    logging.error("API update failed for %s %s: %s", symbol, tf_name, exc)
+        time.sleep(POLL)
+
+if __name__ == "__main__":
+    try:
+        main()
+    finally:
+        mt5.shutdown()
