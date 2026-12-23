@@ -96,7 +96,15 @@ def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=
 
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
-TD_SYMBOLS = {"GOLD":"XAU/USD","XAUUSD":"XAU/USD","EURUSD":"EUR/USD","GBPUSD":"GBP/USD","USDJPY":"USD/JPY","BTCUSD":"BTC/USD"}
+TD_SYMBOLS = {
+    "GOLD":"XAU/USD", "XAUUSD":"XAU/USD", "XAUEUR":"XAU/EUR",
+    "SILVER":"XAG/USD", "XAGUSD":"XAG/USD",
+    "BTCUSD":"BTC/USD", "ETHUSD":"ETH/USD", "XRPUSD":"XRP/USD",
+    "BCHUSD":"BCH/USD", "LTCUSD":"LTC/USD", "ADAUSD":"ADA/USD",
+    "SOLUSD":"SOL/USD", "DOGEUSD":"DOGE/USD",
+    "BTCEUR":"BTC/EUR", "BTCGBP":"BTC/GBP"
+}
+TD_COMMODITIES = {"COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","COPPER"}
 TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H4":"4h","D1":"1day","W1":"1week","MN1":"1month"}
 DAILY_PIVOT_CACHE: dict[str, tuple[float, dict[str, float]]] = {}
 
@@ -109,7 +117,16 @@ def external_market_candles(
     require_member(authorization)
     if not TD_API_KEY:
         raise HTTPException(503,"Independent market data is not configured yet. Admin must add TWELVE_DATA_API_KEY after obtaining the required commercial redistribution licence.")
-    ticker=TD_SYMBOLS.get(symbol.upper(),symbol.upper())
+    requested=symbol.upper()
+    ticker=TD_SYMBOLS.get(requested)
+    if ticker is None and len(requested)==6 and requested.isalpha():
+        # Standard major/minor FX pair, e.g. EURGBP -> EUR/GBP.
+        ticker=requested[:3]+"/"+requested[3:]
+    if ticker is None and requested in TD_COMMODITIES:
+        # Keep the XM-style commodity symbol; the provider may not list every futures contract.
+        ticker=requested
+    if ticker is None:
+        raise HTTPException(400,"This instrument is not in the supported DXB market list.")
     interval=TD_INTERVALS.get(timeframe.upper())
     if not interval:
         raise HTTPException(400,"This timeframe is not supported by the independent market data provider yet.")
