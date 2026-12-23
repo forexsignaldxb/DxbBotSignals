@@ -7,8 +7,8 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 BASE = os.getenv("API_BASE_URL", "").rstrip("/")
 KEY = os.getenv("BRIDGE_API_KEY", "")
-SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "XAUUSD,EURUSD").split(",") if s.strip()]
-TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M5,M15,H1,H4").split(",") if s.strip()]
+SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
+TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M2,M3,M4,M5,M6,M10,M12,M15,M20,M30,H1,H2,H3,H4,H6,H8,H12,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
 
@@ -38,7 +38,8 @@ def main():
                 timeframe = TF_MAP.get(tf_name)
                 if timeframe is None:
                     continue
-                rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, BARS)
+                # Start at position 1 to exclude the currently forming candle.
+                rates = mt5.copy_rates_from_pos(symbol, timeframe, 1, BARS)
                 if rates is None or len(rates) < 60:
                     logging.warning("Insufficient history for %s %s: %s", symbol, tf_name, mt5.last_error())
                     continue
