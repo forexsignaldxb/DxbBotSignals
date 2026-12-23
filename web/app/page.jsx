@@ -95,8 +95,8 @@ export default function Home() {
     e.preventDefault();setBusy(true);
     try{
       if(!chosen||Number(amount)<=0||Number(amount)!==Number(chosen.price))throw new Error("Enter the exact price of the selected plan.");
-      const ins=await db.from("payments").insert({user_id:session.user.id,plan_id:chosen.id,amount:Number(amount),currency:"AED",transaction_reference:reference.trim(),transfer_date:transferDate,status:"pending"});
-      if(ins.error)throw ins.error;
+      const {error}=await db.rpc("submit_payment_request",{p_plan_id:chosen.id,p_amount:Number(amount),p_transaction_reference:reference.trim(),p_transfer_date:transferDate});
+      if(error)throw error;
       say("BOTIM payment submitted. Access starts after the administrator verifies the transaction.");setReference("");await load(session);
     }catch(e){bad(e);}finally{setBusy(false);}
   }
