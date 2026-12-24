@@ -597,6 +597,129 @@ def external_market_price(
 
 
 
+# SiftingIO external market data. The API key is server-side only.
+SIFTINGIO_API_KEY = os.getenv("SIFTINGIO_API_KEY", "").strip()
+SIFTINGIO_BASE = "https://api.sifting.io"
+SIFTINGIO_QUOTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+SIFTINGIO_CANDLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+SIFTINGIO_INTERVALS = {"M1":"1m","M5":"5m","M15":"15m","M30":"30m",
+                       "H1":"1h","H4":"4h","D1":"1d","W1":"1w","MN1":"1mo"}
+SIFTINGIO_COMMODITIES = {"XAUUSD","XAGUSD","XPTUSD","XPDUSD","WTIUSD","BRENTUSD","NATGASUSD",
+                         "COPPERUSD","COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT"}
+SIFTINGIO_CRYPTO = {"BTCUSD","ETHUSD","XRPUSD","SOLUSD","ADAUSD","DOGEUSD","LTCUSD",
+                    "BCHUSD","DOTUSD","AVAXUSD","LINKUSD","BNBUSD","ETCUSD"}
+
+def siftingio_market(symbol: str) -> str:
+    s = symbol.upper().replace("/", "").replace("_", "")
+    if s in SIFTINGIO_COMMODITIES:
+        return "commodities"
+    if s in SIFTINGIO_CRYPTO:
+        return "crypto"
+    if len(s) == 6 and s.isalpha():
+        return "forex"
+    raise HTTPException(400, "This symbol is not mapped to a supported SiftingIO market.")
+
+def siftingio_request(path: str) -> dict[str, Any]:
+    if not SIFTINGIO_API_KEY:
+        raise HTTPException(503, "SiftingIO API key is not configured on the backend.")
+    req = urllib.request.Request(
+        SIFTINGIO_BASE + path,
+        headers={"X-API-Key": SIFTINGIO_API_KEY, "Accept": "application/json",
+                 "Accept-Encoding": "gzip", "User-Agent": "DXB-BOT-SIGNALS/1.0"}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            raw = response.read()
+            if response.headers.get("Content-Encoding", "").lower() == "gzip":
+                import gzip
+                raw = gzip.decompress(raw)
+            payload = json.loads(raw.decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        logging.warning("SiftingIO HTTP error %s: %s", exc.code, detail)
+        if exc.code == 429:
+            raise HTTPException(503, "SiftingIO rate limit reached. Retry after its rate-limit window.")
+        if exc.code in (401, 403):
+            raise HTTPException(502, "SiftingIO rejected the key or this market feed is not enabled.")
+        if exc.code == 404:
+            raise HTTPException(404, "SiftingIO has no data for this symbol or endpoint.")
+        raise HTTPException(502, "SiftingIO market-data request failed.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.warning("SiftingIO request failed: %s", type(exc).__name__)
+        raise HTTPException(502, "Could not connect to SiftingIO market data.")
+    if isinstance(payload, dict) and (payload.get("error") or payload.get("message") and not payload.get("data")):
+        raise HTTPException(502, str(payload.get("message") or payload.get("error"))[:240])
+    return payload
+
+@app.get("/v1/admin/market/siftingio/quote")
+def siftingio_admin_quote(symbol: str = Query(min_length=1, max_length=40),
+                          authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    requested = symbol.upper().replace("/", "").replace("_", "")
+    market = siftingio_market(requested)
+    key = market + ":" + requested
+    now = time.time()
+    cached = SIFTINGIO_QUOTE_CACHE.get(key)
+    if cached and now - cached[0] < 10:
+        return {**cached[1], "cached": True}
+    payload = siftingio_request(f"/v1/last/quote/{market}/{urllib.parse.quote(requested, safe='')}")
+    try:
+        bid = float(payload["b"])
+        ask = float(payload["a"])
+        stamp = int(payload["t"])
+        if bid <= 0 or ask <= 0 or ask < bid:
+            raise ValueError("Invalid bid/ask")
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(502, "SiftingIO returned an invalid quote for this instrument.")
+    result = {"symbol": requested, "bid": bid, "ask": ask, "price": (bid + ask) / 2,
+              "spread": ask - bid, "provider": "SiftingIO", "market": market,
+              "quote_time": datetime.fromtimestamp(stamp / 1000, timezone.utc).isoformat(),
+              "quote_time_msc": stamp, "cached": False,
+              "price_basis": "SiftingIO aggregated reference quote; not an executable broker quote"}
+    SIFTINGIO_QUOTE_CACHE[key] = (now, result)
+    return result
+
+@app.get("/v1/admin/market/siftingio/candles")
+def siftingio_admin_candles(symbol: str = Query(min_length=1, max_length=40),
+                            timeframe: str = Query(default="M15", min_length=2, max_length=4),
+                            limit: int = Query(default=300, ge=60, le=1000),
+                            authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    requested = symbol.upper().replace("/", "").replace("_", "")
+    market = siftingio_market(requested)
+    tf = timeframe.upper()
+    interval = SIFTINGIO_INTERVALS.get(tf)
+    if not interval:
+        raise HTTPException(400, "Unsupported timeframe. Use M1, M5, M15, M30, H1, H4, D1, W1 or MN1.")
+    cache_key = f"{market}:{requested}:{tf}:{limit}"
+    now = time.time()
+    cached = SIFTINGIO_CANDLE_CACHE.get(cache_key)
+    if cached and now - cached[0] < 30:
+        return {**cached[1], "cached": True}
+    params = urllib.parse.urlencode({"interval": interval, "limit": str(limit)})
+    payload = siftingio_request(f"/v1/hist/{market}/{urllib.parse.quote(requested, safe='')}/bars?{params}")
+    raw_rows = payload.get("data", []) if isinstance(payload, dict) else []
+    candles = []
+    for row in raw_rows if isinstance(raw_rows, list) else []:
+        try:
+            candles.append({"timestamp": int(row["t"]), "open": float(row["o"]),
+                            "high": float(row["h"]), "low": float(row["l"]),
+                            "close": float(row["c"]), "volume": float(row.get("v", 0) or 0)})
+        except (KeyError, TypeError, ValueError):
+            continue
+    candles.sort(key=lambda item: item["timestamp"])
+    if not candles:
+        raise HTTPException(404, "SiftingIO returned no historical candles for this symbol and timeframe.")
+    result = {"symbol": requested, "timeframe": tf, "provider": "SiftingIO",
+              "candles": candles, "count": len(candles),
+              "updated_at": datetime.now(timezone.utc).isoformat(),
+              "cached": False, "price_basis": "SiftingIO aggregated reference OHLC; not broker execution prices"}
+    SIFTINGIO_CANDLE_CACHE[cache_key] = (now, result)
+    return result
+
+
 
 
 class OpenPosition(BaseModel):
