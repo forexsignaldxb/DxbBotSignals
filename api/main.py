@@ -282,6 +282,11 @@ def external_market_price(
     spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
     if not spec or not float(spec.get("bid",0) or 0)>0 or not float(spec.get("ask",0) or 0)>0:
         raise HTTPException(503,"Central MT5 quote is not available for this instrument yet.")
+    try:
+        if (datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()>60:
+            raise HTTPException(503,"Central MT5 quote is stale; waiting for the terminal to update.")
+    except ValueError:
+        raise HTTPException(503,"Central MT5 quote timestamp is invalid.")
     bid=float(spec["bid"]); ask=float(spec["ask"])
     return {"symbol":symbol.upper(),"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
             "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
@@ -374,7 +379,12 @@ def get_broker_specs(
     uid = require_member(authorization)
     spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
     if not spec:
-        raise HTTPException(404,"No live MT5 contract specification received yet. Connect the selected broker's MT5 bridge.")
+        raise HTTPException(404,"No central MT5 contract specification received yet.")
+    try:
+        if (datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()>60:
+            raise HTTPException(503,"Central MT5 quote is stale; waiting for the terminal to update.")
+    except ValueError:
+        raise HTTPException(503,"Central MT5 quote timestamp is invalid.")
     requested=broker.strip().lower()
     actual=str(spec.get("broker","")).lower()
     aliases={"xm":["xm","trading point"],"exness":["exness"],"ic markets":["ic markets","international capital markets"],"pepperstone":["pepperstone"]}
