@@ -134,7 +134,7 @@ def supabase_service_request(path: str, payload: Any, method: str = "POST"):
         data=json.dumps(payload).encode("utf-8"),
         headers={"apikey":service_key,"Authorization":"Bearer "+service_key,
                  "Content-Type":"application/json",
-                 "Prefer":"resolution=merge-duplicates,return=minimal"},
+                 "Prefer":("resolution=merge-duplicates,return=minimal" if method == "POST" else "return=minimal")},
         method=method
     )
     try:
@@ -579,73 +579,82 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
 
 @app.post("/v1/central/market/catalogue-sync")
 def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: str | None = Header(default=None)):
-    """Persist the complete connected MT5 symbol inventory against the XM reference catalogue."""
+    """Store the exact eligible instrument inventory from the connected XM demo MT5 terminal."""
     global CENTRAL_FEED_LAST_SEEN
     resolve_central_bridge_user(x_central_bridge_code)
+    broker_name = payload.broker.strip()
+    broker_lower = broker_name.lower()
+    if "xm" not in broker_lower and "trading point" not in broker_lower:
+        raise HTTPException(409, "The connected MT5 terminal is not identified as XM. No catalogue changes were made.")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not SUPABASE_URL or not service_key:
-        raise HTTPException(503, "Server-side catalogue synchronisation is not configured.")
-    query = urllib.parse.urlencode({
-        "select":"symbol,source",
-        "source":"eq.XMTrading",
-        "is_active":"eq.true",
-        "limit":"2000"
-    })
-    req = urllib.request.Request(SUPABASE_URL + "/rest/v1/market_instruments?" + query, headers={
-        "apikey":service_key,"Authorization":"Bearer "+service_key,"Accept":"application/json"
-    })
-    try:
-        with urllib.request.urlopen(req, timeout=20) as response:
-            catalogue = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8","replace")[:400]
-        raise HTTPException(502, "Could not read the XM catalogue: " + detail)
-    mt5_by_key: dict[str, list[dict[str, str]]] = {}
+        raise HTTPException(503, "Server-side MT5 catalogue synchronisation is not configured.")
+
+    # The demo terminal is the source of truth. Keep the PDF import under its
+    # separate XMTrading source as a backup; never fuzzy-match PDF names here.
+    sync_time = datetime.now(timezone.utc).isoformat()
+    source_name = "XM_MT5_DEMO"
+    allowed_categories = {"Forex", "Metals", "Crypto", "Commodities"}
+    seen = set()
+    rows = []
     for item in payload.symbols:
-        raw = item.symbol.strip()
-        key = canonical_market_symbol(raw)
-        if key:
-            mt5_by_key.setdefault(key, []).append({
-                "symbol":raw, "category":item.category,
-                "description":item.description, "path":item.path
-            })
-    updates = []
-    matched = []
-    ambiguous = []
-    for row in catalogue:
-        reference_symbol = str(row.get("symbol") or "")
-        key = canonical_market_symbol(reference_symbol)
-        candidates = mt5_by_key.get(key, [])
-        # Only update an XM catalogue row when exactly one MT5 symbol matches.
-        if len(candidates) == 1:
-            candidate = candidates[0]
-            updates.append({
-                "source":"XMTrading", "symbol":reference_symbol,
-                "broker_symbol":candidate["symbol"], "live_feed_available":True
-            })
-            matched.append({"catalogue_symbol":reference_symbol,"broker_symbol":candidate["symbol"]})
-        else:
-            updates.append({
-                "source":"XMTrading", "symbol":reference_symbol,
-                "broker_symbol":None, "live_feed_available":False
-            })
-            if len(candidates) > 1:
-                ambiguous.append({"catalogue_symbol":reference_symbol,
-                                  "mt5_symbols":[x["symbol"] for x in candidates]})
-    for start in range(0, len(updates), 200):
-        batch = updates[start:start+200]
+        symbol = item.symbol.strip()
+        category = item.category.strip()
+        if not symbol or category not in allowed_categories or symbol.upper() in seen:
+            continue
+        seen.add(symbol.upper())
+        display_category = "Precious Metals" if category == "Metals" else category
+        rows.append({
+            "source": source_name,
+            "source_url": "XM demo MT5 terminal inventory",
+            "source_updated_at": sync_time,
+            "symbol": symbol,
+            "display_name": symbol,
+            "category": display_category,
+            "instrument_group": item.path or None,
+            "product_type": "XM MT5 Demo",
+            "broker_symbol": symbol,
+            "live_feed_available": True,
+            "is_active": True,
+            "metadata": {
+                "catalogue_source": "xm_demo_mt5",
+                "broker": broker_name,
+                "description": item.description,
+                "path": item.path,
+                "exact_mt5_symbol": True
+            }
+        })
+    if not rows:
+        raise HTTPException(422, "The XM demo terminal returned no supported Forex, Metals, Crypto or Commodities symbols. The existing catalogue was left unchanged.")
+
+    # Upsert the complete new inventory first. Only after it succeeds do we
+    # deactivate older inventory snapshots, so a failed import cannot blank the list.
+    for start in range(0, len(rows), 200):
+        batch = rows[start:start+200]
         path = "/rest/v1/market_instruments?on_conflict=source,symbol"
-        supabase_service_request(path, batch)
-    CENTRAL_FEED_LAST_SEEN = datetime.now(timezone.utc).isoformat()
+        supabase_service_request(path, batch, "POST")
+
+    stale_query = urllib.parse.urlencode({
+        "source": "eq." + source_name,
+        "is_active": "eq.true",
+        "source_updated_at": "lt." + sync_time
+    })
+    supabase_service_request("/rest/v1/market_instruments?" + stale_query, {"is_active": False}, "PATCH")
+
+    CENTRAL_FEED_LAST_SEEN = sync_time
+    category_counts = {}
+    for item in rows:
+        category_counts[item["category"]] = category_counts.get(item["category"], 0) + 1
     return {
-        "success":True,"broker":payload.broker,
-        "catalogue_rows_checked":len(catalogue),
-        "mt5_symbols_received":len(payload.symbols),
-        "matched_count":len(matched),
-        "unmatched_count":len(catalogue)-len(matched),
-        "ambiguous_matches":ambiguous,
-        "matches":matched,
-        "updated_at":CENTRAL_FEED_LAST_SEEN
+        "success": True,
+        "broker": broker_name,
+        "catalogue_source": source_name,
+        "mt5_symbols_received": len(payload.symbols),
+        "supported_symbols_stored": len(rows),
+        "matched_count": len(rows),
+        "unmatched_count": 0,
+        "category_counts": category_counts,
+        "updated_at": sync_time
     }
 
 @app.get("/v1/market/symbols")
@@ -903,10 +912,16 @@ def market_catalogue(
     limit: int = Query(default=500, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, le=100000)
 ):
-    """Permanent reference catalogue; live prices remain dependent on the MT5 bridge."""
+    """Return only the latest exact XM demo MT5 inventory; PDF catalogue is backup-only."""
     require_active_account(authorization)
-    filters = {"select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available",
-               "is_active":"eq.true","order":"category.asc,symbol.asc","limit":str(limit),"offset":str(offset)}
+    filters = {
+        "select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available",
+        "source":"eq.XM_MT5_DEMO",
+        "is_active":"eq.true",
+        "order":"category.asc,symbol.asc",
+        "limit":str(limit),
+        "offset":str(offset)
+    }
     if category and category.lower() != "all":
         filters["category"] = "eq." + category
     if search and search.strip():
@@ -914,9 +929,14 @@ def market_catalogue(
         filters["or"] = "(symbol.ilike.*" + safe + "*,display_name.ilike.*" + safe + "*)"
     path = "/rest/v1/market_instruments?" + urllib.parse.urlencode(filters, safe="(),.*")
     rows = supabase_get(path, authorization.split(" ", 1)[1].strip())
-    return {"items": rows, "count": len(rows), "limit": limit, "offset": offset,
-            "source": "XMTrading reference catalogue", "live_prices_require_bridge": True}
-
+    return {
+        "items": rows,
+        "count": len(rows),
+        "limit": limit,
+        "offset": offset,
+        "source": "XM demo MT5 terminal",
+        "live_prices_require_bridge": True
+    }
 
 @app.post("/v1/admin/market/catalogue/import-xm")
 def import_xm_market_catalogue(authorization: str | None = Header(default=None)):
