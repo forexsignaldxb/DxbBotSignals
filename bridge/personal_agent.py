@@ -150,8 +150,8 @@ def main():
             status = exc.response.status_code if exc.response is not None else "unknown"
             logging.error("DXB API returned HTTP %s. Check token and account access.", status)
             if status in (401, 403):
-                logging.error("Bridge token invalid/revoked or account not permitted. Do not repeatedly generate tokens.")
-                time.sleep(30)
+                logging.error("Personal bridge token expired, revoked, or account not permitted. Generate a fresh token in the DXB dashboard, update DXB_BRIDGE_TOKEN in .env, then restart this bridge.")
+                raise SystemExit("Personal bridge authorization is no longer valid.")
         except requests.RequestException as exc:
             logging.warning("DXB API connection problem: %s", exc)
         except Exception:
