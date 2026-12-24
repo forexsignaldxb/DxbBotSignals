@@ -11,10 +11,9 @@ ALL_SYMBOLS = os.getenv("ALL_SYMBOLS", "true").strip().lower() == "true"
 SYMBOL_REFRESH_SECONDS = int(os.getenv("SYMBOL_REFRESH_SECONDS", "300"))
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
 EXCLUDED_PATH_WORDS = ("stock", "share", "equity", "shares", "equities")
-CRYPTO_WORDS = ("crypto", "bitcoin", "ethereum")
-ENERGY_WORDS = ("oil", "energy", "brent", "crude", "gas")
+ENERGY_WORDS = ("oil", "energy", "brent", "crude", "gas", "natural gas")
 METAL_WORDS = ("metal", "gold", "silver", "platinum", "palladium")
-INDEX_WORDS = ("index", "indices", "us30", "nas", "spx", "ger", "dax", "uk100", "jp225")
+INDEX_WORDS = ("index", "indices", "us30", "wall street", "nas100", "nasdaq", "ustec", "spx", "sp500", "s&p", "ger40", "ger30", "dax", "de40", "uk100", "ftse", "jp225", "japan225", "hk50", "china50", "aus200", "french40", "eu50", "stoxx", "swiss20")
 
 def classify_symbol(info):
     name = str(getattr(info, "name", "") or "")
@@ -29,21 +28,19 @@ def classify_symbol(info):
     if calc_mode in stock_modes:
         return None
     upper_name = name.upper()
-    if any(word in combined for word in CRYPTO_WORDS) or any(t in upper_name for t in ("BTC","ETH","XRP","LTC","SOL","ADA","DOGE")):
-        return "Crypto"
-    if any(word in combined for word in METAL_WORDS) or upper_name.startswith(("XAU","XAG","XPT","XPD")):
-        return "Metals"
-    if any(word in combined for word in ENERGY_WORDS):
-        return "Energies"
+    # Keep only FX, metals, commodities (including energy CFDs), and index CFDs.
     if any(word in combined for word in INDEX_WORDS):
         return "Indices"
+    if any(word in combined for word in METAL_WORDS) or upper_name.startswith(("XAU","XAG","XPT","XPD")):
+        return "Metals"
+    if any(word in combined for word in ENERGY_WORDS) or any(word in path.lower() for word in ("commodity","commodities","agriculture")):
+        return "Commodities"
     base = str(getattr(info, "currency_base", "") or "")
     profit = str(getattr(info, "currency_profit", "") or "")
     if len(base) == 3 and len(profit) == 3 and base.isalpha() and profit.isalpha():
         return "Forex"
-    if any(word in path.lower() for word in ("commodity","commodities","agriculture")):
-        return "Commodities"
-    return "Other"
+    return None
+
 
 def discover_symbols():
     found = mt5.symbols_get()
@@ -60,7 +57,7 @@ def discover_symbols():
             logging.warning("Could not enable MT5 symbol %s: %s", name, mt5.last_error())
             continue
         selected.append((name, category))
-    logging.info("Discovered %s eligible MT5 instruments (stocks/shares excluded)", len(selected))
+    logging.info("Discovered %s eligible MT5 instruments (Forex, Metals, Commodities and Indices only; stocks and crypto excluded)", len(selected))
     return selected
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M5,M15,M30,H1,H4,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
