@@ -7,7 +7,61 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 BASE = os.getenv("API_BASE_URL", "").rstrip("/")
 TOKEN = os.getenv("DXB_CENTRAL_BRIDGE_TOKEN", "")
+ALL_SYMBOLS = os.getenv("ALL_SYMBOLS", "true").strip().lower() == "true"
+SYMBOL_REFRESH_SECONDS = int(os.getenv("SYMBOL_REFRESH_SECONDS", "300"))
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
+EXCLUDED_PATH_WORDS = ("stock", "share", "equity", "shares", "equities")
+CRYPTO_WORDS = ("crypto", "bitcoin", "ethereum")
+ENERGY_WORDS = ("oil", "energy", "brent", "crude", "gas")
+METAL_WORDS = ("metal", "gold", "silver", "platinum", "palladium")
+INDEX_WORDS = ("index", "indices", "us30", "nas", "spx", "ger", "dax", "uk100", "jp225")
+
+def classify_symbol(info):
+    name = str(getattr(info, "name", "") or "")
+    path = str(getattr(info, "path", "") or "")
+    description = str(getattr(info, "description", "") or "")
+    combined = " ".join((name, path, description)).lower()
+    if any(word in combined for word in EXCLUDED_PATH_WORDS):
+        return None
+    calc_mode = getattr(info, "trade_calc_mode", None)
+    stock_modes = {getattr(mt5, "SYMBOL_CALC_MODE_EXCH_STOCKS", -999),
+                   getattr(mt5, "SYMBOL_CALC_MODE_EXCH_STOCKS_MOEX", -998)}
+    if calc_mode in stock_modes:
+        return None
+    upper_name = name.upper()
+    if any(word in combined for word in CRYPTO_WORDS) or any(t in upper_name for t in ("BTC","ETH","XRP","LTC","SOL","ADA","DOGE")):
+        return "Crypto"
+    if any(word in combined for word in METAL_WORDS) or upper_name.startswith(("XAU","XAG","XPT","XPD")):
+        return "Metals"
+    if any(word in combined for word in ENERGY_WORDS):
+        return "Energies"
+    if any(word in combined for word in INDEX_WORDS):
+        return "Indices"
+    base = str(getattr(info, "currency_base", "") or "")
+    profit = str(getattr(info, "currency_profit", "") or "")
+    if len(base) == 3 and len(profit) == 3 and base.isalpha() and profit.isalpha():
+        return "Forex"
+    if any(word in path.lower() for word in ("commodity","commodities","agriculture")):
+        return "Commodities"
+    return "Other"
+
+def discover_symbols():
+    found = mt5.symbols_get()
+    if found is None:
+        logging.warning("Could not retrieve MT5 symbol catalogue: %s", mt5.last_error())
+        return []
+    selected = []
+    for info in found:
+        category = classify_symbol(info)
+        name = str(getattr(info, "name", "") or "").strip()
+        if category is None or not name:
+            continue
+        if not mt5.symbol_select(name, True):
+            logging.warning("Could not enable MT5 symbol %s: %s", name, mt5.last_error())
+            continue
+        selected.append((name, category))
+    logging.info("Discovered %s eligible MT5 instruments (stocks/shares excluded)", len(selected))
+    return selected
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M5,M15,M30,H1,H4,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
@@ -30,7 +84,20 @@ def main():
     broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
     logging.info("Central DXB market feed connected to MT5 terminal: %s", terminal)
     session = requests.Session()
+    symbols = []
+    last_symbol_refresh = 0
+    last_candle_times = {}
     while True:
+        if ALL_SYMBOLS and (not symbols or time.time() - last_symbol_refresh >= SYMBOL_REFRESH_SECONDS):
+            symbols = discover_symbols()
+            last_symbol_refresh = time.time()
+        elif not ALL_SYMBOLS and not symbols:
+            symbols = []
+            for name in SYMBOLS:
+                info = mt5.symbol_info(name)
+                category = classify_symbol(info) if info is not None else None
+                if category is not None and mt5.symbol_select(name, True):
+                    symbols.append((name, category))
         terminal_state = mt5.terminal_info()
         if terminal_state is None or not bool(getattr(terminal_state, "connected", True)):
             logging.warning("MT5 terminal connection lost; attempting to reconnect")
@@ -43,9 +110,9 @@ def main():
             broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
             logging.info("MT5 terminal reconnected: %s", terminal)
         # Central feed only: never publish private account balances or open positions.
-        for symbol in SYMBOLS:
+        for symbol, category in symbols:
             if not mt5.symbol_select(symbol, True):
-                logging.warning("Symbol unavailable in Market Watch: %s", symbol)
+                logging.warning("Symbol unavailable in MT5: %s", symbol)
                 continue
             # Send the broker's actual contract/tick specifications for this symbol.
             try:
@@ -55,6 +122,9 @@ def main():
                     spec_payload = {
                         "symbol": symbol,
                         "broker": broker_name,
+                        "category": category,
+                        "description": str(getattr(info, "description", "") or ""),
+                        "path": str(getattr(info, "path", "") or ""),
                         "contract_size": float(getattr(info, "trade_contract_size", 0) or 0),
                         "tick_size": float(getattr(info, "trade_tick_size", 0) or 0),
                         "tick_value": float(getattr(info, "trade_tick_value", 0) or 0),
@@ -82,7 +152,15 @@ def main():
                 timeframe = TF_MAP.get(tf_name)
                 if timeframe is None:
                     continue
-                # Start at position 1 to exclude the currently forming candle.
+                # Upload a full history window only when the latest completed bar changes.
+                marker_key = (symbol, tf_name)
+                marker = mt5.copy_rates_from_pos(symbol, timeframe, 1, 1)
+                if marker is None or len(marker) < 1:
+                    logging.warning("No completed candle marker for %s %s: %s", symbol, tf_name, mt5.last_error())
+                    continue
+                newest_completed = int(marker[0]["time"])
+                if last_candle_times.get(marker_key) == newest_completed:
+                    continue
                 rates = mt5.copy_rates_from_pos(symbol, timeframe, 1, BARS)
                 if rates is None or len(rates) < 60:
                     logging.warning("Insufficient history for %s %s: %s", symbol, tf_name, mt5.last_error())
@@ -110,7 +188,8 @@ def main():
                         headers={"X-Central-Bridge-Token":TOKEN}, timeout=20
                     )
                     resp.raise_for_status()
-                    logging.info("Updated %s %s", symbol, tf_name)
+                    last_candle_times[marker_key] = newest_completed
+                    logging.info("Updated %s %s (%s candles)", symbol, tf_name, len(candles))
                 except Exception as exc:
                     logging.error("API update failed for %s %s: %s", symbol, tf_name, exc)
         time.sleep(POLL)
