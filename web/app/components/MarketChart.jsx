@@ -176,9 +176,12 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
         let body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Daily candles unavailable");
-        if(!(body.candles||[]).length&&!previewOnly){
+        const primaryFresh=body.received_at && (Date.now()-Date.parse(body.received_at))<=75000;
+        if((!(body.candles||[]).length || (!previewOnly && !primaryFresh))&&!previewOnly){
           const fallback=await fetch(api+"/v1/market/external-candles"+query,{headers,cache:"no-store"});
-          body=await fallback.json(); if(!fallback.ok) throw new Error(body.detail||"Daily candles unavailable");
+          const fallbackBody=await fallback.json();
+          if(fallback.ok && (fallbackBody.candles||[]).length) body=fallbackBody;
+          else if(!(body.candles||[]).length) throw new Error(fallbackBody.detail||"Daily candles unavailable");
         }
         const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
         if(alive)setDailyBars(current);
@@ -212,12 +215,19 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
         let body=await response.json();
         if(!response.ok) throw new Error(body.detail||body.message||"Primary market feed unavailable");
-        let source=body.source||"central feed";
-        if(!(body.candles||[]).length && !previewOnly){
+        let source=body.source||"XM MT5";
+        const primaryFresh=body.received_at && (Date.now()-Date.parse(body.received_at))<=75000;
+        const primaryUnavailable=!(body.candles||[]).length || (!previewOnly && !primaryFresh);
+        if(primaryUnavailable && !previewOnly){
           const fallback=await fetch(api+"/v1/market/external-candles"+query,{headers,cache:"no-store"});
           const fallbackBody=await fallback.json();
-          if(!fallback.ok) throw new Error(fallbackBody.detail||fallbackBody.message||"Independent market data is not available");
-          body=fallbackBody; source=body.provider||"independent feed";
+          if(fallback.ok && (fallbackBody.candles||[]).length){
+            body=fallbackBody; source=body.provider||"backup feed";
+          } else if(!(body.candles||[]).length) {
+            throw new Error(fallbackBody.detail||fallbackBody.message||"No backup market data is configured");
+          } else {
+            source="XM MT5 · stale feed";
+          }
         }
         const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
         if(alive){
@@ -369,7 +379,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
-    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Central broker MT5 feed. Market data is shared across eligible DXB members.</div>
+    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · XM MT5 is primary; FXCM is the preferred backup when configured. Backup candles are chart-only and are not XM execution prices.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
