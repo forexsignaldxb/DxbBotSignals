@@ -162,8 +162,12 @@ def main():
     if not mt5.initialize():
         raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
     terminal = mt5.terminal_info()
-    broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
+    account = mt5.account_info()
+    # The terminal company is often MetaQuotes Ltd.; use the actual trading server
+    # (for example XMGLOBALMUMT52) as the broker identity sent to the API.
+    broker_name = str(getattr(account, "server", "") or getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker").strip()
     logging.info("Central DXB market feed connected to MT5 terminal: %s", terminal)
+    logging.info("Central DXB broker identity: server=%s company=%s", broker_name, getattr(terminal, "company", ""))
     if not HISTORICAL_CANDLE_SYNC_ENABLED:
         logging.warning("Historical candle synchronization is DISABLED; live MT5 specs and bid/ask publishing remain enabled.")
     session = requests.Session()
