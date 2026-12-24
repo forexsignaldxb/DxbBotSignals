@@ -17,14 +17,14 @@ const button = {background:"#38bdf8",color:"#06111e",border:0,borderRadius:9,pad
 const muted = {color:"#94a3b8",fontSize:13};
 const timeframes = ["M1","M5","M15","M30","H1","H4","D1","W1","MN1"];
 
-const instrumentCatalog = [
-  ...["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD"].map(symbol=>({symbol,category:"Forex majors"})),
-  ...["EURGBP","EURJPY","EURCHF","EURCAD","EURAUD","EURNZD","GBPJPY","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCHF","AUDCAD","AUDNZD","CADJPY","CADCHF","CHFJPY","NZDJPY","NZDCHF","NZDCAD"].map(symbol=>({symbol,category:"Forex minors"})),
+const fallbackInstrumentCatalog = [
+  ...["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD"].map(symbol=>({symbol,category:"Forex"})),
+  ...["EURGBP","EURJPY","EURCHF","EURCAD","EURAUD","EURNZD","GBPJPY","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCHF","AUDCAD","AUDNZD","CADJPY","CADCHF","CHFJPY","NZDJPY","NZDCHF","NZDCAD"].map(symbol=>({symbol,category:"Forex"})),
   ...["COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","COPPER"].map(symbol=>({symbol,category:"Commodities"})),
   ...["BTCUSD","ETHUSD","XRPUSD","BCHUSD","LTCUSD","ADAUSD","SOLUSD","DOGEUSD","BTCEUR","BTCGBP"].map(symbol=>({symbol,category:"Crypto"})),
   ...["GOLD","XAUEUR","SILVER","GOLD24-7"].map(symbol=>({symbol,category:"Metals"}))
 ];
-const instrumentCategories = ["All","Forex majors","Forex minors","Commodities","Crypto","Metals"];
+const instrumentCategories = ["All","Forex","Metals","Energies","Indices","Commodities","Crypto","Other"];
 
 function Chart({items=[]}) {
   const data=items.slice(-80);
@@ -87,6 +87,7 @@ export default function Home() {
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
   const [signals,setSignals]=useState([]),[symbol,setSymbol]=useState("GOLD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
+  const [brokerInstruments,setBrokerInstruments]=useState([]);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
   const [tab,setTab]=useState("dashboard"),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
   const say=m=>{setMessage(m);setError("");}, bad=e=>{setError(e?.message||String(e));setMessage("");};
@@ -158,6 +159,25 @@ export default function Home() {
     const timer=setInterval(checkExpiry,1000);
     return()=>clearInterval(timer);
   },[subscription,profile?.role]);
+  const loadBrokerInstruments=useCallback(async()=>{
+    if(!session?.access_token||!API)return;
+    try{
+      const response=await fetch(API+"/v1/market/symbols",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});
+      if(!response.ok)return;
+      const body=await response.json();
+      const items=Array.isArray(body.items)?body.items:[];
+      if(items.length){
+        setBrokerInstruments(items.map(x=>({symbol:x.symbol,category:x.category||"Other"})));
+        if(!items.some(x=>x.symbol===symbol))setSymbol(items[0].symbol);
+      }
+    }catch(e){console.warn("Could not load XM instrument catalogue",e);}
+  },[session?.access_token,symbol]);
+  useEffect(()=>{
+    if(!allowed||!session?.access_token)return;
+    loadBrokerInstruments();
+    const timer=setInterval(loadBrokerInstruments,30000);
+    return()=>clearInterval(timer);
+  },[allowed,session?.access_token,loadBrokerInstruments]);
   const refresh=useCallback(async()=>{
     if(!session?.access_token||!allowed||!API)return;
     try{
@@ -168,6 +188,7 @@ export default function Home() {
   },[session,allowed,symbol,timeframe]);
   useEffect(()=>{refresh();if(!allowed)return;const t=setInterval(refresh,15000);return()=>clearInterval(t);},[refresh,allowed]);
   const chosen=plans.find(p=>p.id===selectedPlan);
+  const instrumentCatalog=brokerInstruments.length?brokerInstruments:fallbackInstrumentCatalog;
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&item.symbol.toLowerCase().includes(instrumentSearch.trim().toLowerCase()));
   const activeName=subscription?.plans?.name||"No active subscription";
   const remainingLabel=[Math.floor(remaining/3600),Math.floor((remaining%3600)/60),remaining%60].map(v=>String(v).padStart(2,"0")).join(":");
@@ -264,7 +285,7 @@ export default function Home() {
       {tab==="dashboard"&&<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginBottom:14}}><div style={panel}><div style={muted}>ACCOUNT</div><b>{profile.role==="admin"?"Administrator":"Member"}</b><div style={muted}>{profile.email}</div></div><div style={panel}><div style={muted}>SUBSCRIPTION</div><b style={{color:subscription?"#34d399":"#fbbf24"}}>{activeName}</b><div style={muted}>{subscription?<>Expires {new Date(subscription.expires_at).toLocaleString()}{subscription.plans?.code==="trial24h"&&<div style={{color:"#fbbf24",fontWeight:700,marginTop:5}}>Trial time left: {remainingLabel}</div>}</>:"Free chart access only · subscribe to unlock advanced tools."}</div></div><div style={panel}><div style={muted}>PAYMENT REQUESTS</div><b>{payments.length}</b><div style={muted}>Submitted bank transfers</div></div></div><section style={panel}><h2 style={title}>Welcome to DXB BOT SIGNALS</h2><p style={muted}>{allowed?"Your subscription unlocks the complete charting and analysis workspace.":"Your free access includes a basic chart only. Indicators, signals and advanced tools are locked until you subscribe."} This platform does not place trades.</p><button style={button} onClick={()=>setTab(allowed?"charts":"subscription")}>{allowed?"Open live charts":"Unlock advanced charting"}</button></section></>}
       {tab==="bridge"&&<BridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
       {tab==="central"&&profile?.role==="admin"&&<CentralBridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
-      {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstruments.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.category}</option>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div><div style={{...muted,marginTop:10}}>Forex major and minor pairs, commodities, crypto and metals. XM symbol availability can vary by account type and region.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} timeframe={timeframe} previewOnly={!allowed}/></div></section>}
+      {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstruments.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol} · {x.category}</option>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div><div style={{...muted,marginTop:10}}>Live XM MT5 catalogue: all discovered non-stock instruments. Stocks and shares are excluded; availability depends on your XM account and terminal.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} timeframe={timeframe} previewOnly={!allowed}/></div></section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
       {allowed&&tab==="signals"&&<section style={panel}><h2 style={title}>Latest trading analysis</h2>{signals.length?signals.map(x=><div key={x.symbol+x.timeframe} style={{borderTop:"1px solid #263244",padding:"14px 0",display:"flex",gap:16,justifyContent:"space-between",flexWrap:"wrap"}}><b>{x.symbol} · {x.timeframe}</b><span>{x.analysis?.trend}</span><strong style={{color:x.analysis?.signal==="BUY_CANDIDATE"?"#34d399":x.analysis?.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{x.analysis?.signal}</strong><span>{x.last_price}</span></div>):<p style={muted}>No MT5 data received yet. The Windows bridge must be running and connected to your MT5 terminal.</p>}</section>}
       {tab==="subscription"&&<div style={{display:"grid",gap:14}}><section style={{...panel,borderColor:"#31516a"}}><h2 style={title}>Unlock the full DXB trading workspace</h2><p style={muted}>An active subscription restores advanced chart tools, indicator details, signals, liquidity analysis, Bid/Ask data and the P/L calculator. If your previous plan expired, renew here to restore access.</p><div style={{borderTop:"1px solid #334155",paddingTop:12,marginTop:12}}><b>24-hour advanced trial · AED 5</b><p style={muted}>One trial per account. Submit AED 5 via BOTIM Pay; the admin verifies your payment and starts the 24-hour timer on approval. The trial is available only when you do not already have an active subscription. Access downgrades automatically when the timer reaches zero.{trialAlreadyUsed?" This account has already submitted or used its trial.":""}</p></div></section><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:14}}><section style={panel}><h2 style={title}>Choose a plan</h2>{plans.map(p=><label key={p.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:12,border:"1px solid #334155",borderRadius:9,marginBottom:9,cursor:"pointer"}}><span><input type="radio" checked={selectedPlan===p.id} onChange={()=>{setSelectedPlan(p.id);setAmount(String(p.price));}}/> <b>{p.name}</b><div style={muted}>{p.code==="trial24h"?"One-time trial · 24 hours":p.duration_days+" days"}</div></span><b>{Number(p.price).toFixed(2)} AED</b></label>)}{!plans.length&&<p style={muted}>Plans are not active yet. The administrator must set prices.</p>}</section><section style={panel}><h2 style={title}>BOTIM Pay details</h2>{banks.length?banks.map(b=><div key={b.id} style={{borderBottom:"1px solid #263244",padding:"9px 0"}}><b>{b.bank_name}</b><p style={muted}>Recipient: {b.account_name}{b.account_number&&<><br/>BOTIM number: {b.account_number}</>}{b.iban&&<><br/>IBAN: {b.iban}</>}{b.swift_code&&<><br/>SWIFT: {b.swift_code}</>}{b.instructions&&<><br/>{b.instructions}</>}</p></div>):<p style={muted}>Bank details will be displayed here after the administrator adds them.</p>}</section><section style={{...panel,gridColumn:"1/-1"}}><h2 style={title}>Submit BOTIM payment</h2><form onSubmit={sendPayment} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:12}}><label style={{...muted,display:"block"}}>Plan<select style={input} value={selectedPlan} onChange={e=>{setSelectedPlan(e.target.value);const p=plans.find(x=>x.id===e.target.value);if(p)setAmount(String(p.price));}}>{plans.map(p=><option key={p.id} value={p.id}>{p.name} — {Number(p.price).toFixed(2)} AED</option>)}</select></label>{field("Amount (AED)",amount,setAmount,"number")}{field("Transaction reference",reference,setReference,"text","Bank transaction ID")}{field("Transfer date",transferDate,setTransferDate,"date")}<button disabled={busy} style={{...button,alignSelf:"end"}}>{busy?"Submitting…":"Submit for verification"}</button></form><p style={muted}>The admin verifies the BOTIM transaction reference against the incoming payment before activating access. Duplicate transaction references are blocked.</p></section></div></div>}
