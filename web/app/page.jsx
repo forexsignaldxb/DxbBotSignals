@@ -9,7 +9,14 @@ import BridgeConnection from "./components/BridgeConnection";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
-const db = url && key ? createClient(url, key) : null;
+const db = url && key ? createClient(url, key, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    flowType: "pkce"
+  }
+}) : null;
 const API = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "");
 const panel = {background:"#111827",border:"1px solid #263244",borderRadius:15,padding:18};
 const input = {width:"100%",boxSizing:"border-box",background:"#080d18",border:"1px solid #334155",borderRadius:9,padding:12,color:"#e5e7eb",marginTop:6};
@@ -127,15 +134,19 @@ export default function Home() {
   useEffect(()=>{
     if(!db){setError("Supabase is not configured. Add the two public Supabase settings to the Render website service.");setAccountLoading(false);return;}
     let active=true;
+    // Restore the saved browser session before rendering the signed-out state.
+    // Supabase stores the refresh token in localStorage and refreshes access tokens automatically.
+    const {data:{subscription:sub}}=db.auth.onAuthStateChange((event,s)=>{
+      if(!active)return;
+      if(event==="INITIAL_SESSION"||event==="SIGNED_IN"||event==="TOKEN_REFRESHED"||event==="USER_UPDATED"||event==="SIGNED_OUT"){
+        setSession(s);
+        if(!s){setProfile(null);setSubscription(null);setAccountLoading(false);}
+      }
+    });
     db.auth.getSession().then(({data,error})=>{
       if(error) throw error;
       if(active) setSession(data.session);
     }).catch(e=>{if(active){bad(e);setAccountLoading(false);}});
-    const {data:{subscription:sub}}=db.auth.onAuthStateChange((_e,s)=>{
-      if(!active)return;
-      setSession(s);
-      if(!s){setProfile(null);setSubscription(null);setAccountLoading(false);}
-    });
     return ()=>{active=false;sub.unsubscribe();};
   },[]);
   useEffect(()=>{
@@ -251,7 +262,7 @@ export default function Home() {
   async function logout(){
     // Signing out does not revoke the personal bridge token. Its original
     // server-side 10-minute expiry continues while the user is signed out.
-    await db.auth.signOut();
+    await db.auth.signOut({scope:"local"});
     setSession(null);setProfile(null);setTab("dashboard");
   }
   async function sendPayment(e){
