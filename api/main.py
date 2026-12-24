@@ -168,3 +168,66 @@ def external_market_candles(
         except Exception:
             pivot=None
     return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,"count":len(candles),"pivot_points":pivot,"updated_at":datetime.now(timezone.utc).isoformat()}
+
+
+BINANCE_SPOT_SYMBOLS = {
+    "BTCUSD":"BTCUSDT", "ETHUSD":"ETHUSDT", "XRPUSD":"XRPUSDT",
+    "BCHUSD":"BCHUSDT", "LTCUSD":"LTCUSDT", "ADAUSD":"ADAUSDT",
+    "SOLUSD":"SOLUSDT", "DOGEUSD":"DOGEUSDT",
+    "BTCEUR":"BTCEUR", "BTCGBP":"BTCGBP"
+}
+
+@app.get("/v1/market/order-flow")
+def market_order_flow(
+    symbol: str=Query(min_length=1,max_length=40),
+    authorization: str | None=Header(default=None)
+):
+    require_member(authorization)
+    requested=symbol.upper()
+    exchange_symbol=BINANCE_SPOT_SYMBOLS.get(requested)
+    if not exchange_symbol:
+        raise HTTPException(501, "Exchange-reported public executions are not currently available for this instrument. A licensed provider feed is required; no estimated orders are displayed.")
+    params=urllib.parse.urlencode({"symbol":exchange_symbol,"limit":"50"})
+    request=urllib.request.Request("https://api.binance.com/api/v3/aggTrades?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
+    try:
+        with urllib.request.urlopen(request,timeout=12) as response:
+            rows=json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise HTTPException(502,"Exchange trade feed request failed")
+    except Exception:
+        raise HTTPException(502,"Could not connect to the exchange trade feed")
+    if not isinstance(rows,list):
+        raise HTTPException(502,"Exchange returned an unexpected trade-feed response")
+    trades=[]
+    buy_qty=sell_qty=0.0
+    for row in rows:
+        try:
+            qty=float(row["q"])
+            buyer_is_maker=bool(row["m"])
+            side="SELL" if buyer_is_maker else "BUY"
+            if side=="BUY": buy_qty+=qty
+            else: sell_qty+=qty
+            trades.append({
+                "trade_id":str(row["a"]),
+                "price":float(row["p"]),
+                "quantity":qty,
+                "side":side,
+                "timestamp":int(row["T"]),
+                "source":"Binance Spot",
+            })
+        except (KeyError,TypeError,ValueError):
+            continue
+    total=buy_qty+sell_qty
+    return {
+        "requested_symbol":requested,
+        "exchange_symbol":exchange_symbol,
+        "source":"Binance Spot aggregate trades",
+        "price_basis":"USDT proxy for USD-quoted symbols" if requested.endswith("USD") else "Exchange quote currency",
+        "is_proxy":requested.endswith("USD"),
+        "buy_quantity":buy_qty,
+        "sell_quantity":sell_qty,
+        "buy_percent":(buy_qty/total*100) if total else 0,
+        "sell_percent":(sell_qty/total*100) if total else 0,
+        "trades":trades,
+        "updated_at":datetime.now(timezone.utc).isoformat(),
+    }
