@@ -143,8 +143,12 @@ function detectLiquidityZones(bars) {
 }
 
 function LiquidityZones({bars,symbol}) {
+  const [view,setView]=useState("active");
   const zones=detectLiquidityZones(bars);
   const last=bars[bars.length-1];
+  const claimed=zones.filter(z=>z.swept);
+  const active=zones.filter(z=>!z.swept);
+  const visible=view==="claimed"?claimed:active;
   const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision});
   return <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
@@ -154,21 +158,26 @@ function LiquidityZones({bars,symbol}) {
     </div>
     {!zones.length?<p style={{fontSize:12,color:"#94a3b8"}}>Not enough candle history to detect liquidity zones.</p>:<>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:12}}>
-        {["BSL","SSL"].map(type=>{const count=zones.filter(z=>z.type===type).length;return <div key={type} style={{background:type==="BSL"?"#0b241d":"#2a151b",padding:10,borderRadius:8}}><small style={{color:type==="BSL"?"#86efac":"#fda4af"}}>{type==="BSL"?"BUY-SIDE LIQUIDITY":"SELL-SIDE LIQUIDITY"}</small><b style={{display:"block",fontSize:20,color:type==="BSL"?"#34d399":"#fb7185"}}>{count} levels</b></div>;})}
+        {["BSL","SSL"].map(type=>{const count=active.filter(z=>z.type===type).length;return <div key={type} style={{background:type==="BSL"?"#0b241d":"#2a151b",padding:10,borderRadius:8}}><small style={{color:type==="BSL"?"#86efac":"#fda4af"}}>{type==="BSL"?"BUY-SIDE LIQUIDITY":"SELL-SIDE LIQUIDITY"}</small><b style={{display:"block",fontSize:20,color:type==="BSL"?"#34d399":"#fb7185"}}>{count} levels</b></div>;})}
       </div>
-      <div style={{overflowX:"auto",marginTop:12}}>
+      <div style={{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}}>
+        <button type="button" onClick={()=>setView("active")} style={{background:view==="active"?"#1d4ed8":"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"8px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>Active levels ({active.length})</button>
+        <button type="button" onClick={()=>setView("claimed")} style={{background:view==="claimed"?"#92400e":"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"8px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>Level claimed ({claimed.length})</button>
+      </div>
+      <div style={{overflowX:"auto",marginTop:8}}>
         <table style={{width:"100%",minWidth:540,borderCollapse:"collapse",fontSize:12}}>
           <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Liquidity zone","Side","Price level","Distance","Status"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
-          <tbody>{zones.map((z,i)=><tr key={z.name+i}>
+          <tbody>{visible.map((z,i)=><tr key={z.name+i}>
             <td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{z.name}<div style={{color:"#64748b",fontSize:10}}>{z.detail}</div></td>
             <td style={{padding:"10px 7px",color:z.type==="BSL"?"#34d399":"#fb7185",fontWeight:700,borderBottom:"1px solid #263244"}}>{z.type}</td>
             <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{fmt(z.price)}</td>
             <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{z.distance>=0?"+":""}{fmt(z.distance)}</td>
-            <td style={{padding:"10px 7px",borderBottom:"1px solid #263244",color:z.swept?"#fbbf24":"#94a3b8"}}>{z.swept?"Swept / reclaimed":Math.abs(z.distance)<Math.abs(last.close)*0.0005?"Nearby":"Untouched"}</td>
+            <td style={{padding:"10px 7px",borderBottom:"1px solid #263244",color:z.swept?"#fbbf24":"#94a3b8"}}>{z.swept?"Level claimed":Math.abs(z.distance)<Math.abs(last.close)*0.0005?"Nearby":"Untouched"}</td>
           </tr>)}</tbody>
         </table>
+        {!visible.length&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>{view==="claimed"?"No claimed levels detected.":"No active liquidity levels detected."}</p>}
       </div>
-      <p style={{fontSize:11,color:"#94a3b8",marginBottom:0}}>Estimated liquidity areas derived from recent swing highs/lows and previous-period extremes. These are not actual broker stop orders or consolidated order-book data. Updates with the selected chart timeframe.</p>
+      <p style={{fontSize:11,color:"#94a3b8",marginBottom:0}}>Active totals exclude claimed levels. Claimed levels are shown separately. Liquidity areas are estimated from candle data, not actual broker stop orders or consolidated order-book data.</p>
     </>}
   </div>;
 }
