@@ -94,36 +94,90 @@ class CatalogueInventorySymbol(BaseModel):
     category: str = Field(default="Other", max_length=40)
     description: str = Field(default="", max_length=160)
     path: str = Field(default="", max_length=160)
+    currency_base: str = Field(default="", max_length=12)
+    currency_profit: str = Field(default="", max_length=12)
+    contract_size: float = 0
+    tick_size: float = 0
 
 class CatalogueInventory(BaseModel):
     broker: str = Field(min_length=1, max_length=120)
     symbols: list[CatalogueInventorySymbol] = Field(min_length=1, max_length=2000)
 
-def canonical_market_symbol(value: str) -> str:
-    """Conservative XM/MT5 symbol normalizer; avoids fuzzy partial matches."""
+def broker_catalogue_source(broker_name: str) -> str:
     import re
-    symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
-    aliases = {
-        "GOLD":"XAUUSD", "SILVER":"XAGUSD",
-        "PLATINUM":"XPTUSD", "PALLADIUM":"XPDUSD"
-    }
-    if symbol in aliases:
-        return aliases[symbol]
-    # Remove common broker suffixes only when a standard instrument remains.
-    for suffix in ("PRO", "ECN", "RAW", "VIP", "STD", "STANDARD", "MICRO"):
-        if symbol.endswith(suffix) and len(symbol) > len(suffix) + 3:
-            candidate = symbol[:-len(suffix)]
-            if candidate in aliases:
-                return aliases[candidate]
-            symbol = candidate
-            break
-    # Common single-character separators are removed above; only strip an
-    # initial 'M' when the remainder is a known canonical-looking market code.
-    if symbol.startswith("M") and len(symbol) in (7, 8, 9):
-        candidate = symbol[1:]
-        if (len(candidate) == 6 and candidate.isalpha()) or candidate in {"XAUUSD","XAGUSD","XPTUSD","XPDUSD"}:
-            symbol = candidate
-    return aliases.get(symbol, symbol)
+    slug = re.sub(r"[^A-Z0-9]+", "_", (broker_name or "").upper()).strip("_")
+    return "MT5_MATCHED_" + (slug[:48] or "UNKNOWN")
+
+
+def canonical_market_symbol(value: str, category: str = "", currency_base: str = "",
+                            currency_profit: str = "", description: str = "", path: str = "") -> str | None:
+    """Conservative cross-broker identity matcher. Unknown or ambiguous markets are declined."""
+    import re
+    raw = (value or "").strip().upper()
+    symbol = re.sub(r"[^A-Z0-9]", "", raw)
+    base = re.sub(r"[^A-Z0-9]", "", (currency_base or "").upper())
+    quote = re.sub(r"[^A-Z0-9]", "", (currency_profit or "").upper())
+    kind = (category or "").strip().lower().replace("_", " ")
+    details = " ".join((description or "", path or "")).lower()
+
+    iso = set(("USD EUR GBP JPY CHF CAD AUD NZD CNY HKD SGD CNH MXN ZAR TRY NOK SEK DKK PLN CZK HUF RUB ILS AED SAR QAR THB INR KRW TWD BRL CLP COP PEN IDR MYR PHP VND").split())
+    crypto = set(("BTC XBT ETH XRP SOL ADA DOGE LTC BCH DOT AVAX LINK XLM TRX BNB TON SHIB ETC NEAR ATOM UNI APT FIL ICP SUI").split())
+    quotes = {"USD", "USDT", "EUR", "GBP", "BTC", "ETH"}
+
+    if kind == "forex":
+        if base in iso and quote in iso and base != quote:
+            return base + quote
+        candidate = symbol
+        for suffix in ("STANDARD", "MICRO", "PRO", "ECN", "RAW", "VIP", "STD", "M"):
+            if candidate.endswith(suffix) and len(candidate) > len(suffix):
+                candidate = candidate[:-len(suffix)]
+                break
+        if len(candidate) == 6 and candidate[:3] in iso and candidate[3:] in iso and candidate[:3] != candidate[3:]:
+            return candidate
+        return None
+
+    if kind in ("metals", "precious metals"):
+        metal_codes = {"GOLD":"XAU", "XAU":"XAU", "SILVER":"XAG", "XAG":"XAG",
+                       "PLATINUM":"XPT", "XPT":"XPT", "PALLADIUM":"XPD", "XPD":"XPD"}
+        metal = metal_codes.get(base) or next((code for name, code in metal_codes.items() if symbol.startswith(name)), None)
+        if not metal:
+            metal = next((code for name, code in metal_codes.items() if name.lower() in details), None)
+        if metal:
+            q = quote if quote in iso else ("EUR" if "eur" in details else "USD")
+            return metal + q
+        return None
+
+    if kind == "crypto":
+        if base in crypto and quote in quotes:
+            return ("BTC" if base == "XBT" else base) + quote
+        for asset in sorted(crypto, key=len, reverse=True):
+            for q in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
+                if symbol == asset + q or symbol.startswith(asset + q):
+                    return ("BTC" if asset == "XBT" else asset) + q
+        return None
+
+    if kind == "commodities":
+        aliases = {
+            "USOIL":"WTI", "WTI":"WTI", "XTIUSD":"WTI", "CRUDEOIL":"WTI", "USCRUDE":"WTI",
+            "UKOIL":"BRENT", "BRENT":"BRENT", "XBRUSD":"BRENT", "BRENTCRUDE":"BRENT",
+            "NGAS":"NATGAS", "NATGAS":"NATGAS", "NATURALGAS":"NATGAS",
+            "COPPER":"COPPER", "XCUUSD":"COPPER", "COCOA":"COCOA", "COFFEE":"COFFEE",
+            "CORN":"CORN", "COTTON":"COTTON", "SOYBEAN":"SOYBEAN", "SOYBEANS":"SOYBEAN",
+            "SUGAR":"SUGAR", "WHEAT":"WHEAT"
+        }
+        for alias in sorted(aliases, key=len, reverse=True):
+            canonical = aliases[alias]
+            if symbol == alias or symbol.startswith(alias) and symbol[len(alias):] in {"CASH", "SPOT", "CFD", "M", "PRO", "ECN", "RAW", "STD"}:
+                return canonical
+        for phrase, canonical in (("brent", "BRENT"), ("crude oil", "WTI"), ("wti", "WTI"),
+                                  ("natural gas", "NATGAS"), ("copper", "COPPER"),
+                                  ("cocoa", "COCOA"), ("coffee", "COFFEE"), ("corn", "CORN"),
+                                  ("cotton", "COTTON"), ("soybean", "SOYBEAN"),
+                                  ("sugar", "SUGAR"), ("wheat", "WHEAT")):
+            if phrase in details:
+                return canonical
+        return None
+    return None
 
 def supabase_service_request(path: str, payload: Any, method: str = "POST"):
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
@@ -579,61 +633,93 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
 
 @app.post("/v1/central/market/catalogue-sync")
 def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: str | None = Header(default=None)):
-    """Store the exact eligible instrument inventory from the connected XM demo MT5 terminal."""
+    """Match this MT5 server's inventory to the shared master catalogue; decline unknown symbols."""
     global CENTRAL_FEED_LAST_SEEN
     resolve_central_bridge_user(x_central_bridge_code)
     broker_name = payload.broker.strip()
-    broker_lower = broker_name.lower()
-    if "xm" not in broker_lower and "trading point" not in broker_lower:
-        raise HTTPException(409, "The connected MT5 terminal is not identified as XM. No catalogue changes were made.")
+    if not broker_name or broker_name.lower() == "unknown mt5 broker":
+        raise HTTPException(409, "MT5 broker identity is missing. No catalogue changes were made.")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not SUPABASE_URL or not service_key:
         raise HTTPException(503, "Server-side MT5 catalogue synchronisation is not configured.")
 
-    # The demo terminal is the source of truth. Keep the PDF import under its
-    # separate XMTrading source as a backup; never fuzzy-match PDF names here.
     sync_time = datetime.now(timezone.utc).isoformat()
-    source_name = "XM_MT5_DEMO"
+    source_name = broker_catalogue_source(broker_name)
     allowed_categories = {"Forex", "Metals", "Crypto", "Commodities"}
-    seen = set()
-    rows = []
+    candidates: dict[str, list[dict[str, Any]]] = {}
+    declined = []
     for item in payload.symbols:
         symbol = item.symbol.strip()
         category = item.category.strip()
-        if not symbol or category not in allowed_categories or symbol.upper() in seen:
+        if not symbol or category not in allowed_categories:
+            declined.append({"symbol": symbol, "reason": "Unsupported category or empty symbol"})
             continue
-        seen.add(symbol.upper())
-        display_category = "Precious Metals" if category == "Metals" else category
+        canonical = canonical_market_symbol(
+            symbol, category, item.currency_base, item.currency_profit,
+            item.description, item.path
+        )
+        if not canonical:
+            declined.append({"symbol": symbol, "reason": "No verified master-catalogue match"})
+            continue
+        candidates.setdefault(canonical, []).append({
+            "symbol": symbol, "category": category, "canonical": canonical,
+            "description": item.description, "path": item.path,
+            "currency_base": item.currency_base, "currency_profit": item.currency_profit,
+            "contract_size": item.contract_size, "tick_size": item.tick_size
+        })
+
+    rows = []
+    ambiguous = []
+    for canonical, matches in candidates.items():
+        unique = {item["symbol"].upper(): item for item in matches}
+        if len(unique) > 1:
+            exact = [item for item in unique.values()
+                     if "".join(ch for ch in item["symbol"].upper() if ch.isalnum()) == canonical]
+            if len(exact) == 1:
+                chosen = exact[0]
+                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in unique.values() if x is not chosen]})
+            else:
+                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in unique.values()]})
+                declined.extend({"symbol": x["symbol"], "reason": "Ambiguous duplicate master match"} for x in unique.values())
+                continue
+        else:
+            chosen = next(iter(unique.values()))
+        display_category = "Precious Metals" if chosen["category"] == "Metals" else chosen["category"]
         rows.append({
             "source": source_name,
-            "source_url": "XM demo MT5 terminal inventory",
+            "source_url": "Connected MT5 terminal inventory",
             "source_updated_at": sync_time,
-            "symbol": symbol,
-            "display_name": symbol,
+            "symbol": canonical,
+            "display_name": canonical,
             "category": display_category,
-            "instrument_group": item.path or None,
-            "product_type": "XM MT5 Demo",
-            "broker_symbol": symbol,
+            "instrument_group": chosen["path"] or None,
+            "product_type": "MT5 matched master instrument",
+            "broker_symbol": chosen["symbol"],
             "live_feed_available": True,
             "is_active": True,
             "metadata": {
-                "catalogue_source": "xm_demo_mt5",
+                "catalogue_source": "mt5_master_match",
+                "master_symbol": canonical,
                 "broker": broker_name,
-                "description": item.description,
-                "path": item.path,
-                "exact_mt5_symbol": True
+                "broker_symbol": chosen["symbol"],
+                "broker_category": chosen["category"],
+                "description": chosen["description"],
+                "path": chosen["path"],
+                "currency_base": chosen["currency_base"],
+                "currency_profit": chosen["currency_profit"],
+                "contract_size": chosen["contract_size"],
+                "tick_size": chosen["tick_size"],
+                "verified_match": True
             }
         })
+
     if not rows:
-        raise HTTPException(422, "The XM demo terminal returned no supported Forex, Metals, Crypto or Commodities symbols. The existing catalogue was left unchanged.")
+        raise HTTPException(422, "No supported MT5 instruments matched the master catalogue. All unmatched instruments were declined; the previous catalogue was left unchanged.")
 
-    # Upsert the complete new inventory first. Only after it succeeds do we
-    # deactivate older inventory snapshots, so a failed import cannot blank the list.
+    # Store only verified matches. Preserve other brokers' inventories in their own source namespace.
     for start in range(0, len(rows), 200):
-        batch = rows[start:start+200]
-        path = "/rest/v1/market_instruments?on_conflict=source,symbol"
-        supabase_service_request(path, batch, "POST")
-
+        supabase_service_request("/rest/v1/market_instruments?on_conflict=source,symbol",
+                                 rows[start:start+200], "POST")
     stale_query = urllib.parse.urlencode({
         "source": "eq." + source_name,
         "is_active": "eq.true",
@@ -650,9 +736,10 @@ def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: s
         "broker": broker_name,
         "catalogue_source": source_name,
         "mt5_symbols_received": len(payload.symbols),
-        "supported_symbols_stored": len(rows),
         "matched_count": len(rows),
-        "unmatched_count": 0,
+        "unmatched_count": len(declined),
+        "ambiguous_matches": ambiguous,
+        "declined_symbols": declined[:100],
         "category_counts": category_counts,
         "updated_at": sync_time
     }
@@ -912,29 +999,64 @@ def market_catalogue(
     limit: int = Query(default=500, ge=1, le=1000),
     offset: int = Query(default=0, ge=0, le=100000)
 ):
-    """Return only the latest exact XM demo MT5 inventory; PDF catalogue is backup-only."""
+    """Return verified master matches for the currently connected MT5 broker only."""
     require_active_account(authorization)
+    live_specs = BROKER_SPECS.get("central", {})
+    if not live_specs:
+        return {"items": [], "count": 0, "limit": limit, "offset": offset,
+                "source": "Verified MT5 master catalogue", "live_prices_require_bridge": True}
+
+    latest_spec = max(live_specs.values(), key=lambda spec: spec.get("updated_at", ""))
+    broker_name = str(latest_spec.get("broker") or "")
+    if not broker_name:
+        return {"items": [], "count": 0, "limit": limit, "offset": offset,
+                "source": "Verified MT5 master catalogue", "live_prices_require_bridge": True}
+    source_name = broker_catalogue_source(broker_name)
     filters = {
-        "select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available",
-        "source":"eq.XM_MT5_DEMO",
+        "select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available,metadata",
+        "source":"eq." + source_name,
         "is_active":"eq.true",
         "order":"category.asc,symbol.asc",
-        "limit":str(limit),
-        "offset":str(offset)
+        "limit":"1000"
     }
-    if category and category.lower() != "all":
-        filters["category"] = "eq." + category
-    if search and search.strip():
-        safe = search.strip().replace("*", "")
-        filters["or"] = "(symbol.ilike.*" + safe + "*,display_name.ilike.*" + safe + "*)"
     path = "/rest/v1/market_instruments?" + urllib.parse.urlencode(filters, safe="(),.*")
     rows = supabase_get(path, authorization.split(" ", 1)[1].strip())
+    live_by_master = {}
+    now = datetime.now(timezone.utc)
+    for broker_symbol, spec in live_specs.items():
+        try:
+            age = (now - datetime.fromisoformat(spec.get("updated_at", ""))).total_seconds()
+        except (ValueError, TypeError):
+            continue
+        if age > 120 or str(spec.get("broker") or "") != broker_name:
+            continue
+        master = canonical_market_symbol(
+            broker_symbol, spec.get("category", ""), spec.get("currency_base", ""),
+            spec.get("currency_profit", ""), spec.get("description", ""), spec.get("path", "")
+        )
+        if master:
+            live_by_master[master] = {"symbol": broker_symbol, "broker_symbol": broker_symbol}
+    matched = []
+    for row in rows:
+        live = live_by_master.get(row.get("symbol"))
+        if not live:
+            continue
+        item = {**row, **live, "master_symbol": row.get("symbol"), "live_feed_available": True}
+        if category and category.lower() != "all" and item.get("category", "").lower() != category.lower():
+            continue
+        if search and search.strip():
+            needle = search.strip().lower()
+            if needle not in item.get("symbol", "").lower() and needle not in item.get("master_symbol", "").lower() and needle not in item.get("display_name", "").lower():
+                continue
+        matched.append(item)
+    matched.sort(key=lambda item: (item.get("category", ""), item.get("master_symbol", "")))
     return {
-        "items": rows,
-        "count": len(rows),
+        "items": matched[offset:offset+limit],
+        "count": len(matched),
         "limit": limit,
         "offset": offset,
-        "source": "XM demo MT5 terminal",
+        "source": "Verified MT5 master catalogue",
+        "broker": broker_name,
         "live_prices_require_bridge": True
     }
 
