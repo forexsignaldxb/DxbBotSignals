@@ -160,6 +160,9 @@ class BrokerSymbolSpec(BaseModel):
     volume_max: float = 0
     volume_step: float = 0
     point: float = 0
+    bid: float = 0
+    ask: float = 0
+    quote_time_msc: int = 0
 
 @app.post("/v1/market/specs")
 def update_broker_specs(payload: BrokerSymbolSpec, x_bridge_key: str | None=Header(default=None)):
