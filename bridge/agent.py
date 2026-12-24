@@ -31,7 +31,8 @@ def main():
     logging.info("Central DXB market feed connected to MT5 terminal: %s", terminal)
     session = requests.Session()
     while True:
-        if mt5.terminal_info() is None:
+        terminal_state = mt5.terminal_info()
+        if terminal_state is None or not bool(getattr(terminal_state, "connected", True)):
             logging.warning("MT5 terminal connection lost; attempting to reconnect")
             mt5.shutdown()
             time.sleep(5)
