@@ -183,6 +183,8 @@ def main():
             terminal = mt5.terminal_info()
             broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
             logging.info("MT5 terminal reconnected: %s", terminal)
+            if ALL_SYMBOLS:
+                last_symbol_refresh = 0
         # Central feed only: never publish private account balances or open positions.
         for symbol, category in symbols:
             if not mt5.symbol_select(symbol, True):
