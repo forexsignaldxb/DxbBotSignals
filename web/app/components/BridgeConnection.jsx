@@ -14,6 +14,39 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
   const [status,setStatus]=useState(null);
   const [snapshot,setSnapshot]=useState(null);
   const [copied,setCopied]=useState(false);
+  const [expiresAt,setExpiresAt]=useState(null);
+  const [secondsLeft,setSecondsLeft]=useState(0);
+
+  const loadTokenStatus=useCallback(async()=>{
+    if(!db||!session?.access_token)return;
+    const {data,error}=await db.rpc("get_my_mt5_bridge_token_status");
+    if(error)throw error;
+    const row=Array.isArray(data)?data[0]:data;
+    if(row?.active&&row?.expires_at){
+      setExpiresAt(new Date(row.expires_at).getTime());
+    }else{
+      setExpiresAt(null);
+      setSecondsLeft(0);
+      setToken("");
+    }
+  },[db,session?.access_token]);
+
+  useEffect(()=>{
+    if(!session?.access_token)return;
+    loadTokenStatus().catch(error=>onError?.(error.message||String(error)));
+  },[session?.access_token,loadTokenStatus]);
+
+  useEffect(()=>{
+    if(!expiresAt){setSecondsLeft(0);return;}
+    const tick=()=>{
+      const left=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));
+      setSecondsLeft(left);
+      if(left===0){setToken("");setExpiresAt(null);setCopied(false);}
+    };
+    tick();
+    const timer=setInterval(tick,1000);
+    return()=>clearInterval(timer);
+  },[expiresAt]);
 
   const loadStatus=useCallback(async()=>{
     if(!session?.access_token||!api)return;
@@ -43,7 +76,12 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       if(!data)throw new Error("A personal token was not returned.");
       setToken(data);
       setCopied(false);
-      onMessage?.("Personal MT5 bridge token generated. Copy it now and keep it private.");
+      const {data:statusData,error:statusError}=await db.rpc("get_my_mt5_bridge_token_status");
+      if(statusError)throw statusError;
+      const statusRow=Array.isArray(statusData)?statusData[0]:statusData;
+      if(!statusRow?.active||!statusRow?.expires_at)throw new Error("Token was created but its expiry could not be confirmed. Refresh the bridge panel before using it.");
+      setExpiresAt(new Date(statusRow.expires_at).getTime());
+      onMessage?.("Personal MT5 bridge token generated. It expires in 10 minutes; copy it now and keep it private.");
     }catch(error){onError?.(error.message||String(error));}
     finally{setBusy(false);}
   }
@@ -56,6 +94,8 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       const {error}=await db.rpc("revoke_my_mt5_bridge_token");
       if(error)throw error;
       setToken("");
+      setExpiresAt(null);
+      setSecondsLeft(0);
       setStatus({connected:false});
       setSnapshot(null);
       onMessage?.("Your personal MT5 bridge token was revoked.");
@@ -93,7 +133,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
 
     <section style={panel}>
       <h3 style={{margin:"0 0 8px",fontSize:17}}>01 · Generate your private connection token</h3>
-      <p style={muted}>Only one active token is allowed per DXB account. Generating a replacement invalidates the previous token. The full token is shown once; the database stores only its hash.</p>
+      <p style={muted}>Only one active token is allowed per DXB account. Each token expires automatically after 10 minutes. Generating a replacement invalidates the previous token. The full token is shown once; the database stores only its hash.</p>
       <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12}}>
         <button disabled={busy} style={button} onClick={generate}>{busy?"Please wait…":"Generate personal bridge token"}</button>
         <button disabled={busy} style={secondary} onClick={revoke}>Revoke token</button>
@@ -102,6 +142,11 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
         <div style={{fontSize:12,color:"#fbbf24",fontWeight:800,marginBottom:7}}>PRIVATE TOKEN · DO NOT SHARE</div>
         <code style={code}>{token}</code>
       </div>}
+      {expiresAt&&secondsLeft>0&&<div role="status" style={{marginTop:12,padding:12,border:"1px solid #854d0e",borderRadius:9,background:"#241b0b",color:"#fcd34d",fontWeight:800}}>
+        TOKEN EXPIRES IN {String(Math.floor(secondsLeft/60)).padStart(2,"0")}:{String(secondsLeft%60).padStart(2,"0")}
+        <div style={{...muted,fontWeight:400,marginTop:4}}>Expiry is enforced by the server. Refreshing this page does not restart the 10-minute period.</div>
+      </div>}
+      {!token&&!expiresAt&&<p style={{...muted,marginTop:12}}>No active personal token is available. Generate a new code when you are ready to connect MT5.</p>}
     </section>
 
     <section style={panel}>
