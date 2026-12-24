@@ -222,8 +222,8 @@ export default function Home() {
   },[session,allowed,symbol,timeframe]);
   useEffect(()=>{refresh();if(!allowed)return;const t=setInterval(refresh,15000);return()=>clearInterval(t);},[refresh,allowed]);
   const chosen=plans.find(p=>p.id===selectedPlan);
-  // The persisted catalogue is populated from the exact XM demo MT5 inventory.
-  // Never show PDF-only or unmatched instruments in the website selector.
+  // Only verified master-catalogue matches from the currently connected MT5 broker are shown.
+  // Unmatched and ambiguous broker symbols are declined by the API.
   const instrumentCatalog=catalogueInstruments.map(item=>({
     ...item,
     symbol:item.symbol,
@@ -232,7 +232,7 @@ export default function Home() {
     category:item.category==="Metals"?"Precious Metals":item.category
   })).filter(item=>item.liveFeedAvailable)
     .filter(item=>supportedInstrumentCategories.has(item.category))
-    .filter(item=>item.category!=="Forex"||majorForexPairs.has(canonicalInstrumentSymbol(item.symbol)));
+    .filter(item=>item.category!=="Forex"||majorForexPairs.has(canonicalInstrumentSymbol(item.master_symbol||item.symbol)));
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&((item.symbol||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())));
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
