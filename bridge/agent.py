@@ -6,7 +6,7 @@ import MetaTrader5 as mt5
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 BASE = os.getenv("API_BASE_URL", "").rstrip("/")
-KEY = os.getenv("BRIDGE_API_KEY", "")
+TOKEN = os.getenv("DXB_BRIDGE_TOKEN", "")
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M2,M3,M4,M5,M6,M10,M12,M15,M20,M30,H1,H2,H3,H4,H6,H8,H12,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
@@ -26,8 +26,8 @@ TF_MAP = {
 }
 
 def main():
-    if not BASE or not KEY:
-        raise SystemExit("Set API_BASE_URL and BRIDGE_API_KEY in bridge/.env")
+    if not BASE or not TOKEN:
+        raise SystemExit("Set API_BASE_URL and your personal DXB_BRIDGE_TOKEN in bridge/.env")
     if not mt5.initialize():
         raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
     terminal = mt5.terminal_info()
@@ -68,7 +68,7 @@ def main():
                 account_resp = session.post(
                     f"{BASE}/v1/market/positions",
                     json=account_payload,
-                    headers={"X-Bridge-Key": KEY}, timeout=15
+                    headers={"X-User-Bridge-Token": TOKEN}, timeout=15
                 )
                 account_resp.raise_for_status()
                 logging.info("Published MT5 account snapshot: %d open positions", len(position_rows))
@@ -104,7 +104,7 @@ def main():
                     spec_resp = session.post(
                         f"{BASE}/v1/market/specs",
                         json=spec_payload,
-                        headers={"X-Bridge-Key":KEY}, timeout=15
+                        headers={"X-User-Bridge-Token":TOKEN}, timeout=15
                     )
                     spec_resp.raise_for_status()
                     logging.info("Updated broker contract specification for %s (%s)", symbol, broker_name)
