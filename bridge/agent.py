@@ -40,6 +40,7 @@ def main():
             try:
                 info = mt5.symbol_info(symbol)
                 if info is not None:
+                    tick = mt5.symbol_info_tick(symbol)
                     spec_payload = {
                         "symbol": symbol,
                         "broker": broker_name,
@@ -52,7 +53,10 @@ def main():
                         "volume_min": float(getattr(info, "volume_min", 0) or 0),
                         "volume_max": float(getattr(info, "volume_max", 0) or 0),
                         "volume_step": float(getattr(info, "volume_step", 0) or 0),
-                        "point": float(getattr(info, "point", 0) or 0)
+                        "point": float(getattr(info, "point", 0) or 0),
+                        "bid": float(getattr(tick, "bid", 0) or 0) if tick else 0,
+                        "ask": float(getattr(tick, "ask", 0) or 0) if tick else 0,
+                        "quote_time_msc": int(getattr(tick, "time_msc", 0) or 0) if tick else 0
                     }
                     spec_resp = session.post(
                         f"{BASE}/v1/market/specs",
