@@ -101,6 +101,7 @@ def discover_symbols():
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M5,M15,M30,H1,H4,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
+HISTORICAL_CANDLE_SYNC_ENABLED = os.getenv("HISTORICAL_CANDLE_SYNC_ENABLED", "true").strip().lower() == "true"
 TF_MAP = {
     "M1":mt5.TIMEFRAME_M1, "M2":mt5.TIMEFRAME_M2, "M3":mt5.TIMEFRAME_M3,
     "M4":mt5.TIMEFRAME_M4, "M5":mt5.TIMEFRAME_M5, "M6":mt5.TIMEFRAME_M6,
@@ -163,6 +164,8 @@ def main():
     terminal = mt5.terminal_info()
     broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
     logging.info("Central DXB market feed connected to MT5 terminal: %s", terminal)
+    if not HISTORICAL_CANDLE_SYNC_ENABLED:
+        logging.warning("Historical candle synchronization is DISABLED; live MT5 specs and bid/ask publishing remain enabled.")
     session = requests.Session()
     symbols = []
     last_symbol_refresh = 0
@@ -233,50 +236,53 @@ def main():
                     logging.info("Updated broker contract specification for %s (%s)", symbol, broker_name)
             except Exception as exc:
                 logging.warning("Could not update broker specification for %s: %s", symbol, exc)
-            for tf_name in TF_NAMES:
-                timeframe = TF_MAP.get(tf_name)
-                if timeframe is None:
-                    continue
-                # Upload a full history window only when the latest completed bar changes.
-                marker_key = (symbol, tf_name)
-                marker = mt5.copy_rates_from_pos(symbol, timeframe, 1, 1)
-                if marker is None or len(marker) < 1:
-                    logging.warning("No completed candle marker for %s %s: %s", symbol, tf_name, mt5.last_error())
-                    continue
-                newest_completed = int(marker[0]["time"])
-                if last_candle_times.get(marker_key) == newest_completed:
-                    continue
-                rates = mt5.copy_rates_from_pos(symbol, timeframe, 1, BARS)
-                if rates is None or len(rates) < 60:
-                    logging.warning("Insufficient history for %s %s: %s", symbol, tf_name, mt5.last_error())
-                    continue
-                daily_rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 10)
-                if daily_rates is None or len(daily_rates) < 2:
-                    logging.warning("Insufficient D1 history for pivot calculation: %s", symbol)
-                    continue
-                daily_candles = [{
-                    "time": int(r["time"]), "open": float(r["open"]),
-                    "high": float(r["high"]), "low": float(r["low"]),
-                    "close": float(r["close"]), "tick_volume": float(r["tick_volume"])
-                } for r in daily_rates]
-                candles = []
-                for r in rates:
-                    candles.append({
+            if HISTORICAL_CANDLE_SYNC_ENABLED:
+                for tf_name in TF_NAMES:
+                    timeframe = TF_MAP.get(tf_name)
+                    if timeframe is None:
+                        continue
+                    # Upload a full history window only when the latest completed bar changes.
+                    marker_key = (symbol, tf_name)
+                    marker = mt5.copy_rates_from_pos(symbol, timeframe, 1, 1)
+                    if marker is None or len(marker) < 1:
+                        logging.warning("No completed candle marker for %s %s: %s", symbol, tf_name, mt5.last_error())
+                        continue
+                    newest_completed = int(marker[0]["time"])
+                    if last_candle_times.get(marker_key) == newest_completed:
+                        continue
+                    rates = mt5.copy_rates_from_pos(symbol, timeframe, 1, BARS)
+                    if rates is None or len(rates) < 60:
+                        logging.warning("Insufficient history for %s %s: %s", symbol, tf_name, mt5.last_error())
+                        continue
+                    daily_rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 10)
+                    if daily_rates is None or len(daily_rates) < 2:
+                        logging.warning("Insufficient D1 history for pivot calculation: %s", symbol)
+                        continue
+                    daily_candles = [{
                         "time": int(r["time"]), "open": float(r["open"]),
                         "high": float(r["high"]), "low": float(r["low"]),
                         "close": float(r["close"]), "tick_volume": float(r["tick_volume"])
-                    })
-                try:
-                    resp = session.post(
-                        f"{BASE}/v1/central/market/update",
-                        json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
-                        headers={"X-Central-Bridge-Code":BRIDGE_CODE}, timeout=20
-                    )
-                    resp.raise_for_status()
-                    last_candle_times[marker_key] = newest_completed
-                    logging.info("Updated %s %s (%s candles)", symbol, tf_name, len(candles))
-                except Exception as exc:
-                    logging.error("API update failed for %s %s: %s", symbol, tf_name, exc)
+                    } for r in daily_rates]
+                    candles = []
+                    for r in rates:
+                        candles.append({
+                            "time": int(r["time"]), "open": float(r["open"]),
+                            "high": float(r["high"]), "low": float(r["low"]),
+                            "close": float(r["close"]), "tick_volume": float(r["tick_volume"])
+                        })
+                    try:
+                        resp = session.post(
+                            f"{BASE}/v1/central/market/update",
+                            json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
+                            headers={"X-Central-Bridge-Code":BRIDGE_CODE}, timeout=20
+                        )
+                        resp.raise_for_status()
+                        last_candle_times[marker_key] = newest_completed
+                        logging.info("Updated %s %s (%s candles)", symbol, tf_name, len(candles))
+                    except Exception as exc:
+                        logging.error("API update failed for %s %s: %s", symbol, tf_name, exc)
+            # When historical sync is disabled, contract specs (including live bid/ask ticks)
+            # continue to be published above; only candle-history uploads are skipped.
         time.sleep(POLL)
 
 if __name__ == "__main__":
