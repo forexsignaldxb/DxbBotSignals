@@ -133,8 +133,14 @@ def bridge_status(authorization: str | None = Header(default=None)):
     uid = require_active_account(authorization)
     latest = BRIDGE_LAST_SEEN.get(uid)
     snapshot = ACCOUNT_SNAPSHOT.get(uid, {})
-    return {"connected": bool(latest), "last_seen_at": latest,
-            "open_positions": len(snapshot.get("positions", [])),
+    connected = False
+    if latest:
+        try:
+            connected = (datetime.now(timezone.utc) - datetime.fromisoformat(latest)).total_seconds() <= 45
+        except ValueError:
+            connected = False
+    return {"connected": connected, "last_seen_at": latest,
+            "open_positions": len(snapshot.get("positions", [])) if connected else 0,
             "account_updated_at": snapshot.get("updated_at")}
 
 @app.get("/v1/signals")
