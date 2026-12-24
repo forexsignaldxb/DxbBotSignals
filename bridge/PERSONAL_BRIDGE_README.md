@@ -20,7 +20,7 @@ The API scopes every personal bridge token to the signed-in DXB user. A member c
 1. Install Windows 10/11, Python 3.11 64-bit and MetaTrader 5 desktop.
 2. Sign in to the member's own MT5 account in the desktop terminal.
 3. Download this repository and open the `bridge` folder.
-4. In the DXB dashboard, open **My MT5 Bridge** and generate a personal token.
+4. In the DXB dashboard, open **My MT5 Bridge** and generate a personal token. It is valid for 10 minutes only; the dashboard displays the server-enforced countdown.
 5. Copy `.env.personal.example` to `.env.personal` (or create a file named `.env`) and enter the personal token. Set exact symbols from Market Watch.
 6. In PowerShell in the bridge folder:
 
