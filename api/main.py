@@ -789,3 +789,80 @@ def market_catalogue(
     rows = supabase_get(path, authorization.split(" ", 1)[1].strip())
     return {"items": rows, "count": len(rows), "limit": limit, "offset": offset,
             "source": "XMTrading reference catalogue", "live_prices_require_bridge": True}
+
+
+@app.post("/v1/admin/market/catalogue/import-xm")
+def import_xm_market_catalogue(authorization: str | None = Header(default=None)):
+    """Owner-only import of the official XMTrading PDF into the permanent Supabase catalogue."""
+    require_admin(authorization)
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not service_key:
+        raise HTTPException(503, "Server-side catalogue import is not configured. Add SUPABASE_SERVICE_ROLE_KEY to the backend Render service.")
+    try:
+        import io
+        import pdfplumber
+        source_url = "https://cloud.xmtrading.com/static/pdf/System-PDFs/XMTrading-Terms-and-Conditions-Loyalty-Program.pdf?v=4b1f499fd4dc68f76a5d9cf86307ed4a"
+        request = urllib.request.Request(source_url, headers={"User-Agent":"DXB-BOT-SIGNALS/1.0"})
+        with urllib.request.urlopen(request, timeout=45) as response:
+            pdf_bytes = response.read()
+        category_map = {
+            "FX":"Forex","FOREX":"Forex","CRYPTOCFDS":"Crypto","CRYPTO":"Crypto",
+            "PRECIOUS METALS":"Precious Metals","ENERGIES":"Energies",
+            "COMMODITIES":"Commodities","EQUITY INDICES":"Equity Indices",
+            "STOCKS":"Stocks","ETFS DERIVATIVES":"ETF Derivatives",
+            "ETF DERIVATIVES":"ETF Derivatives","THEMATIC INDICES":"Thematic Indices"
+        }
+        records = {}
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            for page in pdf.pages:
+                for table in (page.extract_tables() or []):
+                    for row in table:
+                        if not row or len(row) < 3:
+                            continue
+                        symbol = " ".join(str(row[0] or "").split()).strip()
+                        group = " ".join(str(row[1] or "").split()).strip()
+                        raw_category = " ".join(str(row[-1] or "").split()).strip()
+                        category = category_map.get(raw_category.upper())
+                        if not symbol or not category or symbol.lower() in {
+                            "general symbol","instrument","company","symbol","instrument / symbol"
+                        }:
+                            continue
+                        records[symbol] = {
+                            "source":"XMTrading","source_url":source_url,
+                            "source_updated_at":datetime.now(timezone.utc).isoformat(),
+                            "symbol":symbol,"display_name":symbol,"category":category,
+                            "instrument_group":group or None,"product_type":raw_category,
+                            "broker_symbol":None,"live_feed_available":False,
+                            "is_active":True,"metadata":{"import_method":"official_pdf_table_extraction"}
+                        }
+        if not records:
+            raise HTTPException(422, "No instrument rows could be extracted from the official PDF; no database rows were changed.")
+        rows = list(records.values())
+        inserted = 0
+        for start in range(0, len(rows), 200):
+            batch = rows[start:start+200]
+            url = SUPABASE_URL + "/rest/v1/market_instruments?on_conflict=source,symbol"
+            req = urllib.request.Request(url, data=json.dumps(batch).encode("utf-8"), headers={
+                "apikey":service_key,"Authorization":"Bearer "+service_key,
+                "Content-Type":"application/json",
+                "Prefer":"resolution=merge-duplicates,return=minimal"
+            }, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=30) as response:
+                    if response.status not in (200,201,204):
+                        raise ValueError("Supabase upsert returned an unexpected status")
+            except urllib.error.HTTPError as exc:
+                detail = exc.read().decode("utf-8","replace")[:500]
+                raise HTTPException(502, "Supabase catalogue import failed: "+detail)
+            inserted += len(batch)
+        counts = {}
+        for item in rows:
+            counts[item["category"]] = counts.get(item["category"],0)+1
+        return {"success":True,"source":"XMTrading official PDF","rows_upserted":inserted,
+                "category_counts":counts,"pdf_bytes":len(pdf_bytes),
+                "source_url":source_url,"updated_at":datetime.now(timezone.utc).isoformat()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.exception("XM catalogue import failed")
+        raise HTTPException(502, "Could not download or parse the official XMTrading PDF: "+str(exc)[:300])
