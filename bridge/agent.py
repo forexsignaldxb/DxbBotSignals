@@ -11,10 +11,6 @@ SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if 
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M2,M3,M4,M5,M6,M10,M12,M15,M20,M30,H1,H2,H3,H4,H6,H8,H12,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
-ACCOUNT_TYPE = os.getenv("MT5_ACCOUNT_TYPE", "Standard").strip().title()
-if ACCOUNT_TYPE not in ("Standard", "Micro"):
-    raise SystemExit("MT5_ACCOUNT_TYPE must be Standard or Micro")
-
 TF_MAP = {
     "M1":mt5.TIMEFRAME_M1, "M2":mt5.TIMEFRAME_M2, "M3":mt5.TIMEFRAME_M3,
     "M4":mt5.TIMEFRAME_M4, "M5":mt5.TIMEFRAME_M5, "M6":mt5.TIMEFRAME_M6,
@@ -100,7 +96,7 @@ def main():
                     resp = session.post(
                         f"{BASE}/v1/central/market/update",
                         json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
-                        headers={"X-User-Bridge-Token":TOKEN}, timeout=20
+                        headers={"X-Central-Bridge-Token":TOKEN}, timeout=20
                     )
                     resp.raise_for_status()
                     logging.info("Updated %s %s", symbol, tf_name)
