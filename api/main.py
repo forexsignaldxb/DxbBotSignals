@@ -163,6 +163,7 @@ class BrokerSymbolSpec(BaseModel):
     bid: float = 0
     ask: float = 0
     quote_time_msc: int = 0
+    account_currency: str = ""
 
 @app.post("/v1/market/specs")
 def update_broker_specs(payload: BrokerSymbolSpec, x_bridge_key: str | None=Header(default=None)):
@@ -186,7 +187,9 @@ def get_broker_specs(
     actual=str(spec.get("broker","")).lower()
     aliases={"xm":["xm","trading point"],"exness":["exness"],"ic markets":["ic markets","international capital markets"],"pepperstone":["pepperstone"]}
     accepted=aliases.get(requested,[requested])
-    if not any(alias in actual for alias in accepted):
+    known_aliases=[x for values in aliases.values() for x in values]
+    matches=any(alias in actual for alias in accepted) if requested!="other" else not any(alias in actual for alias in known_aliases)
+    if not matches:
         raise HTTPException(409,"The connected MT5 broker does not match the broker selected in the tracker.")
     return spec
 
