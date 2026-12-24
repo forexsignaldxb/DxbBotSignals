@@ -145,6 +145,47 @@ def external_market_price(
     return {"symbol":ticker,"price":price,"provider":"Twelve Data","cached":False,"updated_at":datetime.now(timezone.utc).isoformat()}
 
 
+
+ACCOUNT_SNAPSHOT: dict[str, Any] = {}
+
+class OpenPosition(BaseModel):
+    ticket: int
+    symbol: str
+    side: str
+    volume: float
+    price_open: float
+    profit: float
+    swap: float = 0
+    stop_loss: float = 0
+    take_profit: float = 0
+    opened_at: int = 0
+
+class AccountPositionsUpdate(BaseModel):
+    account_type: str = "Standard"
+    balance: float
+    equity: float
+    margin: float = 0
+    free_margin: float = 0
+    currency: str = ""
+    positions: list[OpenPosition] = []
+
+@app.post("/v1/market/positions")
+def update_account_positions(payload: AccountPositionsUpdate, x_bridge_key: str | None=Header(default=None)):
+    verify_key(x_bridge_key)
+    account_type=payload.account_type.strip().title()
+    if account_type not in ("Standard","Micro"):
+        raise HTTPException(400,"Account type must be Standard or Micro")
+    ACCOUNT_SNAPSHOT.clear()
+    ACCOUNT_SNAPSHOT.update({**payload.model_dump(),"account_type":account_type,"updated_at":datetime.now(timezone.utc).isoformat()})
+    return {"accepted":True,"positions":len(payload.positions)}
+
+@app.get("/v1/market/positions")
+def get_account_positions(authorization: str | None=Header(default=None)):
+    require_member(authorization)
+    if not ACCOUNT_SNAPSHOT:
+        raise HTTPException(404,"No MT5 account positions received yet. Connect the MT5 bridge.")
+    return ACCOUNT_SNAPSHOT
+
 BROKER_SPECS: dict[str, dict[str, Any]] = {}
 
 class BrokerSymbolSpec(BaseModel):
