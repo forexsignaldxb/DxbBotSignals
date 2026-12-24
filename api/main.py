@@ -139,11 +139,18 @@ def canonical_market_symbol(value: str, category: str = "", currency_base: str =
     if kind in ("metals", "precious metals"):
         metal_codes = {"GOLD":"XAU", "XAU":"XAU", "SILVER":"XAG", "XAG":"XAG",
                        "PLATINUM":"XPT", "XPT":"XPT", "PALLADIUM":"XPD", "XPD":"XPD"}
-        metal = metal_codes.get(base) or next((code for name, code in metal_codes.items() if symbol.startswith(name)), None)
+        # Accept exact metal symbols and known broker suffixes only. A broad
+        # startswith("GOLD")/description match can incorrectly map mining shares
+        # such as Gold Fields or Goldman Sachs to the Gold CFD.
+        allowed_suffixes = {"", "M", "PRO", "ECN", "RAW", "STD", "CASH", "SPOT", "CFD"}
+        metal = metal_codes.get(base)
         if not metal:
-            metal = next((code for name, code in metal_codes.items() if name.lower() in details), None)
+            for name, code in metal_codes.items():
+                if symbol.startswith(name) and symbol[len(name):] in allowed_suffixes:
+                    metal = code
+                    break
         if metal:
-            q = quote if quote in iso else ("EUR" if "eur" in details else "USD")
+            q = quote if quote in iso else ("EUR" if symbol.endswith("EUR") else "USD")
             return metal + q
         return None
 
