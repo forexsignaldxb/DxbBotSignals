@@ -110,26 +110,8 @@ def market_update(payload: MarketUpdate, x_user_bridge_token: str | None = Heade
 
 @app.get("/v1/public/market/candles")
 def public_market_candles(symbol: str=Query(min_length=1,max_length=40), timeframe: str=Query(min_length=1,max_length=12)):
-    """Free chart preview: candles only; no signals, indicators or account data."""
-    record=LATEST.get("public", {}).get(f"{symbol.upper()}:{timeframe.upper()}")
-    if not record:
-        return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"MT5 bridge"}
-    candles=[]
-    for row in record.get("candles",[]):
-        try:
-            candles.append({
-                "timestamp":int(row.get("time",0)),
-                "open":float(row["open"]),
-                "high":float(row["high"]),
-                "low":float(row["low"]),
-                "close":float(row["close"]),
-                "volume":float(row.get("tick_volume",0))
-            })
-        except (KeyError,TypeError,ValueError):
-            continue
-    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":candles,"source":"MT5 bridge","received_at":record.get("received_at")}
-
-
+    """Public preview is disabled; user MT5 feeds are private to each account."""
+    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"No public MT5 feed"}
 
 @app.get("/v1/bridge/status")
 def bridge_status(authorization: str | None = Header(default=None)):
