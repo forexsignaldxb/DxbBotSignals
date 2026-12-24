@@ -56,7 +56,7 @@ export default function CentralBridgeConnection({db,session,api,onMessage,onErro
     <section style={{...panel,borderColor:"#28516a",background:"linear-gradient(135deg,#102536,#111827 65%)"}}>
       <div style={{color:"#7dd3fc",fontSize:11,fontWeight:800,letterSpacing:2}}>DXB CENTRAL MARKET FEED</div>
       <h2 style={{fontSize:23,margin:"8px 0"}}>Your MT5 terminal powers the market feed</h2>
-      <p style={muted}>Connect one administrator-controlled MT5 terminal. DXB publishes market candles, broker Bid/Ask quotes and contract specifications to eligible members. Customer account balances, open positions, login details and trading credentials are not sent to the shared feed.</p>
+      <p style={muted}>Connect one administrator-controlled XM MT5 terminal. DXB publishes market candles, broker Bid/Ask quotes and contract specifications to eligible members. Customer account balances, open positions, login details and trading credentials are not sent to the shared feed. The current website quote panel is configured to validate XM broker specifications.</p>
       <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop:14}}>
         <span style={{border:"1px solid "+(status?.connected?"#166534":"#854d0e"),background:status?.connected?"#052e22":"#422006",color:status?.connected?"#86efac":"#fcd34d",padding:"7px 11px",borderRadius:20,fontSize:12,fontWeight:800}}>{status?.connected?"CENTRAL FEED LIVE":"WAITING FOR CENTRAL MT5"}</span>
         <span style={muted}>{status?.last_seen_at?"Last update: "+new Date(status.last_seen_at).toLocaleString():"No central data received yet"}</span>
@@ -80,7 +80,7 @@ export default function CentralBridgeConnection({db,session,api,onMessage,onErro
     <section style={panel}>
       <h3 style={{margin:"0 0 8px",fontSize:17}}>02 · Configure your Windows PC</h3>
       <ol style={{...muted,paddingLeft:20}}>
-        <li>Use your Windows 10/11 PC with MetaTrader 5 desktop logged in to the broker account supplying the shared prices.</li>
+        <li>Use your Windows 10/11 PC with XM MetaTrader 5 desktop logged in to the broker account supplying the shared prices.</li>
         <li>Install Python 3.11 (64-bit), then <a href="https://github.com/forexsignaldxb/DxbBotSignals/archive/refs/heads/main.zip" target="_blank" rel="noreferrer" style={{color:"#7dd3fc"}}>download the DXB BOT SIGNALS bridge files</a> and open the <b>bridge</b> folder.</li>
         <li>Copy <b>.env.example</b> to <b>.env</b>, then paste the configuration below. Replace the token placeholder with the administrator token above.</li>
         <li>Set <b>SYMBOLS</b> to exact instrument names in your MT5 Market Watch. Add only symbols you are authorised to redistribute.</li>
