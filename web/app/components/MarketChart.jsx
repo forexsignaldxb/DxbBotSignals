@@ -207,19 +207,6 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     return()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token]);
   useEffect(()=>{
-    let alive=true,timer=null;
-    async function loadBrokerSpec(){
-      try{
-        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(symbol)+"&broker="+encodeURIComponent(broker),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok)throw new Error(body.detail||"Broker specifications unavailable");
-        if(alive){setBrokerSpec(body);setBrokerSpecStatus("Connected · "+body.broker+" · MT5 symbol specifications");}
-      }catch(e){if(alive){setBrokerSpec(null);setBrokerSpecStatus(e.message||"Waiting for MT5 bridge");}}
-    }
-    loadBrokerSpec();timer=setInterval(loadBrokerSpec,5000);
-    return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,broker]);
-  useEffect(()=>{
     let alive=true, timer=null;
     async function loadQuote(){
       try {
