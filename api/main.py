@@ -259,6 +259,7 @@ def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=
 
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
+MARKET_DATA_REDISTRIBUTION_ENABLED = os.getenv("MARKET_DATA_REDISTRIBUTION_ENABLED", "false").strip().lower() == "true"
 TD_SYMBOLS = {
     "GOLD":"XAU/USD", "XAUUSD":"XAU/USD", "XAUEUR":"XAU/EUR",
     "SILVER":"XAG/USD", "XAGUSD":"XAG/USD",
@@ -279,18 +280,21 @@ def external_market_price(
     authorization: str | None=Header(default=None)
 ):
     require_member(authorization)
-    spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
-    if not spec or not float(spec.get("bid",0) or 0)>0 or not float(spec.get("ask",0) or 0)>0:
-        raise HTTPException(503,"Central MT5 quote is not available for this instrument yet.")
-    try:
-        if (datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()>60:
-            raise HTTPException(503,"Central MT5 quote is stale; waiting for the terminal to update.")
-    except ValueError:
-        raise HTTPException(503,"Central MT5 quote timestamp is invalid.")
-    bid=float(spec["bid"]); ask=float(spec["ask"])
-    return {"symbol":symbol.upper(),"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
-            "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
     requested=symbol.upper()
+    spec=BROKER_SPECS.get("central", {}).get(requested)
+    if spec and float(spec.get("bid",0) or 0)>0 and float(spec.get("ask",0) or 0)>0:
+        try:
+            fresh=(datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()<=60
+        except ValueError:
+            fresh=False
+        if fresh:
+            bid=float(spec["bid"]); ask=float(spec["ask"])
+            return {"symbol":requested,"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
+                    "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
+    if not MARKET_DATA_REDISTRIBUTION_ENABLED:
+        raise HTTPException(503,"Independent market data is not enabled. The data provider's commercial redistribution/display licence must be confirmed first.")
+    if not TD_API_KEY:
+        raise HTTPException(503,"Independent market data provider API key is not configured.")
     ticker=TD_SYMBOLS.get(requested)
     if ticker is None and len(requested)==6 and requested.isalpha():
         ticker=requested[:3]+"/"+requested[3:]
@@ -300,21 +304,21 @@ def external_market_price(
         raise HTTPException(400,"This instrument is not in the supported DXB market list.")
     cached=LIVE_PRICE_CACHE.get(ticker)
     if cached and time.time()-cached[0] < 3:
-        return {"symbol":ticker,"price":cached[1],"provider":"Twelve Data","cached":True,"updated_at":datetime.now(timezone.utc).isoformat()}
+        return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
     params=urllib.parse.urlencode({"symbol":ticker,"apikey":TD_API_KEY})
     request=urllib.request.Request("https://api.twelvedata.com/price?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
     try:
         with urllib.request.urlopen(request,timeout=10) as response:
             payload=json.loads(response.read().decode("utf-8"))
     except Exception:
-        raise HTTPException(502,"Could not retrieve the latest market quote.")
+        raise HTTPException(502,"Could not retrieve the latest independent market quote.")
     try:
         price=float(payload["price"])
         if not price>0: raise ValueError("Invalid quote")
     except (KeyError,TypeError,ValueError):
         raise HTTPException(502,payload.get("message","No live quote returned for this instrument."))
     LIVE_PRICE_CACHE[ticker]=(time.time(),price)
-    return {"symbol":ticker,"price":price,"provider":"Twelve Data","cached":False,"updated_at":datetime.now(timezone.utc).isoformat()}
+    return {"symbol":requested,"price":price,"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":False,"updated_at":datetime.now(timezone.utc).isoformat()}
 
 
 
@@ -402,8 +406,10 @@ def external_market_candles(
     authorization: str | None=Header(default=None)
 ):
     require_member(authorization)
+    if not MARKET_DATA_REDISTRIBUTION_ENABLED:
+        raise HTTPException(503,"Independent market data is not enabled. Confirm the provider commercial redistribution/display licence before enabling it.")
     if not TD_API_KEY:
-        raise HTTPException(503,"Independent market data is not configured yet. Admin must add TWELVE_DATA_API_KEY after obtaining the required commercial redistribution licence.")
+        raise HTTPException(503,"Independent market data provider API key is not configured.")
     requested=symbol.upper()
     ticker=TD_SYMBOLS.get(requested)
     if ticker is None and len(requested)==6 and requested.isalpha():
