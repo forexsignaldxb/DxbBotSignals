@@ -653,6 +653,33 @@ def siftingio_request(path: str) -> dict[str, Any]:
         raise HTTPException(502, str(payload.get("message") or payload.get("error"))[:240])
     return payload
 
+
+# Public instrument directory. Listing symbols does not imply that every feed is enabled
+# for this API key; actual quote/candle requests are checked by SiftingIO.
+SIFTINGIO_FOREX = [
+    "EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD","NZDUSD",
+    "EURGBP","EURJPY","EURCHF","EURAUD","EURCAD","EURNZD",
+    "GBPJPY","GBPCHF","GBPAUD","GBPCAD","GBPNZD",
+    "AUDJPY","AUDNZD","AUDCAD","AUDCHF","CADJPY","CADCHF",
+    "CHFJPY","NZDJPY","NZDCAD","NZDCHF","USDSGD","USDCNH","USDINR"
+]
+SIFTINGIO_INSTRUMENTS = (
+    [{"symbol": s, "category": "Forex", "display_name": s, "provider": "SiftingIO"} for s in SIFTINGIO_FOREX]
+    + [{"symbol": s, "category": "Precious Metals" if s in {"XAUUSD","XAGUSD","XPTUSD","XPDUSD"} else "Commodities",
+        "display_name": {"XAUUSD":"Gold","XAGUSD":"Silver","XPTUSD":"Platinum","XPDUSD":"Palladium",
+        "WTIUSD":"WTI Crude Oil","BRENTUSD":"Brent Crude Oil","NATGASUSD":"Natural Gas",
+        "COPPERUSD":"Copper"}.get(s, s.title()), "provider":"SiftingIO"}
+       for s in sorted(SIFTINGIO_COMMODITIES)]
+    + [{"symbol": s, "category": "Crypto", "display_name": s, "provider": "SiftingIO"} for s in sorted(SIFTINGIO_CRYPTO)]
+)
+
+@app.get("/v1/market/siftingio/instruments")
+def siftingio_instrument_directory():
+    return {"provider":"SiftingIO", "items":SIFTINGIO_INSTRUMENTS,
+            "count":len(SIFTINGIO_INSTRUMENTS),
+            "notice":"Instrument directory only. Live quote and candle availability depends on SiftingIO market-feed permissions."}
+
+
 @app.get("/v1/admin/market/siftingio/quote")
 def siftingio_admin_quote(symbol: str = Query(min_length=1, max_length=40),
                           authorization: str | None = Header(default=None)):
