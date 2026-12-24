@@ -285,6 +285,79 @@ TD_SYMBOLS = {
 }
 TD_COMMODITIES = {"COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","COPPER"}
 TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H4":"4h","D1":"1day","W1":"1week","MN1":"1month"}
+# FXCM is the preferred independent backup. Credentials and per-symbol offer IDs
+# are supplied through Render environment variables, never hard-coded.
+FXCM_API_TOKEN = os.getenv("FXCM_ACCESS_TOKEN", "").strip()
+FXCM_API_BASE = os.getenv("FXCM_API_BASE", "https://api.fxcm.com").rstrip("/")
+try:
+    FXCM_OFFER_IDS = {str(k).upper(): int(v) for k, v in json.loads(os.getenv("FXCM_OFFER_IDS", "{}")).items()}
+except (TypeError, ValueError, json.JSONDecodeError):
+    FXCM_OFFER_IDS = {}
+FXCM_PERIODS = {"M1":"m1","M5":"m5","M15":"m15","M30":"m30",
+                "H1":"H1","H4":"H4","D1":"D1","W1":"W1","MN1":"M1"}
+
+def fxcm_fetch_candles(offer_id: int, period: str, limit: int = 500) -> list[dict[str, Any]]:
+    params = urllib.parse.urlencode({"num": str(min(max(limit, 1), 10000))})
+    url = f"{FXCM_API_BASE}/candles/{offer_id}/{period}/?{params}"
+    req = urllib.request.Request(url, headers={
+        "Authorization": "Bearer " + FXCM_API_TOKEN,
+        "Accept": "application/json",
+        "User-Agent": "DXB-BOT-SIGNALS/1.0"
+    })
+    with urllib.request.urlopen(req, timeout=15) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    if payload.get("response", {}).get("error"):
+        raise ValueError("FXCM returned a candle-data error")
+    rows = []
+    for item in payload.get("candles", []):
+        try:
+            if len(item) < 10:
+                continue
+            # FXCM order: epoch, bid O/C/H/L, ask O/C/H/L, tick quantity.
+            bid_open, bid_close, bid_high, bid_low = map(float, item[1:5])
+            ask_open, ask_close, ask_high, ask_low = map(float, item[5:9])
+            rows.append({
+                "timestamp": int(float(item[0]) * 1000),
+                "open": (bid_open + ask_open) / 2,
+                "high": (bid_high + ask_high) / 2,
+                "low": (bid_low + ask_low) / 2,
+                "close": (bid_close + ask_close) / 2,
+                "volume": float(item[9] or 0)
+            })
+        except (TypeError, ValueError, IndexError):
+            continue
+    rows.sort(key=lambda row: row["timestamp"])
+    return rows
+
+def fxcm_market_result(requested: str, timeframe: str, offer_id: int) -> dict[str, Any]:
+    candles = fxcm_fetch_candles(offer_id, FXCM_PERIODS[timeframe])
+    if not candles:
+        raise ValueError("FXCM returned no candles for this symbol/timeframe")
+    daily = fxcm_fetch_candles(offer_id, "D1", 3) if timeframe != "D1" else candles[-3:]
+    pivot = None
+    if len(daily) >= 2:
+        previous = daily[-2]
+        dh, dl, dc = previous["high"], previous["low"], previous["close"]
+        pp = (dh + dl + dc) / 3
+        pivot = {"pp": pp, "r1": 2*pp-dl, "s1": 2*pp-dh,
+                 "r2": pp+(dh-dl), "s2": pp-(dh-dl)}
+    analysis_rows = [{"time": int(c["timestamp"]/1000), "open": c["open"],
+                      "high": c["high"], "low": c["low"], "close": c["close"],
+                      "tick_volume": c.get("volume", 0)} for c in candles]
+    daily_rows = [{"time": int(c["timestamp"]/1000), "open": c["open"],
+                   "high": c["high"], "low": c["low"], "close": c["close"],
+                   "tick_volume": c.get("volume", 0)} for c in daily]
+    market_analysis = analyse(analysis_rows, daily_rows) if len(analysis_rows) >= 60 else {
+        "signal": "HOLD", "trend": "INSUFFICIENT_DATA",
+        "warning": "At least 60 candles are required for the baseline signal rules."
+    }
+    market_analysis["provider"] = "FXCM"
+    market_analysis["price_basis"] = "FXCM bid/ask midpoint candles; not XM execution prices"
+    return {"symbol": requested, "timeframe": timeframe, "provider": "FXCM",
+            "candles": candles, "count": len(candles), "pivot_points": pivot,
+            "analysis": market_analysis, "updated_at": datetime.now(timezone.utc).isoformat(),
+            "cached": False}
+
 DAILY_PIVOT_CACHE: dict[str, tuple[float, dict[str, float]]] = {}
 
 LIVE_PRICE_CACHE: dict[str, tuple[float, float]] = {}
@@ -447,9 +520,16 @@ def external_market_candles(
     require_admin(authorization)
     if not MARKET_DATA_INTERNAL_DISPLAY_ENABLED:
         raise HTTPException(503,"Private independent market data is not enabled.")
-    if not TD_API_KEY:
-        raise HTTPException(503,"Independent market data provider API key is not configured.")
     requested=symbol.upper()
+    if FXCM_API_TOKEN and requested in FXCM_OFFER_IDS and timeframe.upper() in FXCM_PERIODS:
+        try:
+            return fxcm_market_result(requested, timeframe.upper(), FXCM_OFFER_IDS[requested])
+        except urllib.error.HTTPError as exc:
+            logging.warning("FXCM candle provider HTTP error: status=%s reason=%s", exc.code, exc.reason)
+        except Exception as exc:
+            logging.warning("FXCM candle provider unavailable: %s", type(exc).__name__)
+    if not TD_API_KEY:
+        raise HTTPException(503,"No configured backup provider is currently available. Configure FXCM credentials/offer IDs or Twelve Data.")
     ticker=TD_SYMBOLS.get(requested)
     if ticker is None and len(requested)==6 and requested.isalpha():
         # Standard major/minor FX pair, e.g. EURGBP -> EUR/GBP.
