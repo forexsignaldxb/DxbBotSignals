@@ -111,6 +111,43 @@ TF_MAP = {
     "D1":mt5.TIMEFRAME_D1, "W1":mt5.TIMEFRAME_W1, "MN1":mt5.TIMEFRAME_MN1
 }
 
+def sync_catalogue(symbols, broker_name, session):
+    """Send the complete MT5 symbol inventory to the API for persistent XM matching."""
+    payload = {
+        "broker": broker_name,
+        "symbols": [
+            {
+                "symbol": name,
+                "category": category,
+                "description": str(getattr(mt5.symbol_info(name), "description", "") or ""),
+                "path": str(getattr(mt5.symbol_info(name), "path", "") or ""),
+            }
+            for name, category in symbols
+        ],
+    }
+    try:
+        response = session.post(
+            f"{BASE}/v1/central/market/catalogue-sync",
+            json=payload,
+            headers={"X-Central-Bridge-Code": BRIDGE_CODE},
+            timeout=45,
+        )
+        response.raise_for_status()
+        result = response.json()
+        logging.info(
+            "XM catalogue sync complete: MT5 symbols=%s, matched=%s, unmatched=%s",
+            result.get("mt5_symbols_received", 0),
+            result.get("matched_count", 0),
+            result.get("unmatched_count", 0),
+        )
+        if result.get("ambiguous_matches"):
+            logging.warning("Ambiguous catalogue matches: %s", result["ambiguous_matches"])
+        return True
+    except Exception as exc:
+        logging.warning("Could not synchronise MT5 catalogue: %s", exc)
+        return False
+
+
 def main():
     if not BASE or not BRIDGE_CODE:
         raise SystemExit("Set API_BASE_URL and your admin DXB_CENTRAL_BRIDGE_CODE in bridge/.env")
@@ -126,6 +163,7 @@ def main():
     while True:
         if ALL_SYMBOLS and (not symbols or time.time() - last_symbol_refresh >= SYMBOL_REFRESH_SECONDS):
             symbols = discover_symbols()
+            sync_catalogue(symbols, broker_name, session)
             last_symbol_refresh = time.time()
         elif not ALL_SYMBOLS and not symbols:
             symbols = []
