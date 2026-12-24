@@ -31,6 +31,16 @@ def main():
     logging.info("Central DXB market feed connected to MT5 terminal: %s", terminal)
     session = requests.Session()
     while True:
+        if mt5.terminal_info() is None:
+            logging.warning("MT5 terminal connection lost; attempting to reconnect")
+            mt5.shutdown()
+            time.sleep(5)
+            if not mt5.initialize():
+                logging.warning("MT5 reconnect failed: %s", mt5.last_error())
+                continue
+            terminal = mt5.terminal_info()
+            broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
+            logging.info("MT5 terminal reconnected: %s", terminal)
         # Central feed only: never publish private account balances or open positions.
         for symbol in SYMBOLS:
             if not mt5.symbol_select(symbol, True):
