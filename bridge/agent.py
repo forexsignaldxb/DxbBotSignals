@@ -112,7 +112,7 @@ TF_MAP = {
 }
 
 def sync_catalogue(symbols, broker_name, session):
-    """Send the complete MT5 symbol inventory to the API for persistent XM matching."""
+    """Send MT5 inventory plus contract identity fields for conservative master matching."""
     payload = {
         "broker": broker_name,
         "symbols": [
@@ -121,6 +121,10 @@ def sync_catalogue(symbols, broker_name, session):
                 "category": category,
                 "description": str(getattr(mt5.symbol_info(name), "description", "") or ""),
                 "path": str(getattr(mt5.symbol_info(name), "path", "") or ""),
+                "currency_base": str(getattr(mt5.symbol_info(name), "currency_base", "") or ""),
+                "currency_profit": str(getattr(mt5.symbol_info(name), "currency_profit", "") or ""),
+                "contract_size": float(getattr(mt5.symbol_info(name), "trade_contract_size", 0) or 0),
+                "tick_size": float(getattr(mt5.symbol_info(name), "trade_tick_size", 0) or 0),
             }
             for name, category in symbols
         ],
@@ -135,16 +139,19 @@ def sync_catalogue(symbols, broker_name, session):
         response.raise_for_status()
         result = response.json()
         logging.info(
-            "XM catalogue sync complete: MT5 symbols=%s, matched=%s, unmatched=%s",
+            "MT5 master catalogue sync: broker=%s received=%s matched=%s declined=%s",
+            result.get("broker", broker_name),
             result.get("mt5_symbols_received", 0),
             result.get("matched_count", 0),
             result.get("unmatched_count", 0),
         )
+        if result.get("declined_symbols"):
+            logging.warning("MT5 symbols declined by master matcher: %s", result["declined_symbols"][:25])
         if result.get("ambiguous_matches"):
-            logging.warning("Ambiguous catalogue matches: %s", result["ambiguous_matches"])
+            logging.warning("Ambiguous MT5 master matches: %s", result["ambiguous_matches"])
         return True
     except Exception as exc:
-        logging.warning("Could not synchronise MT5 catalogue: %s", exc)
+        logging.warning("Could not synchronise MT5 master catalogue: %s", exc)
         return False
 
 
