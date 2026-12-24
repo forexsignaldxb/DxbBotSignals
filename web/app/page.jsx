@@ -23,7 +23,7 @@ const fallbackInstrumentCatalog = [
   ...["COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","COPPER"].map(symbol=>({symbol,category:"Commodities"})),
   ...["GOLD","XAUEUR","SILVER","GOLD24-7"].map(symbol=>({symbol,category:"Metals"}))
 ];
-const instrumentCategories = ["All","Forex","Metals","Commodities","Indices"];
+const instrumentCategories = ["All","Forex","Crypto","Metals","Commodities","Indices"];
 
 function Chart({items=[]}) {
   const data=items.slice(-80);
