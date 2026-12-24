@@ -89,6 +89,62 @@ class BrokerSymbolSpec(BaseModel):
     tick_volume_24h: int = 0
     liquidity_preferred: bool = False
 
+class CatalogueInventorySymbol(BaseModel):
+    symbol: str = Field(min_length=1, max_length=40)
+    category: str = Field(default="Other", max_length=40)
+    description: str = Field(default="", max_length=160)
+    path: str = Field(default="", max_length=160)
+
+class CatalogueInventory(BaseModel):
+    broker: str = Field(min_length=1, max_length=120)
+    symbols: list[CatalogueInventorySymbol] = Field(min_length=1, max_length=2000)
+
+def canonical_market_symbol(value: str) -> str:
+    """Conservative XM/MT5 symbol normalizer; avoids fuzzy partial matches."""
+    import re
+    symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+    aliases = {
+        "GOLD":"XAUUSD", "SILVER":"XAGUSD",
+        "PLATINUM":"XPTUSD", "PALLADIUM":"XPDUSD"
+    }
+    if symbol in aliases:
+        return aliases[symbol]
+    # Remove common broker suffixes only when a standard instrument remains.
+    for suffix in ("PRO", "ECN", "RAW", "VIP", "STD", "STANDARD", "MICRO"):
+        if symbol.endswith(suffix) and len(symbol) > len(suffix) + 3:
+            candidate = symbol[:-len(suffix)]
+            if candidate in aliases:
+                return aliases[candidate]
+            symbol = candidate
+            break
+    # Common single-character separators are removed above; only strip an
+    # initial 'M' when the remainder is a known canonical-looking market code.
+    if symbol.startswith("M") and len(symbol) in (7, 8, 9):
+        candidate = symbol[1:]
+        if (len(candidate) == 6 and candidate.isalpha()) or candidate in {"XAUUSD","XAGUSD","XPTUSD","XPDUSD"}:
+            symbol = candidate
+    return aliases.get(symbol, symbol)
+
+def supabase_service_request(path: str, payload: Any, method: str = "POST"):
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not SUPABASE_URL or not service_key:
+        raise HTTPException(503, "Server-side catalogue synchronisation is not configured.")
+    req = urllib.request.Request(
+        SUPABASE_URL + path,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"apikey":service_key,"Authorization":"Bearer "+service_key,
+                 "Content-Type":"application/json",
+                 "Prefer":"resolution=merge-duplicates,return=minimal"},
+        method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return response.status
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8","replace")[:500]
+        logging.error("Supabase catalogue sync failed: %s", detail)
+        raise HTTPException(502, "Supabase catalogue synchronisation failed: " + detail)
+
 
 
 def supabase_get(path: str, token: str):
@@ -520,6 +576,76 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
     BROKER_SPECS.setdefault(uid, {})[payload.symbol.upper()]={**payload.model_dump(),"updated_at":datetime.now(timezone.utc).isoformat()}
     BRIDGE_LAST_SEEN[uid] = BROKER_SPECS[uid][payload.symbol.upper()]["updated_at"]
     return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker}
+
+@app.post("/v1/central/market/catalogue-sync")
+def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: str | None = Header(default=None)):
+    """Persist the complete connected MT5 symbol inventory against the XM reference catalogue."""
+    resolve_central_bridge_user(x_central_bridge_code)
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not SUPABASE_URL or not service_key:
+        raise HTTPException(503, "Server-side catalogue synchronisation is not configured.")
+    query = urllib.parse.urlencode({
+        "select":"symbol,source",
+        "source":"eq.XMTrading",
+        "is_active":"eq.true",
+        "limit":"2000"
+    })
+    req = urllib.request.Request(SUPABASE_URL + "/rest/v1/market_instruments?" + query, headers={
+        "apikey":service_key,"Authorization":"Bearer "+service_key,"Accept":"application/json"
+    })
+    try:
+        with urllib.request.urlopen(req, timeout=20) as response:
+            catalogue = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8","replace")[:400]
+        raise HTTPException(502, "Could not read the XM catalogue: " + detail)
+    mt5_by_key: dict[str, list[dict[str, str]]] = {}
+    for item in payload.symbols:
+        raw = item.symbol.strip()
+        key = canonical_market_symbol(raw)
+        if key:
+            mt5_by_key.setdefault(key, []).append({
+                "symbol":raw, "category":item.category,
+                "description":item.description, "path":item.path
+            })
+    updates = []
+    matched = []
+    ambiguous = []
+    for row in catalogue:
+        reference_symbol = str(row.get("symbol") or "")
+        key = canonical_market_symbol(reference_symbol)
+        candidates = mt5_by_key.get(key, [])
+        # Only update an XM catalogue row when exactly one MT5 symbol matches.
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            updates.append({
+                "source":"XMTrading", "symbol":reference_symbol,
+                "broker_symbol":candidate["symbol"], "live_feed_available":True
+            })
+            matched.append({"catalogue_symbol":reference_symbol,"broker_symbol":candidate["symbol"]})
+        else:
+            updates.append({
+                "source":"XMTrading", "symbol":reference_symbol,
+                "broker_symbol":None, "live_feed_available":False
+            })
+            if len(candidates) > 1:
+                ambiguous.append({"catalogue_symbol":reference_symbol,
+                                  "mt5_symbols":[x["symbol"] for x in candidates]})
+    for start in range(0, len(updates), 200):
+        batch = updates[start:start+200]
+        path = "/rest/v1/market_instruments?on_conflict=source,symbol"
+        supabase_service_request(path, batch)
+    CENTRAL_FEED_LAST_SEEN = datetime.now(timezone.utc).isoformat()
+    return {
+        "success":True,"broker":payload.broker,
+        "catalogue_rows_checked":len(catalogue),
+        "mt5_symbols_received":len(payload.symbols),
+        "matched_count":len(matched),
+        "unmatched_count":len(catalogue)-len(matched),
+        "ambiguous_matches":ambiguous,
+        "matches":matched,
+        "updated_at":CENTRAL_FEED_LAST_SEEN
+    }
 
 @app.get("/v1/market/symbols")
 def get_central_market_symbols(authorization: str | None=Header(default=None)):
