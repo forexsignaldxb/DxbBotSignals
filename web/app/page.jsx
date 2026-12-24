@@ -220,7 +220,6 @@ export default function Home() {
     {message&&<div style={{...panel,borderColor:"#166534",color:"#86efac",marginBottom:14}}>{message}</div>}
     {error&&<div style={{...panel,borderColor:"#9f1239",color:"#fda4af",marginBottom:14}}>{error}</div>}
     {!session?<div style={{display:"grid",gap:22}}>
->
       <section style={{...panel,padding:"clamp(22px,5vw,54px)",background:"radial-gradient(ellipse at 85% 10%,#123b56 0%,#111827 42%,#0b1220 100%)",borderColor:"#23445c",overflow:"hidden"}}>
         <div style={{color:"#7dd3fc",fontSize:12,letterSpacing:3,fontWeight:800}}>DXB BOT SIGNALS · MARKET INTELLIGENCE</div>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(260px,1fr))",gap:24,alignItems:"center",marginTop:18}}>
