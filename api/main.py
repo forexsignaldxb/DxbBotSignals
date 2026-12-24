@@ -87,7 +87,20 @@ def public_market_candles(symbol: str=Query(min_length=1,max_length=40), timefra
     record=LATEST.get(f"{symbol.upper()}:{timeframe.upper()}")
     if not record:
         return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"MT5 bridge"}
-    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":record.get("candles",[]),"source":"MT5 bridge","received_at":record.get("received_at")}
+    candles=[]
+    for row in record.get("candles",[]):
+        try:
+            candles.append({
+                "timestamp":int(row.get("time",0)),
+                "open":float(row["open"]),
+                "high":float(row["high"]),
+                "low":float(row["low"]),
+                "close":float(row["close"]),
+                "volume":float(row.get("tick_volume",0))
+            })
+        except (KeyError,TypeError,ValueError):
+            continue
+    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":candles,"source":"MT5 bridge","received_at":record.get("received_at")}
 
 
 @app.get("/v1/signals")
