@@ -86,6 +86,8 @@ class BrokerSymbolSpec(BaseModel):
     category: str = "Other"
     description: str = ""
     path: str = ""
+    tick_volume_24h: int = 0
+    liquidity_preferred: bool = False
 
 
 
@@ -536,6 +538,8 @@ def get_central_market_symbols(authorization: str | None=Header(default=None)):
             "category": spec.get("category") or "Other",
             "description": spec.get("description") or "",
             "path": spec.get("path") or "",
+            "tick_volume_24h": spec.get("tick_volume_24h", 0),
+            "liquidity_preferred": bool(spec.get("liquidity_preferred", False)),
             "bid": spec.get("bid", 0),
             "ask": spec.get("ask", 0),
             "updated_at": spec.get("updated_at")
