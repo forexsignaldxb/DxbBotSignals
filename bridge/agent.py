@@ -139,7 +139,7 @@ def main():
                     resp = session.post(
                         f"{BASE}/v1/market/update",
                         json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
-                        headers={"X-Bridge-Key":KEY}, timeout=20
+                        headers={"X-User-Bridge-Token":TOKEN}, timeout=20
                     )
                     resp.raise_for_status()
                     logging.info("Updated %s %s", symbol, tf_name)
