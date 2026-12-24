@@ -29,6 +29,8 @@ def main():
         raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
     terminal = mt5.terminal_info()
     broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
+    account_info = mt5.account_info()
+    account_currency = str(getattr(account_info, "currency", "") or "") if account_info else ""
     logging.info("Connected to MT5 terminal: %s", terminal)
     session = requests.Session()
     while True:
@@ -56,7 +58,8 @@ def main():
                         "point": float(getattr(info, "point", 0) or 0),
                         "bid": float(getattr(tick, "bid", 0) or 0) if tick else 0,
                         "ask": float(getattr(tick, "ask", 0) or 0) if tick else 0,
-                        "quote_time_msc": int(getattr(tick, "time_msc", 0) or 0) if tick else 0
+                        "quote_time_msc": int(getattr(tick, "time_msc", 0) or 0) if tick else 0,
+                        "account_currency": account_currency
                     }
                     spec_resp = session.post(
                         f"{BASE}/v1/market/specs",
