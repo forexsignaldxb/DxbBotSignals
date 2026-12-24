@@ -17,6 +17,36 @@ ACCOUNT_SNAPSHOT: dict[str, dict[str, Any]] = {}
 BROKER_SPECS: dict[str, dict[str, dict[str, Any]]] = {}
 BRIDGE_LAST_SEEN: dict[str, str] = {}
 BRIDGE_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
+CENTRAL_FEED_LAST_SEEN: str | None = None
+CENTRAL_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
+
+def resolve_central_bridge_user(value: str | None) -> str:
+    if not value:
+        raise HTTPException(401, "Central MT5 bridge token is required")
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "Central bridge token verification is not configured")
+    fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    cached = CENTRAL_TOKEN_CACHE.get(fingerprint)
+    if cached and cached[1] > time.time():
+        return cached[0]
+    req = urllib.request.Request(
+        SUPABASE_URL + "/rest/v1/rpc/resolve_mt5_central_bridge_token",
+        data=json.dumps({"p_token": value}).encode("utf-8"),
+        headers={"apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+                 "Content-Type": "application/json", "Accept": "application/json"},
+        method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            uid = json.loads(response.read().decode("utf-8"))
+    except Exception:
+        raise HTTPException(503, "Could not verify central MT5 bridge token")
+    if not uid:
+        raise HTTPException(401, "Invalid or revoked central MT5 bridge token")
+    CENTRAL_TOKEN_CACHE[fingerprint] = (str(uid), time.time() + 10)
+    return str(uid)
+
+
 
 def resolve_bridge_user(value: str | None) -> str:
     if not value:
@@ -143,18 +173,60 @@ def bridge_status(authorization: str | None = Header(default=None)):
             "open_positions": len(snapshot.get("positions", [])) if connected else 0,
             "account_updated_at": snapshot.get("updated_at")}
 
+@app.post("/v1/central/market/update")
+def central_market_update(payload: MarketUpdate, x_central_bridge_token: str | None = Header(default=None)):
+    global CENTRAL_FEED_LAST_SEEN
+    resolve_central_bridge_user(x_central_bridge_token)
+    rows=[item.model_dump() for item in payload.candles]
+    daily=[item.model_dump() for item in payload.daily_candles]
+    analysis=analyse(rows,daily)
+    key=f"{payload.symbol.upper()}:{payload.timeframe.upper()}"
+    received=datetime.now(timezone.utc).isoformat()
+    record={"symbol":payload.symbol.upper(),"timeframe":payload.timeframe.upper(),
+            "received_at":received,"last_price":rows[-1]["close"],
+            "analysis":analysis,"candles":rows[-300:]}
+    LATEST.setdefault("central", {})[key]=record
+    CENTRAL_FEED_LAST_SEEN=received
+    return {"accepted":True,"key":key,"received_at":received}
+
+@app.post("/v1/central/market/specs")
+def central_market_specs(payload: BrokerSymbolSpec, x_central_bridge_token: str | None = Header(default=None)):
+    global CENTRAL_FEED_LAST_SEEN
+    resolve_central_bridge_user(x_central_bridge_token)
+    if payload.contract_size<=0 or payload.tick_size<0 or payload.tick_value<0:
+        raise HTTPException(400,"Invalid MT5 symbol specification")
+    received=datetime.now(timezone.utc).isoformat()
+    BROKER_SPECS.setdefault("central", {})[payload.symbol.upper()]={**payload.model_dump(),"updated_at":received}
+    CENTRAL_FEED_LAST_SEEN=received
+    return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker,"updated_at":received}
+
+@app.get("/v1/market/feed-status")
+def central_market_feed_status(authorization: str | None = Header(default=None)):
+    require_member(authorization)
+    connected=False
+    if CENTRAL_FEED_LAST_SEEN:
+        try:
+            connected=(datetime.now(timezone.utc)-datetime.fromisoformat(CENTRAL_FEED_LAST_SEEN)).total_seconds()<=60
+        except ValueError:
+            connected=False
+    return {"connected":connected,"last_seen_at":CENTRAL_FEED_LAST_SEEN,
+            "symbols":len(BROKER_SPECS.get("central",{})),
+            "timeframes":len(LATEST.get("central",{})),
+            "source":"Central DXB MT5 terminal"}
+
 @app.get("/v1/signals")
 def signals(authorization: str | None = Header(default=None)):
     uid = require_member(authorization)
-    items=[{k:v for k,v in record.items() if k!="candles"} for record in LATEST.get(uid, {}).values()]
+    items=[{k:v for k,v in record.items() if k!="candles"} for record in LATEST.get("central", {}).values()]
     return {"items":items,"count":len(items)}
 
 @app.get("/v1/market/candles")
 def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=Query(min_length=1,max_length=12),authorization: str | None=Header(default=None)):
-    uid = require_member(authorization)
-    record=LATEST.get(uid, {}).get(f"{symbol.upper()}:{timeframe.upper()}")
-    if not record: return {"symbol":symbol,"timeframe":timeframe,"candles":[]}
-    return {"symbol":symbol,"timeframe":timeframe,"candles":record.get("candles",[]),"received_at":record["received_at"]}
+    require_member(authorization)
+    record=LATEST.get("central", {}).get(f"{symbol.upper()}:{timeframe.upper()}")
+    if not record: return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"Central MT5 feed"}
+    candles=[{"timestamp":x["time"],"open":x["open"],"high":x["high"],"low":x["low"],"close":x["close"],"volume":x.get("tick_volume",0)} for x in record.get("candles",[])]
+    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":candles,"received_at":record["received_at"],"source":"Central MT5 feed"}
 
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
@@ -178,8 +250,12 @@ def external_market_price(
     authorization: str | None=Header(default=None)
 ):
     require_member(authorization)
-    if not TD_API_KEY:
-        raise HTTPException(503,"Live quote provider is not configured. Add TWELVE_DATA_API_KEY with the required market-data licence.")
+    spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
+    if not spec or not float(spec.get("bid",0) or 0)>0 or not float(spec.get("ask",0) or 0)>0:
+        raise HTTPException(503,"Central MT5 quote is not available for this instrument yet.")
+    bid=float(spec["bid"]); ask=float(spec["ask"])
+    return {"symbol":symbol.upper(),"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
+            "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
     requested=symbol.upper()
     ticker=TD_SYMBOLS.get(requested)
     if ticker is None and len(requested)==6 and requested.isalpha():
@@ -284,7 +360,7 @@ def get_broker_specs(
     authorization: str | None=Header(default=None)
 ):
     uid = require_member(authorization)
-    spec=BROKER_SPECS.get(uid, {}).get(symbol.upper())
+    spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
     if not spec:
         raise HTTPException(404,"No live MT5 contract specification received yet. Connect the selected broker's MT5 bridge.")
     requested=broker.strip().lower()
