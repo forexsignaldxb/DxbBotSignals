@@ -27,13 +27,42 @@ def main():
         raise SystemExit("Set API_BASE_URL and BRIDGE_API_KEY in bridge/.env")
     if not mt5.initialize():
         raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
-    logging.info("Connected to MT5 terminal: %s", mt5.terminal_info())
+    terminal = mt5.terminal_info()
+    broker_name = str(getattr(terminal, "company", "") or getattr(terminal, "name", "") or "Unknown MT5 broker")
+    logging.info("Connected to MT5 terminal: %s", terminal)
     session = requests.Session()
     while True:
         for symbol in SYMBOLS:
             if not mt5.symbol_select(symbol, True):
                 logging.warning("Symbol unavailable in Market Watch: %s", symbol)
                 continue
+            # Send the broker's actual contract/tick specifications for this symbol.
+            try:
+                info = mt5.symbol_info(symbol)
+                if info is not None:
+                    spec_payload = {
+                        "symbol": symbol,
+                        "broker": broker_name,
+                        "contract_size": float(getattr(info, "trade_contract_size", 0) or 0),
+                        "tick_size": float(getattr(info, "trade_tick_size", 0) or 0),
+                        "tick_value": float(getattr(info, "trade_tick_value", 0) or 0),
+                        "currency_profit": str(getattr(info, "currency_profit", "") or ""),
+                        "currency_base": str(getattr(info, "currency_base", "") or ""),
+                        "currency_margin": str(getattr(info, "currency_margin", "") or ""),
+                        "volume_min": float(getattr(info, "volume_min", 0) or 0),
+                        "volume_max": float(getattr(info, "volume_max", 0) or 0),
+                        "volume_step": float(getattr(info, "volume_step", 0) or 0),
+                        "point": float(getattr(info, "point", 0) or 0)
+                    }
+                    spec_resp = session.post(
+                        f"{BASE}/v1/market/specs",
+                        json=spec_payload,
+                        headers={"X-Bridge-Key":KEY}, timeout=15
+                    )
+                    spec_resp.raise_for_status()
+                    logging.info("Updated broker contract specification for %s (%s)", symbol, broker_name)
+            except Exception as exc:
+                logging.warning("Could not update broker specification for %s: %s", symbol, exc)
             for tf_name in TF_NAMES:
                 timeframe = TF_MAP.get(tf_name)
                 if timeframe is None:
