@@ -5,6 +5,7 @@
   "dependencies": {
     "@supabase/supabase-js": "2.57.4",
     "klinecharts": "10.1.1",
+    "lightweight-charts": "5.0.9",
     "next": "^15.5.31",
     "postcss": "^8.5.35",
     "react": "18.3.1",
