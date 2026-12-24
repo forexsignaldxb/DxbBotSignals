@@ -183,9 +183,9 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [positionContract,setPositionContract]=useState("100");
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [positionContract,setPositionContract]=useState("100");
   const levels=analyseLevels(bars);
-  const currentPrice=bars.length?bars[bars.length-1].close:null;
+  const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   const defaultContract=symbol.startsWith("XAU")||symbol==="GOLD"?100:(symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("ADA")||symbol.includes("SOL")||symbol.includes("DOGE")?1:(symbol.length===6?100000:1));
   const addManualPosition=()=>{
@@ -194,6 +194,21 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,side:positionSide,entry,lots,contract}]);
     setPositionEntry("");
   };
+  useEffect(()=>{
+    let alive=true, timer=null;
+    async function loadQuote(){
+      try {
+        const response=await fetch(api+"/v1/market/external-price?symbol="+encodeURIComponent(symbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const body=await response.json();
+        if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
+        const price=Number(body.price);
+        if(!Number.isFinite(price)||price<=0) throw new Error("Invalid live quote");
+        if(alive){setLivePrice(price);setPriceUpdatedAt(body.updated_at||new Date().toISOString());setPriceStatus("Live quote · "+(body.provider||"market feed"));}
+      } catch(e) { if(alive) setPriceStatus("Live quote unavailable · showing latest candle close"); }
+    }
+    loadQuote(); timer=setInterval(loadQuote,5000);
+    return ()=>{alive=false;if(timer)clearInterval(timer);};
+  },[api,token,symbol]);
   useEffect(()=>{
     let alive=true, timer=null, current=[];
     async function load(){
@@ -307,7 +322,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:16}}>Manual Position Tracker · {symbol}</b><span style={{fontSize:11,color:"#94a3b8"}}>Virtual positions · No broker connection</span></div>
-      <p style={{fontSize:12,color:"#94a3b8",marginTop:6}}>Add your own position to display its entry line on this chart and estimate unrealized P/L using the latest chart price.</p>
+      <p style={{fontSize:12,color:"#94a3b8",marginTop:6}}>Add your own position to display its entry line on this chart and calculate moving unrealized P/L using the latest available live quote.</p>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:10}}>
         <label style={{fontSize:11,color:"#cbd5e1"}}>Direction<select value={positionSide} onChange={e=>setPositionSide(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="LONG">BUY / LONG</option><option value="SHORT">SELL / SHORT</option></select></label>
         <label style={{fontSize:11,color:"#cbd5e1"}}>Entry price<input type="number" step="any" value={positionEntry} onChange={e=>setPositionEntry(e.target.value)} placeholder="Enter entry price" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
