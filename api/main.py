@@ -150,9 +150,11 @@ def canonical_market_symbol(value: str, category: str = "", currency_base: str =
     if kind == "crypto":
         if base in crypto and quote in quotes:
             return ("BTC" if base == "XBT" else base) + quote
+        allowed_suffixes = {"", "M", "PRO", "ECN", "RAW", "VIP", "STD", "STANDARD", "MICRO", "CASH", "SPOT", "CFD"}
         for asset in sorted(crypto, key=len, reverse=True):
             for q in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
-                if symbol == asset + q or symbol.startswith(asset + q):
+                suffix = symbol[len(asset + q):] if symbol.startswith(asset + q) else None
+                if suffix in allowed_suffixes:
                     return ("BTC" if asset == "XBT" else asset) + q
         return None
 
@@ -677,7 +679,9 @@ def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: s
                      if "".join(ch for ch in item["symbol"].upper() if ch.isalnum()) == canonical]
             if len(exact) == 1:
                 chosen = exact[0]
-                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in unique.values() if x is not chosen]})
+                rejected = [x for x in unique.values() if x is not chosen]
+                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in rejected]})
+                declined.extend({"symbol": x["symbol"], "reason": "A stronger exact-symbol match was selected"} for x in rejected)
             else:
                 ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in unique.values()]})
                 declined.extend({"symbol": x["symbol"], "reason": "Ambiguous duplicate master match"} for x in unique.values())
