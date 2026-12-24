@@ -161,8 +161,19 @@ export default function Home() {
         fetch(API+"/v1/market/symbols",{headers,cache:"no-store"})
       ]);
       if(catalogueResponse.ok){
-        const body=await catalogueResponse.json();
-        setCatalogueInstruments(Array.isArray(body.items)?body.items:[]);
+        const first=await catalogueResponse.json();
+        let all=Array.isArray(first.items)?first.items:[];
+        let offset=all.length;
+        while(first.limit===1000&&all.length===offset){
+          const nextResponse=await fetch(API+"/v1/market/catalogue?limit=1000&offset="+offset,{headers,cache:"no-store"});
+          if(!nextResponse.ok)break;
+          const next=await nextResponse.json();
+          const nextRows=Array.isArray(next.items)?next.items:[];
+          all=all.concat(nextRows);
+          offset+=nextRows.length;
+          if(nextRows.length<1000)break;
+        }
+        setCatalogueInstruments(all);
       }
       if(liveResponse.ok){
         const body=await liveResponse.json();
