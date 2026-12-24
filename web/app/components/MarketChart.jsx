@@ -183,10 +183,22 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…");
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…");
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  useEffect(()=>{
+    try {
+      const saved=window.localStorage.getItem("dxb-manual-positions-v1");
+      if(saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setManualPositions(parsed);}
+    } catch(e) { console.warn("Could not restore virtual positions",e); }
+    setManualPositionsReady(true);
+  },[]);
+  useEffect(()=>{
+    if(!manualPositionsReady)return;
+    try { window.localStorage.setItem("dxb-manual-positions-v1",JSON.stringify(manualPositions)); }
+    catch(e) { console.warn("Could not save virtual positions",e); }
+  },[manualPositions,manualPositionsReady]);
   const addManualPosition=()=>{
     const entry=Number(positionEntry),lots=Number(positionLots);
     if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(lots)||lots<=0)return;
