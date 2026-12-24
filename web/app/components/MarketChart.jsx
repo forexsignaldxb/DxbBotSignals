@@ -346,7 +346,6 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
-      <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:16}}>My Trading Positions · {symbol}</b><span style={{fontSize:11,color:accountSnapshot?"#86efac":"#fbbf24"}}>{accountStatus}</span></div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,marginTop:12}}>
         <div style={{background:"#0b1220",padding:10,borderRadius:8}}><small style={{color:"#94a3b8"}}>MT5 ACCOUNT BALANCE</small><b style={{display:"block",fontSize:18}}>{accountSnapshot?Number(accountSnapshot.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" "+accountSnapshot.currency:"Waiting for bridge"}</b></div>
