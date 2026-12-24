@@ -766,3 +766,26 @@ def market_order_flow(
         "trades":trades,
         "updated_at":datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.get("/v1/market/catalogue")
+def market_catalogue(
+    authorization: str | None = Header(default=None),
+    category: str | None = Query(default=None, max_length=40),
+    search: str | None = Query(default=None, max_length=80),
+    limit: int = Query(default=500, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0, le=100000)
+):
+    """Permanent reference catalogue; live prices remain dependent on the MT5 bridge."""
+    require_active_account(authorization)
+    filters = {"select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available",
+               "is_active":"eq.true","order":"category.asc,symbol.asc","limit":str(limit),"offset":str(offset)}
+    if category and category.lower() != "all":
+        filters["category"] = "eq." + category
+    if search and search.strip():
+        safe = search.strip().replace("*", "")
+        filters["or"] = "(symbol.ilike.*" + safe + "*,display_name.ilike.*" + safe + "*)"
+    path = "/rest/v1/market_instruments?" + urllib.parse.urlencode(filters, safe="(),.*")
+    rows = supabase_get(path, authorization.split(" ", 1)[1].strip())
+    return {"items": rows, "count": len(rows), "limit": limit, "offset": offset,
+            "source": "XMTrading reference catalogue", "live_prices_require_bridge": True}
