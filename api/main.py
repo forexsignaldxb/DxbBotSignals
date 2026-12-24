@@ -1,4 +1,4 @@
-import os, hmac, json, time, hashlib, logging, urllib.request, urllib.parse, urllib.error
+import os, hmac, json, time, hashlib, logging, threading, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -512,12 +512,16 @@ LIVE_PRICE_CACHE: dict[str, tuple[float, float]] = {}
 # consuming Twelve Data credits. Cached values are explicitly timestamped.
 EXTERNAL_CANDLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TD_RATE_LIMITED_UNTIL = 0.0
-TD_RATE_LIMIT_BACKOFF_SECONDS = 90
+TD_RATE_LIMIT_BACKOFF_SECONDS = 300
+TD_PROVIDER_REQUEST_LOCK = threading.Lock()
+TD_LAST_REQUEST_AT = 0.0
+TD_MIN_REQUEST_INTERVAL_SECONDS = 1.25
 
 def td_cache_ttl(timeframe: str) -> int:
-    return {"M1": 30, "M5": 60, "M15": 120, "M30": 180,
-            "H1": 300, "H4": 600, "D1": 1800, "W1": 3600,
-            "MN1": 7200}.get(timeframe.upper(), 60)
+    # Longer cache windows reduce provider calls when many charts refresh together.
+    return {"M1": 60, "M5": 120, "M15": 240, "M30": 360,
+            "H1": 600, "H4": 1200, "D1": 3600, "W1": 7200,
+            "MN1": 14400}.get(timeframe.upper(), 120)
 
 @app.get("/v1/market/external-price")
 def external_market_price(
@@ -564,7 +568,12 @@ def external_market_price(
     except urllib.error.HTTPError as exc:
         logging.warning("Twelve Data price HTTP error: status=%s reason=%s", exc.code, exc.reason)
         if exc.code == 429:
-            TD_RATE_LIMITED_UNTIL = max(TD_RATE_LIMITED_UNTIL, time.time() + TD_RATE_LIMIT_BACKOFF_SECONDS)
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            try:
+                backoff = max(TD_RATE_LIMIT_BACKOFF_SECONDS, int(retry_after or 0))
+            except (TypeError, ValueError):
+                backoff = TD_RATE_LIMIT_BACKOFF_SECONDS
+            TD_RATE_LIMITED_UNTIL = max(TD_RATE_LIMITED_UNTIL, time.time() + backoff)
             if cached and time.time()-cached[0] < 300:
                 return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"stale":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
         raise HTTPException(502,f"Market quote provider returned HTTP {exc.code}")
