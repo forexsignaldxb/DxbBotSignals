@@ -1,4 +1,4 @@
-import os, hmac, json, time, urllib.request, urllib.parse, urllib.error
+import os, hmac, json, time, hashlib, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -16,12 +16,19 @@ LATEST: dict[str, dict[str, dict[str, Any]]] = {}
 ACCOUNT_SNAPSHOT: dict[str, dict[str, Any]] = {}
 BROKER_SPECS: dict[str, dict[str, dict[str, Any]]] = {}
 BRIDGE_LAST_SEEN: dict[str, str] = {}
+BRIDGE_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 
 def resolve_bridge_user(value: str | None) -> str:
     if not value:
         raise HTTPException(401, "Personal MT5 bridge token is required")
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "Bridge token verification is not configured")
+    token_fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    cached = BRIDGE_TOKEN_CACHE.get(token_fingerprint)
+    if cached and cached[1] > time.time():
+        uid = cached[0]
+        BRIDGE_LAST_SEEN[uid] = datetime.now(timezone.utc).isoformat()
+        return uid
     req = urllib.request.Request(
         SUPABASE_URL + "/rest/v1/rpc/resolve_mt5_bridge_token",
         data=json.dumps({"p_token": value}).encode("utf-8"),
@@ -39,6 +46,7 @@ def resolve_bridge_user(value: str | None) -> str:
     if not uid:
         raise HTTPException(401, "Invalid or revoked personal bridge token")
     BRIDGE_LAST_SEEN[str(uid)] = datetime.now(timezone.utc).isoformat()
+    BRIDGE_TOKEN_CACHE[token_fingerprint] = (str(uid), time.time() + 10)
     return str(uid)
 
 class Candle(BaseModel):
