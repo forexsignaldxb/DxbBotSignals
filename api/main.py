@@ -93,6 +93,26 @@ class MarketUpdate(BaseModel):
     candles: list[Candle] = Field(min_length=60, max_length=2000)
     daily_candles: list[Candle] = Field(min_length=2, max_length=500)
 
+class BrokerSymbolSpec(BaseModel):
+    symbol: str = Field(min_length=1,max_length=40)
+    broker: str = Field(min_length=1,max_length=120)
+    contract_size: float
+    tick_size: float
+    tick_value: float
+    currency_profit: str = ""
+    currency_base: str = ""
+    currency_margin: str = ""
+    volume_min: float = 0
+    volume_max: float = 0
+    volume_step: float = 0
+    point: float = 0
+    bid: float = 0
+    ask: float = 0
+    quote_time_msc: int = 0
+    account_currency: str = ""
+
+
+
 def supabase_get(path: str, token: str):
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "Subscription authorization is not configured")
@@ -326,23 +346,6 @@ def get_account_positions(authorization: str | None=Header(default=None)):
 
 
 
-class BrokerSymbolSpec(BaseModel):
-    symbol: str = Field(min_length=1,max_length=40)
-    broker: str = Field(min_length=1,max_length=120)
-    contract_size: float
-    tick_size: float
-    tick_value: float
-    currency_profit: str = ""
-    currency_base: str = ""
-    currency_margin: str = ""
-    volume_min: float = 0
-    volume_max: float = 0
-    volume_step: float = 0
-    point: float = 0
-    bid: float = 0
-    ask: float = 0
-    quote_time_msc: int = 0
-    account_currency: str = ""
 
 @app.post("/v1/market/specs")
 def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | None=Header(default=None)):
