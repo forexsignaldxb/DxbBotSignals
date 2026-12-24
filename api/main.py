@@ -304,6 +304,7 @@ def external_market_price(
     symbol: str=Query(min_length=1,max_length=40),
     authorization: str | None=Header(default=None)
 ):
+    global TD_RATE_LIMITED_UNTIL
     require_admin(authorization)
     requested=symbol.upper()
     spec=BROKER_SPECS.get("central", {}).get(requested)
@@ -341,7 +342,6 @@ def external_market_price(
         with urllib.request.urlopen(request,timeout=10) as response:
             payload=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        global TD_RATE_LIMITED_UNTIL
         logging.warning("Twelve Data price HTTP error: status=%s reason=%s", exc.code, exc.reason)
         if exc.code == 429:
             TD_RATE_LIMITED_UNTIL = max(TD_RATE_LIMITED_UNTIL, time.time() + TD_RATE_LIMIT_BACKOFF_SECONDS)
