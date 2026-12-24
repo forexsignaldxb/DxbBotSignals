@@ -336,7 +336,20 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         let value=null;
         return data.map((k,i)=>{value=value===null?k.close:(k.close*(2/(period+1))+value*(1-2/(period+1)));return {time:k.time,value};});
       };
-      addLine(ema(9),"#38bdf8",1); addLine(ema(20),"#f59e0b",1); addLine(ema(50),"#a78bfa",1);
+      addLine(ema(9),"#38bdf8",1); addLine(ema(20),"#f59e0b",1); addLine(ema(50),"#a78bfa",1); addLine(ema(200),"#e879f9",1);
+      const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
+      addLine(sma(20),"#fbbf24",1,2); addLine(sma(50),"#60a5fa",1,2); addLine(sma(100),"#fb923c",1,2); addLine(sma(200),"#f472b6",1,2);
+      let atr=0,upper=0,lower=0,trend=1;
+      const supertrend=data.map((k,i)=>{
+        const prev=data[i-1],tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
+        atr=i<10?((atr*i+tr)/(i+1)):((atr*9+tr)/10);
+        const mid=(k.high+k.low)/2,basicUpper=mid+3*atr,basicLower=mid-3*atr;
+        upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
+        lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
+        if(k.close>upper)trend=1;else if(k.close<lower)trend=-1;
+        return {time:k.time,value:trend===1?lower:upper};
+      });
+      addLine(supertrend,"#34d399",2);
       const recent=bars.slice(-100);
       if(recent.length){
         const high=Math.max(...recent.map(x=>x.high)),low=Math.min(...recent.map(x=>x.low)),bull=recent[recent.length-1].close>=recent[0].close,range=high-low;
