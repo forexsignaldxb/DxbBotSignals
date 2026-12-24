@@ -20,7 +20,7 @@ const timeframes = ["M1","M5","M15","M30","H1","H4","D1","W1","MN1"];
 const instrumentCategories = ["All","Forex","Crypto","Precious Metals","Energies","Commodities","Equity Indices","Stocks","ETF Derivatives","Thematic Indices","Other"];
 
 function canonicalInstrumentSymbol(value) {
-  const raw=String(value||"").trim().toUpperCase().split(/[.#\\s]/)[0].replace(/[\\/_-]/g,"");
+  const raw=String(value||"").trim().toUpperCase().split(/[.#\s]/)[0].replace(/[\\/_-]/g,"");
   const aliases={GOLD:"XAUUSD",XAUUSD:"XAUUSD",SILVER:"XAGUSD",XAGUSD:"XAGUSD",PLATINUM:"XPTUSD",PALLADIUM:"XPDUSD"};
   return aliases[raw]||raw;
 }
