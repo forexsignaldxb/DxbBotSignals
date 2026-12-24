@@ -305,6 +305,13 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
   useEffect(()=>{
     if(!chart.current) return;
     chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
+    if(previewOnly){
+      fvgOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
+      pivotOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
+      positionOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
+      fvgOverlayIds.current=[];pivotOverlayIds.current=[];positionOverlayIds.current=[];
+      return;
+    }
     // Draw detected three-candle Fair Value Gap zones on the main price pane.
     fvgOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
     fvgOverlayIds.current=[];
@@ -358,7 +365,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         if(id) positionOverlayIds.current.push(id);
       } catch(e) {}
     });
-  },[bars,pivot,timeframe,manualPositions,symbol]);
+  },[bars,pivot,timeframe,manualPositions,symbol,previewOnly]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
     <div style={{height:390,minHeight:320,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
