@@ -346,6 +346,8 @@ export default function MarketChart({api,token,symbol,timeframe}) {
           <td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.ticket}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.symbol}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244",fontWeight:700,color:p.side==="BUY"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.price_open).toFixed(pricePrecision)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.volume).toFixed(2)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.stop_loss)>0?Number(p.stop_loss).toFixed(pricePrecision):"—"}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.take_profit)>0?Number(p.take_profit).toFixed(pricePrecision):"—"}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244",fontWeight:700,color:Number(p.profit)>=0?"#34d399":"#fb7185"}}>{(Number(p.profit)>=0?"+":"")+Number(p.profit).toFixed(2)} {accountSnapshot?.currency||""}</td>
         </tr>)}</tbody>
       </table>{accountSnapshot&&!accountSnapshot.positions?.some(p=>p.symbol===symbol)&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>No open MT5 positions for {symbol}.</p>}{!accountSnapshot&&<p style={{fontSize:12,color:"#fbbf24",padding:8}}>Connect the Windows MT5 bridge to display your live account balance and positions.</p>}</div>
+    </div>}
+    <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
       <div style={{borderTop:"1px solid #334155",marginTop:14,paddingTop:12}}>
         <b style={{fontSize:14}}>Add a virtual position</b>
