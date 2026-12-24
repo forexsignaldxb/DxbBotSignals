@@ -182,7 +182,7 @@ function LiquidityZones({bars,symbol}) {
   </div>;
 }
 
-export default function MarketChart({api,token,symbol,timeframe}) {
+export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
   const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…"), [brokerQuote,setBrokerQuote]=useState(null);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
@@ -206,6 +206,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     setPositionEntry("");
   };
   useEffect(()=>{
+    if(previewOnly)return;
     let alive=true,timer=null;
     async function loadAccountPositions(){
       try{
@@ -217,8 +218,9 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     }
     loadAccountPositions();timer=setInterval(loadAccountPositions,5000);
     return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token]);
+  },[api,token,previewOnly]);
   useEffect(()=>{
+    if(previewOnly)return;
     let alive=true, timer=null;
     async function loadQuote(){
       try {
@@ -232,8 +234,9 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     }
     loadQuote(); timer=setInterval(loadQuote,5000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol]);
+  },[api,token,symbol,previewOnly]);
   useEffect(()=>{
+    if(previewOnly)return;
     let alive=true,timer=null;
     async function loadXmQuote(){
       try {
@@ -252,16 +255,18 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     let alive=true, timer=null, current=[];
     async function load(){
       try {
-        const response=await fetch(api+"/v1/market/external-candles?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const endpoint=previewOnly?"/v1/public/market/candles":"/v1/market/external-candles";
+        const headers=token?{Authorization:"Bearer "+token}:{};
+        const response=await fetch(api+endpoint+"?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe),{headers,cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||body.message||"Market data is not configured");
         current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume||0)}));
-        if(alive){setPivot(body.pivot_points||null);setBars(current);setStatus(current.length?"External market feed connected":"No market candles returned yet");}
+        if(alive){setPivot(previewOnly?null:(body.pivot_points||null));setBars(current);setStatus(current.length?(previewOnly?"Basic market chart · "+(body.source||"public feed"):"External market feed connected"):"No market candles returned yet");}
       } catch(e) { if(alive) setStatus(e.message); }
     }
     load(); timer=setInterval(load,60000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,timeframe]);
+  },[api,token,symbol,timeframe,previewOnly]);
   useEffect(()=>{
     let alive=true, ro=null, library=null;
     async function startChart(){
@@ -275,12 +280,14 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         chart.current=c;
         c.setSymbol({ticker:symbol,pricePrecision:symbol.includes("JPY")?3:5,volumePrecision:0});
         c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
-        c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
-        c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-        c.createIndicator({name:"VOL",paneId:"volume_pane",calcParams:[5,10,20]});
-        c.setPaneOptions({id:"volume_pane",height:105,minHeight:75,dragEnabled:true,order:2});
-        c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
-        c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+        if(!previewOnly){
+          c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
+          c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
+          c.createIndicator({name:"VOL",paneId:"volume_pane",calcParams:[5,10,20]});
+          c.setPaneOptions({id:"volume_pane",height:105,minHeight:75,dragEnabled:true,order:2});
+          c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
+          c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
+        }
         c.setDataLoader({getBars:({callback})=>callback(bars)});
         ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
       } catch(error) {
@@ -294,7 +301,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       if(chart.current && library) library.dispose(host.current);
       chart.current=null;
     };
-  },[symbol,timeframe]);
+  },[symbol,timeframe,previewOnly]);
   useEffect(()=>{
     if(!chart.current) return;
     chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
@@ -352,6 +359,10 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       } catch(e) {}
     });
   },[bars,pivot,timeframe,manualPositions,symbol]);
+  if(previewOnly)return <div style={{display:"grid",gap:8}}>
+    <div style={{height:390,minHeight:320,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
+  </div>;
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:12,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:12}}>
     <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8}}>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
