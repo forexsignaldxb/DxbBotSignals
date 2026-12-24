@@ -12,6 +12,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
   const [token,setToken]=useState("");
   const [busy,setBusy]=useState(false);
   const [status,setStatus]=useState(null);
+  const [snapshot,setSnapshot]=useState(null);
   const [copied,setCopied]=useState(false);
 
   const loadStatus=useCallback(async()=>{
@@ -21,6 +22,9 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       const data=await response.json();
       if(response.ok)setStatus(data);
       else setStatus({connected:false,error:data.detail||"Unable to check bridge status"});
+      const accountResponse=await fetch(api+"/v1/market/positions",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});
+      if(accountResponse.ok)setSnapshot(await accountResponse.json());
+      else if(accountResponse.status===404)setSnapshot(null);
     }catch(error){setStatus({connected:false,error:"API status unavailable"});}
   },[session?.access_token,api]);
 
@@ -53,6 +57,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       if(error)throw error;
       setToken("");
       setStatus({connected:false});
+      setSnapshot(null);
       onMessage?.("Your personal MT5 bridge token was revoked.");
     }catch(error){onError?.(error.message||String(error));}
     finally{setBusy(false);}
@@ -78,6 +83,10 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
         <span style={muted}>{status?.last_seen_at?"Last update: "+new Date(status.last_seen_at).toLocaleString():"No account data received yet"}</span>
       </div>
       {status?.connected&&<div style={{...muted,marginTop:10}}>Open positions reported: {status.open_positions??0}</div>}
+      {snapshot&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:9,marginTop:14}}>
+        {[["MT5 BALANCE",snapshot.balance,snapshot.currency],["MT5 EQUITY",snapshot.equity,snapshot.currency],["FREE MARGIN",snapshot.free_margin,snapshot.currency],["OPEN POSITIONS",(snapshot.positions||[]).length,""]].map(([label,value,currency])=><div key={label} style={{background:"#080d18",border:"1px solid #263244",borderRadius:9,padding:12}}><div style={muted}>{label}</div><b style={{fontSize:18}}>{typeof value==="number"?value.toFixed(2):value} {currency}</b></div>)}
+      </div>}
+      {snapshot?.positions?.length>0&&<div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:520}}><thead><tr>{["Ticket","Symbol","Side","Lots","Entry","Profit","SL","TP"].map(x=><th key={x} style={{textAlign:"left",padding:8,borderBottom:"1px solid #334155",color:"#94a3b8"}}>{x}</th>)}</tr></thead><tbody>{snapshot.positions.map(position=><tr key={position.ticket}>{[position.ticket,position.symbol,position.side,position.volume,position.price_open,position.profit,position.stop_loss,position.take_profit].map((value,index)=><td key={index} style={{padding:8,borderBottom:"1px solid #1f2937",whiteSpace:"nowrap"}}>{typeof value==="number"?value.toFixed(index===0?0:2):value}</td>)}</tr>)}</tbody></table></div>}
       {status?.error&&<p style={{...muted,color:"#fca5a5"}}>{status.error}</p>}
       <button style={{...secondary,marginTop:12}} onClick={loadStatus}>Refresh connection status</button>
     </section>
