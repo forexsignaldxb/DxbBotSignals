@@ -57,6 +57,22 @@ function Visual({variant="hero"}) {
   </div>;
 }
 
+
+function MiniClip({kind,title,caption}) {
+  const base={width:"100%",height:"112px",display:"block",borderRadius:10,background:"linear-gradient(135deg,#081321,#102b3d)",border:"1px solid #263b52"};
+  const candles=[0,1,2,3,4,5,6,7];
+  return <div style={{...base,overflow:"hidden"}} aria-label={title+" animation"} role="img">
+    <svg viewBox="0 0 320 112" style={{width:"100%",height:"100%"}} xmlns="http://www.w3.org/2000/svg">
+      {[25,52,79].map(y=><line key={y} x1="12" x2="308" y1={y} y2={y} stroke="#294256" strokeDasharray="3 5"/>)}
+      {kind==="candles"&&<g>{candles.map((n)=><g key={n}><line x1={28+n*36} x2={28+n*36} y1={26+(n%3)*5} y2={85-(n%2)*8} stroke={n%3===1?"#fb7185":"#34d399"} strokeWidth="2"/><rect x={23+n*36} y={39+(n%3)*5} width="10" height="23" rx="2" fill={n%3===1?"#fb7185":"#34d399"}><animate attributeName="height" values="15;27;19;15" dur={(1.2+n*.11)+"s"} repeatCount="indefinite"/></rect></g>)}</g>}
+      {kind==="trades"&&<g><rect x="28" y="18" width="264" height="76" rx="9" fill="#0b1727" stroke="#31516a"/><text x="44" y="40" fill="#9fb4c8" fontSize="10">GOLD · BUY POSITION</text><text x="44" y="70" fill="#34d399" fontSize="22" fontWeight="700">+70.00 USD</text><circle cx="270" cy="39" r="7" fill="#34d399"><animate attributeName="opacity" values="1;.35;1" dur="1.4s" repeatCount="indefinite"/></circle><path d="M232 75l10-10 8 5 17-22" fill="none" stroke="#34d399" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><animate attributeName="stroke-dasharray" values="0 60;60 0" dur="2s" repeatCount="indefinite"/></path></g>}
+      {kind==="pnl"&&<g><text x="20" y="29" fill="#9fb4c8" fontSize="11">RUNNING PROFIT / LOSS</text><text x="20" y="70" fill="#34d399" fontSize="29" fontWeight="800">+<tspan>70.00</tspan><animate attributeName="opacity" values="1;.55;1" dur="1.5s" repeatCount="indefinite"/></text><path d="M180 78 C205 68 211 83 231 59 S267 64 300 28" fill="none" stroke="#34d399" strokeWidth="3"><animate attributeName="stroke-dasharray" values="0 150;150 0" dur="2.5s" repeatCount="indefinite"/></path></g>}
+      {kind==="analysis"&&<g><path d="M20 82L60 68 94 74 132 45 169 56 204 34 244 43 296 19" fill="none" stroke="#38bdf8" strokeWidth="2.5"/><rect x="116" y="31" width="88" height="42" rx="5" fill="#34d399" opacity=".12" stroke="#34d399"><animate attributeName="opacity" values=".08;.28;.08" dur="2s" repeatCount="indefinite"/></rect><path d="M20 91H300" stroke="#fbbf24" strokeDasharray="5 5"/><text x="22" y="17" fill="#9fb4c8" fontSize="10">MARKET STRUCTURE</text></g>}
+      {kind==="trader"&&<g><circle cx="160" cy="43" r="19" fill="#f1c7a5"/><path d="M141 40q2-25 21-20 17 1 18 20q-10-9-20-9-9 0-19 9" fill="#263244"/><path d="M125 104q3-39 35-39t35 39" fill="#256b78"/><path d="M124 75l-20-19M196 75l20-19" stroke="#f1c7a5" strokeWidth="8" strokeLinecap="round"><animate attributeName="d" values="M124 75l-20-19M196 75l20-19;M124 75l-29-29M196 75l29-29;M124 75l-20-19M196 75l20-19" dur="1.1s" repeatCount="indefinite"/></path><path d="M153 48q7 7 14 0" fill="none" stroke="#7c3f35" strokeWidth="2" strokeLinecap="round"/><text x="18" y="18" fill="#34d399" fontSize="11" fontWeight="700">TRADE CLOSED IN PROFIT</text><circle cx="258" cy="35" r="3" fill="#fbbf24"><animate attributeName="cy" values="35;20;35" dur="1.2s" repeatCount="indefinite"/></circle><circle cx="285" cy="55" r="3" fill="#38bdf8"><animate attributeName="cy" values="55;35;55" dur="1.4s" repeatCount="indefinite"/></circle></g>}
+    </svg>
+  </div>;
+}
+
 export default function Home() {
   const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[accountLoading,setAccountLoading]=useState(true);
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
@@ -195,6 +211,9 @@ export default function Home() {
           </div>
         </div>
       </section>
+      <section><h2 style={title}>See the platform in action</h2><p style={{...muted,marginTop:-5,marginBottom:14}}>Short animated previews, each shown separately as you scroll.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
+        {[["candles","Live chart movement","Candlesticks move as market prices change."],["trades","Open trade view","A sample position appears with its trade direction."],["pnl","Running P/L","Illustrative profit and loss updates on screen."],["analysis","Smart market analysis","Price structure and analysis zones at a glance."],["trader","Trading experience","A celebratory illustration after a profitable example trade."]].map(([kind,name,desc])=><article key={kind} style={{...panel,padding:12}}><MiniClip kind={kind} title={name}/><h3 style={{fontSize:15,margin:"11px 0 5px",color:"#7dd3fc"}}>{name}</h3><p style={{...muted,margin:0,lineHeight:1.5}}>{desc}</p></article>)}
+      </div><p style={{...muted,marginTop:10}}>All figures and activity in these previews are demonstrations, not live account results.</p></section>
       <section><Visual variant="indicators"/><h2 style={title}>What you get with DXB BOT SIGNALS</h2><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
         {[["Technical chart toolkit","Advanced chart analysis, trend context, price levels, market structure, volume activity and visual trade-planning tools."],["Forex and multi-market watchlist","Browse forex major and minor pairs, metals, commodities and selected crypto symbols. Broker and data-provider availability can vary."],["MT5-connected analysis","Your Windows bridge can send MT5 candles and broker tick-volume context to the signal API while the terminal and PC are online."],["Signal review workspace","Review trend context, candidate direction, chart levels and risk parameters. Signals are analysis, not guaranteed outcomes."],["Member dashboard","Account status, subscription access, chart workspace, signal area and payment history in one place."],["Manual subscription approval","Choose a plan, submit your BOTIM transaction reference and date, then wait for administrator verification. No receipt upload is required."]].map(x=><div key={x[0]} style={{...panel}}><h3 style={{margin:"0 0 9px",fontSize:16,color:"#7dd3fc"}}>{x[0]}</h3><p style={{...muted,lineHeight:1.65,margin:0}}>{x[1]}</p></div>)}
       </div></section>
