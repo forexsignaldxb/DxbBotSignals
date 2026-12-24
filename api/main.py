@@ -288,6 +288,16 @@ TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H
 DAILY_PIVOT_CACHE: dict[str, tuple[float, dict[str, float]]] = {}
 
 LIVE_PRICE_CACHE: dict[str, tuple[float, float]] = {}
+# Process-local provider cache and backoff prevent repeated client polling from
+# consuming Twelve Data credits. Cached values are explicitly timestamped.
+EXTERNAL_CANDLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+TD_RATE_LIMITED_UNTIL = 0.0
+TD_RATE_LIMIT_BACKOFF_SECONDS = 60
+
+def td_cache_ttl(timeframe: str) -> int:
+    return {"M1": 30, "M5": 60, "M15": 120, "M30": 180,
+            "H1": 300, "H4": 600, "D1": 1800, "W1": 3600,
+            "MN1": 7200}.get(timeframe.upper(), 60)
 
 @app.get("/v1/market/external-price")
 def external_market_price(
@@ -318,15 +328,25 @@ def external_market_price(
     if ticker is None:
         raise HTTPException(400,"This instrument is not in the supported DXB market list.")
     cached=LIVE_PRICE_CACHE.get(ticker)
-    if cached and time.time()-cached[0] < 3:
+    now=time.time()
+    if cached and now-cached[0] < 15:
         return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
+    if now < TD_RATE_LIMITED_UNTIL:
+        if cached and now-cached[0] < 300:
+            return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"stale":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
+        raise HTTPException(503,"Market data provider is rate-limiting requests. Please retry shortly.")
     params=urllib.parse.urlencode({"symbol":ticker,"apikey":TD_API_KEY})
     request=urllib.request.Request("https://api.twelvedata.com/price?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
     try:
         with urllib.request.urlopen(request,timeout=10) as response:
             payload=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        global TD_RATE_LIMITED_UNTIL
         logging.warning("Twelve Data price HTTP error: status=%s reason=%s", exc.code, exc.reason)
+        if exc.code == 429:
+            TD_RATE_LIMITED_UNTIL = max(TD_RATE_LIMITED_UNTIL, time.time() + TD_RATE_LIMIT_BACKOFF_SECONDS)
+            if cached and time.time()-cached[0] < 300:
+                return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"stale":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
         raise HTTPException(502,f"Market quote provider returned HTTP {exc.code}")
     except Exception as exc:
         logging.warning("Twelve Data price connection error: %s", type(exc).__name__)
@@ -442,6 +462,19 @@ def external_market_candles(
     interval=TD_INTERVALS.get(timeframe.upper())
     if not interval:
         raise HTTPException(400,"This timeframe is not supported by the independent market data provider yet.")
+    global TD_RATE_LIMITED_UNTIL
+    cache_key=f"{ticker}:{interval}"
+    now=time.time()
+    cached_candles=EXTERNAL_CANDLE_CACHE.get(cache_key)
+    cache_ttl=td_cache_ttl(timeframe)
+    if cached_candles and now-cached_candles[0] < cache_ttl:
+        result=dict(cached_candles[1]); result["cached"]=True
+        return result
+    if now < TD_RATE_LIMITED_UNTIL:
+        if cached_candles and now-cached_candles[0] < 3600:
+            result=dict(cached_candles[1]); result["cached"]=True; result["stale"]=True
+            return result
+        raise HTTPException(503,"Market data provider is rate-limiting requests. Please retry shortly.")
     params=urllib.parse.urlencode({"symbol":ticker,"interval":interval,"outputsize":"500","format":"JSON","apikey":TD_API_KEY})
     request=urllib.request.Request("https://api.twelvedata.com/time_series?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
     try:
@@ -449,6 +482,11 @@ def external_market_candles(
             payload=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         logging.warning("Twelve Data time_series HTTP error: status=%s reason=%s", exc.code, exc.reason)
+        if exc.code == 429:
+            TD_RATE_LIMITED_UNTIL = max(TD_RATE_LIMITED_UNTIL, time.time() + TD_RATE_LIMIT_BACKOFF_SECONDS)
+            if cached_candles and time.time()-cached_candles[0] < 3600:
+                result=dict(cached_candles[1]); result["cached"]=True; result["stale"]=True
+                return result
         raise HTTPException(502,f"Market data provider returned HTTP {exc.code}")
     except Exception as exc:
         logging.warning("Twelve Data time_series connection error: %s", type(exc).__name__)
@@ -509,9 +547,11 @@ def external_market_candles(
     market_analysis["signal_plan"]=signal_plan
     market_analysis["provider"]="Twelve Data"
     market_analysis["price_basis"]="mid-price candles; not broker Bid/Ask"
-    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,
+    result={"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,
             "count":len(candles),"pivot_points":pivot,"analysis":market_analysis,
-            "updated_at":datetime.now(timezone.utc).isoformat()}
+            "updated_at":datetime.now(timezone.utc).isoformat(),"cached":False}
+    EXTERNAL_CANDLE_CACHE[cache_key]=(time.time(),result)
+    return result
 
 
 BINANCE_SPOT_SYMBOLS = {
