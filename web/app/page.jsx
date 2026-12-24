@@ -92,7 +92,7 @@ export default function Home() {
         db.from("profiles").select("*").eq("id",id).maybeSingle(),
         db.from("plans").select("*").eq("is_active",true).order("duration_days"),
         db.from("bank_details").select("*").eq("is_active",true),
-        db.from("payments").select("*,plans(name)").order("created_at",{ascending:false}).limit(30),
+        db.from("payments").select("*,plans(name,code)").order("created_at",{ascending:false}).limit(30),
         db.from("subscriptions").select("*,plans(name,code)").eq("status","active").gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1)
       ]);
       const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error("Account data request timed out. Check your connection and tap Retry again.")),12000));
