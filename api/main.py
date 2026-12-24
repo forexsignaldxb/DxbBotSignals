@@ -81,6 +81,15 @@ def market_update(payload: MarketUpdate, x_bridge_key: str | None = Header(defau
     LATEST[key]=record
     return {"accepted":True,"key":key,"result":{k:v for k,v in record.items() if k!="candles"}}
 
+@app.get("/v1/public/market/candles")
+def public_market_candles(symbol: str=Query(min_length=1,max_length=40), timeframe: str=Query(min_length=1,max_length=12)):
+    """Free chart preview: candles only; no signals, indicators or account data."""
+    record=LATEST.get(f"{symbol.upper()}:{timeframe.upper()}")
+    if not record:
+        return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"MT5 bridge"}
+    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":record.get("candles",[]),"source":"MT5 bridge","received_at":record.get("received_at")}
+
+
 @app.get("/v1/signals")
 def signals(authorization: str | None = Header(default=None)):
     require_member(authorization)
