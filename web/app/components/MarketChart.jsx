@@ -183,7 +183,7 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…");
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…"), [brokerSpec,setBrokerSpec]=useState(null), [brokerSpecStatus,setBrokerSpecStatus]=useState("Waiting for XM MT5 contract specifications…");
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -206,6 +206,19 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     loadAccountPositions();timer=setInterval(loadAccountPositions,5000);
     return()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token]);
+  useEffect(()=>{
+    let alive=true,timer=null;
+    async function loadBrokerSpec(){
+      try{
+        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(symbol)+"&broker=xm",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const body=await response.json();
+        if(!response.ok)throw new Error(body.detail||"XM MT5 specifications unavailable");
+        if(alive){setBrokerSpec(body);setBrokerSpecStatus("XM MT5 live quote and contract specification connected");}
+      }catch(e){if(alive){setBrokerSpec(null);setBrokerSpecStatus(e.message||"Waiting for MT5 bridge");}}
+    }
+    loadBrokerSpec();timer=setInterval(loadBrokerSpec,5000);
+    return()=>{alive=false;if(timer)clearInterval(timer);};
+  },[api,token,symbol]);
   useEffect(()=>{
     let alive=true, timer=null;
     async function loadQuote(){
@@ -355,9 +368,9 @@ export default function MarketChart({api,token,symbol,timeframe}) {
           <label style={{fontSize:11,color:"#cbd5e1"}}>Lot size<input type="number" min="0" step="any" value={positionLots} onChange={e=>setPositionLots(e.target.value)} placeholder="e.g. 3.00" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
         </div>
         <button type="button" onClick={addManualPosition} disabled={!positionEntry||Number(positionEntry)<=0||Number(positionLots)<=0} style={{marginTop:10,background:"#1d4ed8",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700}}>Add virtual position</button>
-        {manualPositions.filter(p=>p.symbol===symbol).length>0&&<div style={{overflowX:"auto",marginTop:10}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:12}}><thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Type","Direction","Entry","Lots","Action"].map(x=><th key={x} style={{padding:8,borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead><tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=><tr key={p.id}><td style={{padding:8}}>Virtual · {p.accountType}</td><td style={{padding:8,color:p.side==="LONG"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:8}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:8}}>{p.lots.toFixed(2)}</td><td style={{padding:8}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Remove</button></td></tr>)}</tbody></table></div>}
+        {manualPositions.filter(p=>p.symbol===symbol).length>0&&<div style={{overflowX:"auto",marginTop:10}}><p style={{fontSize:11,color:"#94a3b8"}}>{brokerSpecStatus}. Virtual P/L uses the connected XM MT5 bid/ask, tick size and tick value in account currency. It remains unavailable until the bridge publishes the selected instrument's specifications.</p><table style={{width:"100%",minWidth:760,borderCollapse:"collapse",fontSize:12}}><thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Type","Direction","Entry","Live exit price","Lots","Live P/L","Status / action"].map(x=><th key={x} style={{padding:8,borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead><tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=>{const closePrice=brokerSpec?(p.side==="LONG"?Number(brokerSpec.bid):Number(brokerSpec.ask)):0;const tickSize=Number(brokerSpec?.tick_size||0),tickValue=Number(brokerSpec?.tick_value||0);const valid=closePrice>0&&tickSize>0&&tickValue>0;const pnl=valid?((p.side==="LONG"?closePrice-p.entry:p.entry-closePrice)/tickSize)*tickValue*p.lots:null;return <tr key={p.id}><td style={{padding:8}}>Virtual · {p.accountType}</td><td style={{padding:8,color:p.side==="LONG"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:8}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:8}}>{valid?closePrice.toFixed(pricePrecision):"Waiting for MT5 quote"}</td><td style={{padding:8}}>{p.lots.toFixed(2)}</td><td style={{padding:8,fontWeight:700,color:pnl===null?"#fbbf24":pnl>=0?"#34d399":"#fb7185"}}>{pnl===null?"—":(pnl>=0?"+":"")+pnl.toFixed(2)+" "+(brokerSpec?.account_currency||accountSnapshot?.currency||"")}</td><td style={{padding:8}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Close position</button></td></tr>})}</tbody></table></div>}
       </div>
-      <small style={{display:"block",fontSize:11,color:"#94a3b8",marginTop:10}}>Actual MT5 positions and account figures are read-only. Virtual positions are browser-only and are not sent to MT5. The bridge must be running and logged in for live synchronization.</small>
+      <small style={{display:"block",fontSize:11,color:"#94a3b8",marginTop:10}}>Actual MT5 positions and account figures are read-only. Virtual positions are browser-only and do not place MT5 orders. Their live P/L uses the connected XM MT5 bid/ask and tick-value specification; the bridge must be running and publishing this symbol. P/L excludes commissions, swaps and fees.</small>
     </div>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
