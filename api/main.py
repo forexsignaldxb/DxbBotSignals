@@ -580,6 +580,7 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
 @app.post("/v1/central/market/catalogue-sync")
 def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: str | None = Header(default=None)):
     """Persist the complete connected MT5 symbol inventory against the XM reference catalogue."""
+    global CENTRAL_FEED_LAST_SEEN
     resolve_central_bridge_user(x_central_bridge_code)
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not SUPABASE_URL or not service_key:
