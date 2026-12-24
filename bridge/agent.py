@@ -6,7 +6,7 @@ import MetaTrader5 as mt5
 load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 BASE = os.getenv("API_BASE_URL", "").rstrip("/")
-TOKEN = os.getenv("DXB_CENTRAL_BRIDGE_TOKEN", "")
+BRIDGE_CODE = os.getenv("DXB_CENTRAL_BRIDGE_CODE", "").strip()
 ALL_SYMBOLS = os.getenv("ALL_SYMBOLS", "true").strip().lower() == "true"
 SYMBOL_REFRESH_SECONDS = int(os.getenv("SYMBOL_REFRESH_SECONDS", "300"))
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
@@ -76,8 +76,8 @@ TF_MAP = {
 }
 
 def main():
-    if not BASE or not TOKEN:
-        raise SystemExit("Set API_BASE_URL and your admin DXB_CENTRAL_BRIDGE_TOKEN in bridge/.env")
+    if not BASE or not BRIDGE_CODE:
+        raise SystemExit("Set API_BASE_URL and your admin DXB_CENTRAL_BRIDGE_CODE in bridge/.env")
     if not mt5.initialize():
         raise SystemExit(f"MT5 initialize failed: {mt5.last_error()}")
     terminal = mt5.terminal_info()
@@ -142,7 +142,7 @@ def main():
                     spec_resp = session.post(
                         f"{BASE}/v1/central/market/specs",
                         json=spec_payload,
-                        headers={"X-Central-Bridge-Token":TOKEN}, timeout=15
+                        headers={"X-Central-Bridge-Code":BRIDGE_CODE}, timeout=15
                     )
                     spec_resp.raise_for_status()
                     logging.info("Updated broker contract specification for %s (%s)", symbol, broker_name)
@@ -185,7 +185,7 @@ def main():
                     resp = session.post(
                         f"{BASE}/v1/central/market/update",
                         json={"symbol":symbol, "timeframe":tf_name, "candles":candles, "daily_candles":daily_candles},
-                        headers={"X-Central-Bridge-Token":TOKEN}, timeout=20
+                        headers={"X-Central-Bridge-Code":BRIDGE_CODE}, timeout=20
                     )
                     resp.raise_for_status()
                     last_candle_times[marker_key] = newest_completed
