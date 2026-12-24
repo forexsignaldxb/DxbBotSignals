@@ -231,8 +231,7 @@ export default function Home() {
     liveFeedAvailable:!!item.live_feed_available,
     category:item.category==="Metals"?"Precious Metals":item.category
   })).filter(item=>item.liveFeedAvailable)
-    .filter(item=>supportedInstrumentCategories.has(item.category))
-    .filter(item=>item.category!=="Forex"||majorForexPairs.has(canonicalInstrumentSymbol(item.master_symbol||item.symbol)));
+    .filter(item=>supportedInstrumentCategories.has(item.category));
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&((item.symbol||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())));
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
