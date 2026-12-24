@@ -294,7 +294,7 @@ def external_market_price(
     symbol: str=Query(min_length=1,max_length=40),
     authorization: str | None=Header(default=None)
 ):
-    require_member(authorization)
+    require_admin(authorization)
     requested=symbol.upper()
     spec=BROKER_SPECS.get("central", {}).get(requested)
     if spec and float(spec.get("bid",0) or 0)>0 and float(spec.get("ask",0) or 0)>0:
