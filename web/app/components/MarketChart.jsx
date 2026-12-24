@@ -157,7 +157,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     let alive=true, timer=null;
     async function loadQuote(){
       try {
-        const response=await fetch(api+"/v1/market/external-price?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
         const price=Number(body.price);
@@ -174,11 +174,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       const headers=token?{Authorization:"Bearer "+token}:{};
       const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe=D1";
       try {
-        let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
+        let response=await fetch(api+"/v1/market/siftingio/candles"+query,{headers,cache:"no-store"});
         let body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Daily candles unavailable");
-        const primaryFresh=body.received_at && (Date.now()-Date.parse(body.received_at))<=75000;
-        if((!(body.candles||[]).length || (!previewOnly && !primaryFresh))&&!previewOnly){
+        const primaryFresh=true;
+        if(false){
           const fallback=await fetch(api+"/v1/market/external-candles"+query,{headers,cache:"no-store"});
           const fallbackBody=await fallback.json();
           if(fallback.ok && (fallbackBody.candles||[]).length) body=fallbackBody;
@@ -196,11 +196,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     let alive=true,timer=null;
     async function loadXmQuote(){
       try {
-        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(marketSymbol)+"&broker=xm",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
-        if(!response.ok) throw new Error(body.detail||"XM MT5 quote unavailable");
-        const bid=Number(body.bid),ask=Number(body.ask),contractSize=Number(body.contract_size);
-        if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("XM Bid/Ask quote is not valid");
+        if(!response.ok) throw new Error(body.detail||"SiftingIO quote unavailable");
+        const bid=Number(body.bid),ask=Number(body.ask),contractSize=0;
+        if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("SiftingIO bid/ask quote is not valid");
         if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
       } catch(e) { if(alive)setBrokerQuote(null); }
     }
@@ -213,13 +213,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       const headers=token?{Authorization:"Bearer "+token}:{};
       const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe="+encodeURIComponent(timeframe);
       try {
-        let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
+        let response=await fetch(api+"/v1/market/siftingio/candles"+query,{headers,cache:"no-store"});
         let body=await response.json();
         if(!response.ok) throw new Error(body.detail||body.message||"Primary market feed unavailable");
-        let source=body.source||"XM MT5";
+        let source=body.source||body.provider||"SiftingIO";
         const primaryFresh=body.received_at && (Date.now()-Date.parse(body.received_at))<=75000;
-        const primaryUnavailable=!(body.candles||[]).length || (!previewOnly && !primaryFresh);
-        if(primaryUnavailable && !previewOnly){
+        const primaryUnavailable=!(body.candles||[]).length;
+        if(false){
           const fallback=await fetch(api+"/v1/market/external-candles"+query,{headers,cache:"no-store"});
           const fallbackBody=await fallback.json();
           if(fallback.ok && (fallbackBody.candles||[]).length){
@@ -363,10 +363,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
-      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>XM BID · SELL PRICE</small><b style={{fontSize:16,color:"#fb7185"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
-      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>XM ASK · BUY PRICE</small><b style={{fontSize:16,color:"#34d399"}}>{brokerQuote?brokerQuote.ask.toFixed(pricePrecision):"—"}</b></div>
-      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SPREAD · ASK − BID</small><b style={{fontSize:16,color:"#facc15"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
-      <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Live XM MT5 quote · "+(brokerQuote.broker||"XM")+" · updates every 3 seconds":"Waiting for XM MT5 bridge quote. Bid/Ask spread will appear when the bridge is connected."}</div>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO BID · REFERENCE</small><b style={{fontSize:16,color:"#fb7185"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO ASK · REFERENCE</small><b style={{fontSize:16,color:"#34d399"}}>{brokerQuote?brokerQuote.ask.toFixed(pricePrecision):"—"}</b></div>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO SPREAD</small><b style={{fontSize:16,color:"#facc15"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
+      <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Live SiftingIO reference quote · updates every 5 seconds:"Waiting for SiftingIO reference quote."}</div>
     </div>
     {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
@@ -393,7 +393,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
           <label style={{fontSize:11,color:"#cbd5e1"}}>Lot size<input type="number" min="0" step="any" value={positionLots} onChange={e=>setPositionLots(e.target.value)} placeholder="e.g. 3.00" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
         </div>
         <button type="button" onClick={addManualPosition} disabled={!positionEntry||Number(positionEntry)<=0||Number(positionLots)<=0} style={{marginTop:10,background:"#1d4ed8",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700}}>Add virtual position</button>
-        {manualPositions.filter(p=>p.symbol===symbol).length>0&&<div style={{overflowX:"auto",marginTop:10}}><p style={{fontSize:11,color:"#94a3b8"}}>XM MT5 Bid/Ask valuation · {brokerQuote?("Bid "+brokerQuote.bid.toFixed(pricePrecision)+" / Ask "+brokerQuote.ask.toFixed(pricePrecision)):"Waiting for live XM bridge quote"}. BUY positions are valued at Bid (the executable sell price); SELL positions are valued at Ask (the executable buy price). The opening price is the actual entry you entered.</p><table style={{width:"100%",minWidth:720,borderCollapse:"collapse",fontSize:12}}><thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Type","Direction","Entry","Exit quote","Lots","Estimated P/L","Action"].map(x=><th key={x} style={{padding:8,borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead><tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=>{const bid=Number(brokerQuote?.bid||0),ask=Number(brokerQuote?.ask||0);const exitPrice=p.side==="LONG"?bid:ask;const contract=Number(brokerQuote?.contract_size)>0?Number(brokerQuote.contract_size):(symbol==="GOLD"||symbol==="XAUUSD"?(p.accountType==="Micro"?1:100):symbol==="SILVER"||symbol==="XAGUSD"?(p.accountType==="Micro"?50:5000):symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("SOL")||symbol.includes("DOGE")||symbol.includes("ADA")||symbol.includes("BCH")?1:(p.accountType==="Micro"?1000:100000));const valid=exitPrice>0&&Number.isFinite(exitPrice);const pnl=valid?(p.side==="LONG"?exitPrice-p.entry:p.entry-exitPrice)*p.lots*contract:null;return <tr key={p.id}><td style={{padding:8}}>Virtual · {p.accountType}</td><td style={{padding:8,color:p.side==="LONG"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:8}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:8}}>{valid?exitPrice.toFixed(pricePrecision):"Waiting for XM MT5 quote"}</td><td style={{padding:8}}>{p.lots.toFixed(2)}</td><td style={{padding:8,fontWeight:700,color:pnl===null?"#fbbf24":pnl>=0?"#34d399":"#fb7185"}}>{pnl===null?"—":(pnl>=0?"+":"")+pnl.toFixed(2)}</td><td style={{padding:8}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Close position</button></td></tr>})}</tbody></table></div>}
+        {manualPositions.filter(p=>p.symbol===symbol).length>0&&<div style={{overflowX:"auto",marginTop:10}}><p style={{fontSize:11,color:"#94a3b8"}}>SiftingIO indicative Bid/Ask valuation · {brokerQuote?("Bid "+brokerQuote.bid.toFixed(pricePrecision)+" / Ask "+brokerQuote.ask.toFixed(pricePrecision)):"Waiting for SiftingIO reference quote"}. These are indicative reference values, not executable broker prices. The opening price is the actual entry you entered.</p><table style={{width:"100%",minWidth:720,borderCollapse:"collapse",fontSize:12}}><thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Type","Direction","Entry","Exit quote","Lots","Estimated P/L","Action"].map(x=><th key={x} style={{padding:8,borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead><tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=>{const bid=Number(brokerQuote?.bid||0),ask=Number(brokerQuote?.ask||0);const exitPrice=p.side==="LONG"?bid:ask;const contract=Number(brokerQuote?.contract_size)>0?Number(brokerQuote.contract_size):(symbol==="GOLD"||symbol==="XAUUSD"?(p.accountType==="Micro"?1:100):symbol==="SILVER"||symbol==="XAGUSD"?(p.accountType==="Micro"?50:5000):symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("SOL")||symbol.includes("DOGE")||symbol.includes("ADA")||symbol.includes("BCH")?1:(p.accountType==="Micro"?1000:100000));const valid=exitPrice>0&&Number.isFinite(exitPrice);const pnl=valid?(p.side==="LONG"?exitPrice-p.entry:p.entry-exitPrice)*p.lots*contract:null;return <tr key={p.id}><td style={{padding:8}}>Virtual · {p.accountType}</td><td style={{padding:8,color:p.side==="LONG"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:8}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:8}}>{valid?exitPrice.toFixed(pricePrecision):"Waiting for SiftingIO quote"}</td><td style={{padding:8}}>{p.lots.toFixed(2)}</td><td style={{padding:8,fontWeight:700,color:pnl===null?"#fbbf24":pnl>=0?"#34d399":"#fb7185"}}>{pnl===null?"—":(pnl>=0?"+":"")+pnl.toFixed(2)}</td><td style={{padding:8}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Close position</button></td></tr>})}</tbody></table></div>}
       </div>
       <small style={{display:"block",fontSize:11,color:"#94a3b8",marginTop:10}}>Actual MT5 positions and account figures are read-only. Virtual positions are browser-only and do not place MT5 orders. Virtual P/L uses the XM MT5 Bid/Ask quote and broker-reported contract size when available. It remains an estimate and does not place or close MT5 orders.</small>
     </div>
