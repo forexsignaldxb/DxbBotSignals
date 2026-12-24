@@ -1,4 +1,4 @@
-import os, hmac, json, time, hashlib, urllib.request, urllib.parse, urllib.error
+import os, hmac, json, time, hashlib, logging, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -325,7 +325,11 @@ def external_market_price(
     try:
         with urllib.request.urlopen(request,timeout=10) as response:
             payload=json.loads(response.read().decode("utf-8"))
-    except Exception:
+    except urllib.error.HTTPError as exc:
+        logging.warning("Twelve Data price HTTP error: status=%s reason=%s", exc.code, exc.reason)
+        raise HTTPException(502,f"Market quote provider returned HTTP {exc.code}")
+    except Exception as exc:
+        logging.warning("Twelve Data price connection error: %s", type(exc).__name__)
         raise HTTPException(502,"Could not retrieve the latest independent market quote.")
     try:
         price=float(payload["price"])
@@ -444,8 +448,10 @@ def external_market_candles(
         with urllib.request.urlopen(request,timeout=18) as response:
             payload=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        raise HTTPException(502,"Market data provider request failed")
-    except Exception:
+        logging.warning("Twelve Data time_series HTTP error: status=%s reason=%s", exc.code, exc.reason)
+        raise HTTPException(502,f"Market data provider returned HTTP {exc.code}")
+    except Exception as exc:
+        logging.warning("Twelve Data time_series connection error: %s", type(exc).__name__)
         raise HTTPException(502,"Could not connect to independent market data provider")
     if payload.get("status")=="error" or "values" not in payload:
         raise HTTPException(502,payload.get("message","No market data returned for this symbol"))
