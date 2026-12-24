@@ -265,28 +265,34 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,timeframe,previewOnly]);
   useEffect(()=>{
-    let alive=true, ro=null, library=null;
+    let alive=true, ro=null, library=null, instance=null;
     async function startChart(){
       try {
-        library=await import("klinecharts");
+        library=await import("lightweight-charts");
+        window.__dxbLightweightLineSeries=library.LineSeries;
         if(!alive || !host.current) return;
-        registerCustomIndicators(library.registerIndicator);
-        registerFvgOverlay(library.registerOverlay);
-        const c=library.init(host.current,{styles:"dark",timezone:"Etc/UTC"});
-        if(!c) throw new Error("Chart could not initialize");
-        chart.current=c;
-        c.setSymbol({ticker:symbol,pricePrecision:symbol.includes("JPY")?3:5,volumePrecision:0});
-        c.setPeriod(PERIODS[timeframe]||PERIODS.M15);
-        if(!previewOnly){
-          c.createIndicator({name:"EMA",calcParams:[9,20,50,200],paneId:"candle_pane"},true);
-          c.createIndicator({name:"MA",calcParams:[20,50,100,200],paneId:"candle_pane"},true);
-          c.createIndicator({name:"VOL",paneId:"volume_pane",calcParams:[5,10,20]});
-          c.setPaneOptions({id:"volume_pane",height:105,minHeight:75,dragEnabled:true,order:2});
-          c.createIndicator({name:"DXB_SUPERTREND",paneId:"candle_pane"},true);
-          c.createIndicator({name:"DXB_AUTO_FIB",paneId:"candle_pane"},true);
-        }
-        c.setDataLoader({getBars:({callback})=>callback(bars)});
-        ro=new ResizeObserver(()=>c.resize()); ro.observe(host.current);
+        instance=library.createChart(host.current,{
+          width:host.current.clientWidth,
+          height:host.current.clientHeight,
+          layout:{background:{type:"solid",color:"#0b1220"},textColor:"#cbd5e1",fontFamily:"Inter, system-ui, sans-serif"},
+          grid:{vertLines:{color:"#172235"},horzLines:{color:"#172235"}},
+          crosshair:{mode:library.CrosshairMode?.Normal ?? 0},
+          rightPriceScale:{borderColor:"#334155",scaleMargins:{top:0.08,bottom:0.22}},
+          timeScale:{borderColor:"#334155",timeVisible:true,secondsVisible:false},
+          localization:{locale:"en-US"}
+        });
+        const candles=instance.addSeries(library.CandlestickSeries,{
+          upColor:"#22c55e",downColor:"#ef4444",borderUpColor:"#22c55e",borderDownColor:"#ef4444",
+          wickUpColor:"#22c55e",wickDownColor:"#ef4444",priceLineVisible:true
+        });
+        const volume=instance.addSeries(library.HistogramSeries,{
+          priceFormat:{type:"volume"},priceScaleId:"volume",lastValueVisible:false,priceLineVisible:false
+        });
+        volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
+        chart.current={instance,candles,volume,lines:[],priceLines:[]};
+        ro=new ResizeObserver(()=>{if(host.current)instance.applyOptions({width:host.current.clientWidth,height:host.current.clientHeight});});
+        ro.observe(host.current);
+        if(bars.length) instance.timeScale().fitContent();
       } catch(error) {
         if(alive) setStatus("Chart initialization failed: "+error.message);
       }
@@ -294,74 +300,61 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     startChart();
     return ()=>{
       alive=false;
-      if(ro) ro.disconnect();
-      if(chart.current && library) library.dispose(host.current);
+      if(ro)ro.disconnect();
+      if(instance)instance.remove();
       chart.current=null;
     };
   },[symbol,timeframe,previewOnly]);
   useEffect(()=>{
-    if(!chart.current) return;
-    chart.current.setDataLoader({getBars:({callback})=>callback(bars)});
-    if(previewOnly){
-      fvgOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
-      pivotOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
-      positionOverlayIds.current.forEach(id=>{try{chart.current.removeOverlay(id);}catch(e){}});
-      fvgOverlayIds.current=[];pivotOverlayIds.current=[];positionOverlayIds.current=[];
-      return;
+    const state=chart.current;
+    if(!state)return;
+    const {instance,candles,volume}=state;
+    const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
+    const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
+      .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
+      .sort((a,b)=>a.time-b.time);
+    candles.setData(data);
+    volume.setData(bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time));
+    state.lines.forEach(line=>{try{instance.removeSeries(line);}catch(e){}});
+    state.lines=[];
+    state.priceLines.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
+    state.priceLines=[];
+    const addLine=(points,color,width=1,style=0)=>{
+      if(!points.length)return;
+      const line=instance.addSeries(libraryLineSeries(),{color,lineWidth:width,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+      line.setData(points);
+      state.lines.push(line);
+    };
+    function libraryLineSeries(){
+      return window.__dxbLightweightLineSeries;
     }
-    // Draw detected three-candle Fair Value Gap zones on the main price pane.
-    fvgOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
-    fvgOverlayIds.current=[];
-    findFairValueGaps(bars,timeframe).forEach(zone=>{
-      try {
-        const id=chart.current.createOverlay({
-          name:"DXB_FVG_ZONE",
-          paneId:"candle_pane",
-          lock:true,
-          points:[
-            {timestamp:zone.from,value:zone.high},
-            {timestamp:zone.to,value:zone.low}
-          ],
-          extendData:{direction:zone.direction}
-        });
-        if(id) fvgOverlayIds.current.push(id);
-      } catch(e) {}
-    });
-    // Draw Pivot Points Standard directly on the main price pane.
-    // Remove the previous set first so refreshes/timeframe changes do not stack duplicate lines.
-    pivotOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
-    pivotOverlayIds.current=[];
-    if(bars.length && pivot) {
-      const pivotStyles={
-        pp:{color:"#facc15",size:2,style:"dashed"},
-        r1:{color:"#f87171",size:1,style:"dashed"},
-        r2:{color:"#fb7185",size:1,style:"dashed"},
-        s1:{color:"#34d399",size:1,style:"dashed"},
-        s2:{color:"#10b981",size:1,style:"dashed"}
+    const addPrice=(price,title,color,style=2,width=1)=>{
+      if(!Number.isFinite(Number(price)))return;
+      state.priceLines.push(candles.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible:true}));
+    };
+    if(data.length){
+      const ema=(period)=>{
+        let value=null;
+        return data.map((k,i)=>{value=value===null?k.close:(k.close*(2/(period+1))+value*(1-2/(period+1)));return {time:k.time,value};});
       };
-      Object.entries(pivot).forEach(([key,value])=>{
-        const price=Number(value);
-        if(!Number.isFinite(price)) return;
-        try {
-          const id=chart.current.createOverlay({
-            name:"horizontalStraightLine",
-            points:[{timestamp:bars[bars.length-1].timestamp,value:price}],
-            lock:true,
-            extendData:{label:"PPS "+key.toUpperCase()},
-            styles:{line:pivotStyles[key]||{color:"#facc15",size:1,style:"dashed"}}
-          });
-          if(id) pivotOverlayIds.current.push(id);
-        } catch(e) {}
+      addLine(ema(9),"#38bdf8",1); addLine(ema(20),"#f59e0b",1); addLine(ema(50),"#a78bfa",1);
+      const recent=bars.slice(-100);
+      if(recent.length){
+        const high=Math.max(...recent.map(x=>x.high)),low=Math.min(...recent.map(x=>x.low)),bull=recent[recent.length-1].close>=recent[0].close,range=high-low;
+        [0.236,0.382,0.5,0.618,0.786].forEach(r=>addPrice(bull?high-range*r:low+range*r,"Auto Fib "+(r*100).toFixed(1)+"%","#a78bfa",3,1));
+      }
+      if(pivot)Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),key==="pp"?"#facc15":key.startsWith("r")?"#fb7185":"#34d399",2,key==="pp"?2:1));
+      findFairValueGaps(bars,timeframe).forEach((zone,i)=>{
+        const color=zone.direction==="BULLISH"?"#22c55e":"#ef4444";
+        addPrice(zone.high,"FVG "+zone.direction+" "+(i+1),color,3,1);
+        addPrice(zone.low,"FVG boundary",color,3,1);
       });
+      if(!previewOnly){
+        detectLiquidityZones(bars).forEach(zone=>addPrice(zone.price,zone.name+" · "+zone.type,zone.type==="BSL"?"#14b8a6":"#f472b6",3,1));
+        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"MANUAL "+p.side+" ENTRY",p.side==="LONG"?"#38bdf8":"#f59e0b",2,2));
+      }
+      instance.timeScale().fitContent();
     }
-    positionOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
-    positionOverlayIds.current=[];
-    if(bars.length) manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
-      try {
-        const id=chart.current.createOverlay({name:"horizontalStraightLine",points:[{timestamp:bars[bars.length-1].timestamp,value:p.entry}],lock:true,extendData:{label:"MANUAL "+p.side+" ENTRY"},styles:{line:{color:p.side==="LONG"?"#38bdf8":"#f59e0b",size:2,style:"dashed"}}});
-        if(id) positionOverlayIds.current.push(id);
-      } catch(e) {}
-    });
   },[bars,pivot,timeframe,manualPositions,symbol,previewOnly]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
     <div style={{height:390,minHeight:320,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
