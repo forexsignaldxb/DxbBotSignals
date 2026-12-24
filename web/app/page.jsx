@@ -17,13 +17,7 @@ const button = {background:"#38bdf8",color:"#06111e",border:0,borderRadius:9,pad
 const muted = {color:"#94a3b8",fontSize:13};
 const timeframes = ["M1","M5","M15","M30","H1","H4","D1","W1","MN1"];
 
-const fallbackInstrumentCatalog = [
-  ...["EURUSD","GBPUSD","USDJPY","USDCHF","USDCAD","AUDUSD","NZDUSD"].map(symbol=>({symbol,category:"Forex"})),
-  ...["EURGBP","EURJPY","EURCHF","EURCAD","EURAUD","EURNZD","GBPJPY","GBPCHF","GBPCAD","GBPAUD","GBPNZD","AUDJPY","AUDCHF","AUDCAD","AUDNZD","CADJPY","CADCHF","CHFJPY","NZDJPY","NZDCHF","NZDCAD"].map(symbol=>({symbol,category:"Forex"})),
-  ...["COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","COPPER"].map(symbol=>({symbol,category:"Commodities"})),
-  ...["GOLD","XAUEUR","SILVER","GOLD24-7"].map(symbol=>({symbol,category:"Metals"}))
-];
-const instrumentCategories = ["All","Forex","Crypto","Metals","Commodities","Indices"];
+const instrumentCategories = ["All","Forex","Crypto","Precious Metals","Energies","Commodities","Equity Indices","Stocks","ETF Derivatives","Thematic Indices","Other"];
 
 function Chart({items=[]}) {
   const data=items.slice(-80);
