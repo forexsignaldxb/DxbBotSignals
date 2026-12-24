@@ -207,7 +207,15 @@ export default function Home() {
       }
     }catch(e){bad(e);}finally{setBusy(false);}
   }
-  async function logout(){await db.auth.signOut();setSession(null);setProfile(null);setTab("dashboard");}
+  async function logout(){
+    try{
+      if(db)await db.rpc("revoke_my_mt5_bridge_token");
+    }catch(e){bad(new Error("Could not confirm bridge-token revocation. The token will still expire automatically within 10 minutes."));}
+    finally{
+      await db.auth.signOut();
+      setSession(null);setProfile(null);setTab("dashboard");
+    }
+  }
   async function sendPayment(e){
     e.preventDefault();setBusy(true);
     try{
