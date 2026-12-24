@@ -181,7 +181,12 @@ def update_account_positions(payload: AccountPositionsUpdate, x_bridge_key: str 
 
 @app.get("/v1/market/positions")
 def get_account_positions(authorization: str | None=Header(default=None)):
-    require_member(authorization)
+    uid=require_member(authorization)
+    token=authorization.split(" ",1)[1].strip() if authorization else ""
+    profile_query=urllib.parse.urlencode({"id":"eq."+uid,"select":"role","limit":"1"})
+    profile_rows=supabase_get("/rest/v1/profiles?"+profile_query,token)
+    if not profile_rows or profile_rows[0].get("role")!="admin":
+        raise HTTPException(403,"MT5 account positions are private to the account owner. Individual member bridge connections are required for personal position syncing.")
     if not ACCOUNT_SNAPSHOT:
         raise HTTPException(404,"No MT5 account positions received yet. Connect the MT5 bridge.")
     return ACCOUNT_SNAPSHOT
