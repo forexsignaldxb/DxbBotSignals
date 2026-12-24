@@ -145,6 +145,48 @@ def external_market_price(
     return {"symbol":ticker,"price":price,"provider":"Twelve Data","cached":False,"updated_at":datetime.now(timezone.utc).isoformat()}
 
 
+BROKER_SPECS: dict[str, dict[str, Any]] = {}
+
+class BrokerSymbolSpec(BaseModel):
+    symbol: str = Field(min_length=1,max_length=40)
+    broker: str = Field(min_length=1,max_length=120)
+    contract_size: float
+    tick_size: float
+    tick_value: float
+    currency_profit: str = ""
+    currency_base: str = ""
+    currency_margin: str = ""
+    volume_min: float = 0
+    volume_max: float = 0
+    volume_step: float = 0
+    point: float = 0
+
+@app.post("/v1/market/specs")
+def update_broker_specs(payload: BrokerSymbolSpec, x_bridge_key: str | None=Header(default=None)):
+    verify_key(x_bridge_key)
+    if payload.contract_size<=0 or payload.tick_size<0 or payload.tick_value<0:
+        raise HTTPException(400,"Invalid MT5 symbol specification")
+    BROKER_SPECS[payload.symbol.upper()]={**payload.model_dump(),"updated_at":datetime.now(timezone.utc).isoformat()}
+    return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker}
+
+@app.get("/v1/market/specs")
+def get_broker_specs(
+    symbol: str=Query(min_length=1,max_length=40),
+    broker: str=Query(min_length=1,max_length=120),
+    authorization: str | None=Header(default=None)
+):
+    require_member(authorization)
+    spec=BROKER_SPECS.get(symbol.upper())
+    if not spec:
+        raise HTTPException(404,"No live MT5 contract specification received yet. Connect the selected broker's MT5 bridge.")
+    requested=broker.strip().lower()
+    actual=str(spec.get("broker","")).lower()
+    aliases={"xm":["xm","trading point"],"exness":["exness"],"ic markets":["ic markets","international capital markets"],"pepperstone":["pepperstone"]}
+    accepted=aliases.get(requested,[requested])
+    if not any(alias in actual for alias in accepted):
+        raise HTTPException(409,"The connected MT5 broker does not match the broker selected in the tracker.")
+    return spec
+
 @app.get("/v1/market/external-candles")
 def external_market_candles(
     symbol: str=Query(min_length=1,max_length=40),
