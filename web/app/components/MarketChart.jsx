@@ -183,7 +183,7 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -256,6 +256,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
         if(alive){
           setPivot(previewOnly?null:(body.pivot_points||null));
+          setMarketAnalysis(previewOnly?null:(body.analysis||null));
           setBars(current);
           setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live chart data · "+source):"No market candles returned yet");
         }
@@ -382,6 +383,17 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SPREAD · ASK − BID</small><b style={{fontSize:16,color:"#facc15"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Live XM MT5 quote · "+(brokerQuote.broker||"XM")+" · updates every 3 seconds":"Waiting for XM MT5 bridge quote. Bid/Ask spread will appear when the bridge is connected."}</div>
     </div>
+    {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
+      <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+        <b style={{fontSize:14}}>DXB independent market analysis</b>
+        <span style={{fontSize:12,fontWeight:800,color:marketAnalysis.signal==="BUY_CANDIDATE"?"#34d399":marketAnalysis.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{(marketAnalysis.signal||"HOLD").replaceAll("_"," ")}</span>
+      </div>
+      <div style={{fontSize:12,color:"#cbd5e1"}}>Trend: {marketAnalysis.trend||"—"} · Supertrend: {marketAnalysis.supertrend?.direction||"—"} · Ruleset: {marketAnalysis.ruleset||"baseline"}</div>
+      {marketAnalysis.signal_plan&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8}}>
+        {[["Entry reference",marketAnalysis.signal_plan.entry_reference],["Stop reference",marketAnalysis.signal_plan.stop_loss_reference],["Target reference",marketAnalysis.signal_plan.take_profit_reference],["Risk / reward","1 : "+Number(marketAnalysis.signal_plan.risk_reward||0).toFixed(2)]].map(([label,value])=><div key={label} style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8"}}>{label}</small><b>{typeof value==="number"?value.toFixed(symbol.includes("JPY")?3:(symbol.includes("BTC")?2:5)):value}</b></div>)}
+      </div>}
+      <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
+    </div>}
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Central broker MT5 feed. Market data is shared across eligible DXB members.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
