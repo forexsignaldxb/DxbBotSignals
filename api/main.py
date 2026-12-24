@@ -545,7 +545,7 @@ def get_central_market_symbols(authorization: str | None=Header(default=None)):
             "updated_at": spec.get("updated_at")
         })
     items.sort(key=lambda item: (item["category"], item["symbol"]))
-    return {"items": items, "count": len(items), "source": "XM MT5 central feed"}
+    return {"items": items, "count": len(items), "source": "Connected MT5 broker central feed"}
 
 @app.get("/v1/market/specs")
 def get_broker_specs(
