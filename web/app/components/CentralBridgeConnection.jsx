@@ -9,8 +9,7 @@ const secondary = {...button,background:"#263244",color:"#e5e7eb"};
 const code = {display:"block",whiteSpace:"pre-wrap",overflowWrap:"anywhere",background:"#080d18",border:"1px solid #334155",borderRadius:9,padding:13,color:"#bae6fd",fontSize:12,lineHeight:1.7};
 
 export default function CentralBridgeConnection({db,session,api,onMessage,onError}) {
-  const [token,setToken]=useState("");
-  const [busy,setBusy]=useState(false);
+  const [bridgeCode,setBridgeCode]=useState("");
   const [status,setStatus]=useState(null);
   const [copied,setCopied]=useState(false);
   const loadStatus=useCallback(async()=>{
@@ -23,31 +22,7 @@ export default function CentralBridgeConnection({db,session,api,onMessage,onErro
     }catch(e){setStatus({connected:false,error:"API status unavailable"});}
   },[session?.access_token,api]);
   useEffect(()=>{loadStatus();const t=setInterval(loadStatus,10000);return()=>clearInterval(t);},[loadStatus]);
-  async function generate(){
-    if(!db)return onError?.("Supabase client is unavailable.");
-    setBusy(true);
-    try{
-      const {data,error}=await db.rpc("create_my_mt5_central_bridge_token");
-      if(error)throw error;
-      if(!data)throw new Error("Central feed token was not returned.");
-      setToken(data);setCopied(false);
-      onMessage?.("Central MT5 feed token generated. Copy it now and keep it private.");
-    }catch(e){onError?.(e.message||String(e));}
-    finally{setBusy(false);}
-  }
-  async function revoke(){
-    if(!db)return onError?.("Supabase client is unavailable.");
-    if(!window.confirm("Revoke the central MT5 token? Your website's central market feed will stop receiving updates until you generate a replacement and update the Windows .env file."))return;
-    setBusy(true);
-    try{
-      const {error}=await db.rpc("revoke_my_mt5_central_bridge_token");
-      if(error)throw error;
-      setToken("");setStatus({connected:false});
-      onMessage?.("Central MT5 token revoked.");
-    }catch(e){onError?.(e.message||String(e));}
-    finally{setBusy(false);}
-  }
-  const env="API_BASE_URL=https://dxbbotsignals.onrender.com\nDXB_CENTRAL_BRIDGE_TOKEN="+(token||"paste-your-admin-central-feed-token-here")+"\nSYMBOLS=GOLD,EURUSD\nTIMEFRAMES=M1,M5,M15,M30,H1,H4,D1,W1,MN1\nBARS=300\nPOLL_SECONDS=15";
+  const env="API_BASE_URL=https://dxbbotsignals.onrender.com\nDXB_CENTRAL_BRIDGE_CODE="+(bridgeCode||"paste-your-admin-central-bridge-code-here")+"\nALL_SYMBOLS=true\nSYMBOL_REFRESH_SECONDS=300\nTIMEFRAMES=M1,M5,M15,M30,H1,H4,D1,W1,MN1\nBARS=300\nPOLL_SECONDS=10";
   async function copyConfig(){
     try{await navigator.clipboard.writeText(env);setCopied(true);onMessage?.("Central bridge configuration copied. Paste it into bridge/.env.");}
     catch(e){onError?.("Clipboard access was blocked. Select and copy the configuration manually.");}
@@ -65,25 +40,23 @@ export default function CentralBridgeConnection({db,session,api,onMessage,onErro
       {status?.error&&<p style={{...muted,color:"#fca5a5"}}>{status.error}</p>}
     </section>
     <section style={panel}>
-      <h3 style={{margin:"0 0 8px",fontSize:17}}>01 · Create administrator feed token</h3>
-      <p style={muted}>Only an active DXB administrator can create this token. Generating a replacement invalidates the previous token. The full token is displayed once; the database stores only its hash.</p>
+      <h3 style={{margin:"0 0 8px",fontSize:17}}>01 · Central bridge validation code</h3>
+      <p style={muted}>This shared alphanumeric code is checked by the DXB API before it accepts MT5 market data. It is configured privately in Render and must match the code in your Windows bridge. Do not publish it or send it to other users.</p>
+      <label style={{display:"block",fontSize:13,color:"#cbd5e1",marginTop:11}}>Admin central bridge code
+        <input type="password" autoComplete="off" value={bridgeCode} onChange={e=>setBridgeCode(e.target.value)} placeholder="Enter the 16-character code" style={{display:"block",width:"100%",boxSizing:"border-box",background:"#080d18",border:"1px solid #334155",borderRadius:9,padding:12,color:"#e5e7eb",marginTop:6}} />
+      </label>
       <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12}}>
-        <button disabled={busy} style={button} onClick={generate}>{busy?"Please wait…":"Generate central feed token"}</button>
-        <button disabled={busy} style={secondary} onClick={revoke}>Revoke central token</button>
-        <button disabled={busy} style={secondary} onClick={loadStatus}>Refresh feed status</button>
+        <button style={secondary} onClick={loadStatus}>Refresh feed status</button>
       </div>
-      {token&&<div style={{marginTop:14}}>
-        <div style={{fontSize:12,color:"#fbbf24",fontWeight:800,marginBottom:7}}>ADMIN TOKEN · KEEP PRIVATE</div>
-        <code style={code}>{token}</code>
-      </div>}
+      <p style={{...muted,marginTop:10}}>To rotate the code, change DXB_CENTRAL_BRIDGE_CODE in the Render API service environment, deploy, then enter the new code here and update the Windows .env file.</p>
     </section>
     <section style={panel}>
       <h3 style={{margin:"0 0 8px",fontSize:17}}>02 · Configure your Windows PC</h3>
       <ol style={{...muted,paddingLeft:20}}>
         <li>Use your Windows 10/11 PC with XM MetaTrader 5 desktop logged in to the broker account supplying the shared prices.</li>
         <li>Install Python 3.11 (64-bit), then <a href="https://github.com/forexsignaldxb/DxbBotSignals/archive/refs/heads/main.zip" target="_blank" rel="noreferrer" style={{color:"#7dd3fc"}}>download the DXB BOT SIGNALS bridge files</a> and open the <b>bridge</b> folder.</li>
-        <li>Copy <b>.env.example</b> to <b>.env</b>, then paste the configuration below. Replace the token placeholder with the administrator token above.</li>
-        <li>Set <b>SYMBOLS</b> to exact instrument names in your MT5 Market Watch. Add only symbols you are authorised to redistribute.</li>
+        <li>Copy <b>.env.example</b> to <b>.env</b>, then paste the configuration below. Enter the same administrator code in the configuration above.</li>
+        <li>The bridge discovers all eligible MT5 instruments automatically and excludes stocks/shares. Add only symbols you are authorised to redistribute.</li>
       </ol>
       <pre style={code}>{env}</pre>
       <button style={{...button,marginTop:10}} onClick={copyConfig}>Copy central bridge configuration</button>
