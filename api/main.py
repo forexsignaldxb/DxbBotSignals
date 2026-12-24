@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from indicators import analyse
+from indicators import analyse, atr
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -460,7 +460,37 @@ def external_market_candles(
                 DAILY_PIVOT_CACHE[ticker]=(time.time(),pivot)
         except Exception:
             pivot=None
-    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,"count":len(candles),"pivot_points":pivot,"updated_at":datetime.now(timezone.utc).isoformat()}
+    daily_candles=[]
+    if "daily_values" in locals():
+        for row in reversed(daily_values):
+            try:
+                daily_candles.append({"time":0,"open":float(row["open"]),"high":float(row["high"]),
+                                      "low":float(row["low"]),"close":float(row["close"]),"tick_volume":0})
+            except (KeyError,TypeError,ValueError):
+                continue
+    analysis_candles=[{"time":int(c["timestamp"]/1000),"open":c["open"],"high":c["high"],
+                       "low":c["low"],"close":c["close"],"tick_volume":c.get("volume",0)}
+                      for c in candles]
+    market_analysis=analyse(analysis_candles,daily_candles) if len(analysis_candles)>=60 else {
+        "signal":"HOLD","trend":"INSUFFICIENT_DATA","warning":"At least 60 candles are required for the baseline signal rules."
+    }
+    atr_value=atr(analysis_candles,14) if len(analysis_candles)>=14 else None
+    signal_plan=None
+    if atr_value and market_analysis.get("signal") in ("BUY_CANDIDATE","SELL_CANDIDATE"):
+        direction=market_analysis["signal"].replace("_CANDIDATE","")
+        entry=float(candles[-1]["close"])
+        stop=entry-(1.5*atr_value) if direction=="BUY" else entry+(1.5*atr_value)
+        target=entry+(3*atr_value) if direction=="BUY" else entry-(3*atr_value)
+        signal_plan={"direction":direction,"entry_reference":entry,"stop_loss_reference":stop,
+                     "take_profit_reference":target,"risk_reward":2.0,"atr_14":atr_value,
+                     "price_basis":"provider mid-price candle close","executable":False,
+                     "note":"Analytical reference only. Confirm the execution broker Bid/Ask, spread and slippage separately."}
+    market_analysis["signal_plan"]=signal_plan
+    market_analysis["provider"]="Twelve Data"
+    market_analysis["price_basis"]="mid-price candles; not broker Bid/Ask"
+    return {"symbol":ticker,"timeframe":timeframe.upper(),"provider":"Twelve Data","candles":candles,
+            "count":len(candles),"pivot_points":pivot,"analysis":market_analysis,
+            "updated_at":datetime.now(timezone.utc).isoformat()}
 
 
 BINANCE_SPOT_SYMBOLS = {
