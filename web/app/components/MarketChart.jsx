@@ -183,8 +183,17 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [positionContract,setPositionContract]=useState("100");
   const levels=analyseLevels(bars);
+  const currentPrice=bars.length?bars[bars.length-1].close:null;
+  const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  const defaultContract=symbol.startsWith("XAU")||symbol==="GOLD"?100:(symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("ADA")||symbol.includes("SOL")||symbol.includes("DOGE")?1:(symbol.length===6?100000:1));
+  const addManualPosition=()=>{
+    const entry=Number(positionEntry),lots=Number(positionLots),contract=Number(positionContract);
+    if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(lots)||lots<=0||!Number.isFinite(contract)||contract<=0)return;
+    setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,side:positionSide,entry,lots,contract}]);
+    setPositionEntry("");
+  };
   useEffect(()=>{
     let alive=true, timer=null, current=[];
     async function load(){
@@ -280,7 +289,15 @@ export default function MarketChart({api,token,symbol,timeframe}) {
         } catch(e) {}
       });
     }
-  },[bars,pivot,timeframe]);
+    positionOverlayIds.current.forEach(id=>{ try { chart.current.removeOverlay(id); } catch(e) {} });
+    positionOverlayIds.current=[];
+    if(bars.length) manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
+      try {
+        const id=chart.current.createOverlay({name:"horizontalStraightLine",points:[{timestamp:bars[bars.length-1].timestamp,value:p.entry}],lock:true,extendData:{label:"MANUAL "+p.side+" ENTRY"},styles:{line:{color:p.side==="LONG"?"#38bdf8":"#f59e0b",size:2,style:"dashed"}}});
+        if(id) positionOverlayIds.current.push(id);
+      } catch(e) {}
+    });
+  },[bars,pivot,timeframe,manualPositions,symbol]);
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:12,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:12}}>
     <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8}}>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
@@ -288,6 +305,24 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
+    <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
+      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:16}}>Manual Position Tracker · {symbol}</b><span style={{fontSize:11,color:"#94a3b8"}}>Virtual positions · No broker connection</span></div>
+      <p style={{fontSize:12,color:"#94a3b8",marginTop:6}}>Add your own position to display its entry line on this chart and estimate unrealized P/L using the latest chart price.</p>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:10}}>
+        <label style={{fontSize:11,color:"#cbd5e1"}}>Direction<select value={positionSide} onChange={e=>setPositionSide(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="LONG">BUY / LONG</option><option value="SHORT">SELL / SHORT</option></select></label>
+        <label style={{fontSize:11,color:"#cbd5e1"}}>Entry price<input type="number" step="any" value={positionEntry} onChange={e=>setPositionEntry(e.target.value)} placeholder="Enter entry price" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
+        <label style={{fontSize:11,color:"#cbd5e1"}}>Position size (lots)<input type="number" min="0" step="any" value={positionLots} onChange={e=>setPositionLots(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
+        <label style={{fontSize:11,color:"#cbd5e1"}}>Contract units per lot<input type="number" min="0" step="any" value={positionContract} onChange={e=>setPositionContract(e.target.value)} onFocus={()=>{if(positionContract==="100")setPositionContract(String(defaultContract));}} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
+      </div>
+      <button type="button" onClick={addManualPosition} disabled={!positionEntry||Number(positionEntry)<=0||Number(positionLots)<=0||Number(positionContract)<=0} style={{marginTop:10,background:"#1d4ed8",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700}}>Add virtual position</button>
+      <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%",minWidth:540,borderCollapse:"collapse",fontSize:12}}>
+        <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Position","Entry","Size","Live price","Est. P/L","Action"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
+        <tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=>{const pnl=currentPrice===null?null:(p.side==="LONG"?currentPrice-p.entry:p.entry-currentPrice)*p.lots*p.contract;return <tr key={p.id}>
+          <td style={{padding:"10px 7px",borderBottom:"1px solid #263244",color:p.side==="LONG"?"#38bdf8":"#f59e0b",fontWeight:700}}>{p.side}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.lots}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{currentPrice===null?"—":currentPrice.toFixed(pricePrecision)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244",fontWeight:700,color:pnl===null?"#94a3b8":pnl>=0?"#34d399":"#fb7185"}}>{pnl===null?"Waiting for price":(pnl>=0?"+":"")+pnl.toFixed(2)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Remove</button></td>
+        </tr>;})}</tbody>
+      </table>{!manualPositions.some(p=>p.symbol===symbol)&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>No virtual positions for this instrument yet.</p>}</div>
+      <small style={{display:"block",fontSize:11,color:"#94a3b8",marginTop:8}}>Estimated gross P/L in the instrument's quote currency. Contract size defaults are illustrative; verify your broker's contract specifications. Spread, commission, swaps, slippage and currency conversion are excluded. Positions remain in this browser session only and are never sent to a broker.</small>
+    </div>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>SUGGESTED ENTRY</small><b style={{display:"block"}}>{levels.entry.toFixed(5)}</b></div>
