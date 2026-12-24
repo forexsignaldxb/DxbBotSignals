@@ -183,7 +183,7 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to central MT5 market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -238,19 +238,30 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     return()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol]);
   useEffect(()=>{
-    let alive=true, timer=null, current=[];
+    let alive=true, timer=null;
     async function load(){
+      const headers=token?{Authorization:"Bearer "+token}:{};
+      const query="?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe);
       try {
-        const endpoint=previewOnly?"/v1/public/market/candles":"/v1/market/candles";
-        const headers=token?{Authorization:"Bearer "+token}:{};
-        const response=await fetch(api+endpoint+"?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe),{headers,cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok) throw new Error(body.detail||body.message||"Market data is not configured");
-        current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)}));
-        if(alive){setPivot(previewOnly?null:(body.pivot_points||null));setBars(current);setStatus(current.length?(previewOnly?"Basic market chart · "+(body.source||"public feed"):"Central MT5 market feed connected"):"No market candles returned yet");}
-      } catch(e) { if(alive) setStatus(e.message); }
+        let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
+        let body=await response.json();
+        if(!response.ok) throw new Error(body.detail||body.message||"Primary market feed unavailable");
+        let source=body.source||"central feed";
+        if(!(body.candles||[]).length && !previewOnly){
+          const fallback=await fetch(api+"/v1/market/external-candles"+query,{headers,cache:"no-store"});
+          const fallbackBody=await fallback.json();
+          if(!fallback.ok) throw new Error(fallbackBody.detail||fallbackBody.message||"Independent market data is not available");
+          body=fallbackBody; source=body.provider||"independent feed";
+        }
+        const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
+        if(alive){
+          setPivot(previewOnly?null:(body.pivot_points||null));
+          setBars(current);
+          setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live chart data · "+source):"No market candles returned yet");
+        }
+      } catch(e) { if(alive) setStatus("Market data unavailable · "+e.message); }
     }
-    load(); timer=setInterval(load,60000);
+    load(); timer=setInterval(load,30000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,timeframe,previewOnly]);
   useEffect(()=>{
