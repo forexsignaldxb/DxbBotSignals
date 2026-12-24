@@ -183,7 +183,7 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [accountSnapshot,setAccountSnapshot]=useState(null), [accountStatus,setAccountStatus]=useState("Waiting for MT5 account connection…"), [brokerQuote,setBrokerQuote]=useState(null);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to central MT5 market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -205,20 +205,6 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,accountType,side:positionSide,entry,lots}]);
     setPositionEntry("");
   };
-  useEffect(()=>{
-    if(previewOnly)return;
-    let alive=true,timer=null;
-    async function loadAccountPositions(){
-      try{
-        const response=await fetch(api+"/v1/market/positions",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok)throw new Error(body.detail||"MT5 account positions unavailable");
-        if(alive){setAccountSnapshot(body);setAccountType(body.account_type||"Standard");setAccountStatus("Connected to MT5 · "+(body.positions||[]).length+" open positions");}
-      }catch(e){if(alive){setAccountSnapshot(null);setAccountStatus(e.message||"Waiting for MT5 bridge");}}
-    }
-    loadAccountPositions();timer=setInterval(loadAccountPositions,5000);
-    return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,previewOnly]);
   useEffect(()=>{
     if(previewOnly)return;
     let alive=true, timer=null;
@@ -255,13 +241,13 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     let alive=true, timer=null, current=[];
     async function load(){
       try {
-        const endpoint=previewOnly?"/v1/public/market/candles":"/v1/market/external-candles";
+        const endpoint=previewOnly?"/v1/public/market/candles":"/v1/market/candles";
         const headers=token?{Authorization:"Bearer "+token}:{};
         const response=await fetch(api+endpoint+"?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe),{headers,cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||body.message||"Market data is not configured");
-        current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume||0)}));
-        if(alive){setPivot(previewOnly?null:(body.pivot_points||null));setBars(current);setStatus(current.length?(previewOnly?"Basic market chart · "+(body.source||"public feed"):"External market feed connected"):"No market candles returned yet");}
+        current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)}));
+        if(alive){setPivot(previewOnly?null:(body.pivot_points||null));setBars(current);setStatus(current.length?(previewOnly?"Basic market chart · "+(body.source||"public feed"):"Central MT5 market feed connected"):"No market candles returned yet");}
       } catch(e) { if(alive) setStatus(e.message); }
     }
     load(); timer=setInterval(load,60000);
@@ -381,23 +367,8 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Live XM MT5 quote · "+(brokerQuote.broker||"XM")+" · updates every 3 seconds":"Waiting for XM MT5 bridge quote. Bid/Ask spread will appear when the bridge is connected."}</div>
     </div>
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
-    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
+    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Central broker MT5 feed. Market data is shared across eligible DXB members.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
-    {accountSnapshot&&<div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
-      <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:16}}>My Trading Positions · {symbol}</b><span style={{fontSize:11,color:accountSnapshot?"#86efac":"#fbbf24"}}>{accountStatus}</span></div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,marginTop:12}}>
-        <div style={{background:"#0b1220",padding:10,borderRadius:8}}><small style={{color:"#94a3b8"}}>MT5 ACCOUNT BALANCE</small><b style={{display:"block",fontSize:18}}>{accountSnapshot?Number(accountSnapshot.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" "+accountSnapshot.currency:"Waiting for bridge"}</b></div>
-        <div style={{background:"#0b1220",padding:10,borderRadius:8}}><small style={{color:"#94a3b8"}}>ACCOUNT TYPE</small><b style={{display:"block",fontSize:18}}>{accountSnapshot?.account_type||accountType}</b></div>
-        <div style={{background:"#0b1220",padding:10,borderRadius:8}}><small style={{color:"#94a3b8"}}>MT5 EQUITY</small><b style={{display:"block",fontSize:18}}>{accountSnapshot?Number(accountSnapshot.equity).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+" "+accountSnapshot.currency:"Waiting for bridge"}</b></div>
-      </div>
-      <p style={{fontSize:12,color:"#94a3b8",marginTop:10}}>Actual open positions are synchronized from the connected MT5 account. Profit/loss is read directly from MT5; no closing price is entered or displayed.</p>
-      <div style={{overflowX:"auto",marginTop:10}}><table style={{width:"100%",minWidth:580,borderCollapse:"collapse",fontSize:12}}>
-        <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["MT5 ticket","Instrument","Position","Entry price","Lots","Stop loss","Take profit","Profit / loss"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
-        <tbody>{(accountSnapshot?.positions||[]).filter(p=>p.symbol===symbol).map(p=><tr key={p.ticket}>
-          <td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.ticket}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{p.symbol}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244",fontWeight:700,color:p.side==="BUY"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.price_open).toFixed(pricePrecision)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.volume).toFixed(2)}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.stop_loss)>0?Number(p.stop_loss).toFixed(pricePrecision):"—"}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{Number(p.take_profit)>0?Number(p.take_profit).toFixed(pricePrecision):"—"}</td><td style={{padding:"10px 7px",borderBottom:"1px solid #263244",fontWeight:700,color:Number(p.profit)>=0?"#34d399":"#fb7185"}}>{(Number(p.profit)>=0?"+":"")+Number(p.profit).toFixed(2)} {accountSnapshot?.currency||""}</td>
-        </tr>)}</tbody>
-      </table>{accountSnapshot&&!accountSnapshot.positions?.some(p=>p.symbol===symbol)&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>No open MT5 positions for {symbol}.</p>}{!accountSnapshot&&<p style={{fontSize:12,color:"#fbbf24",padding:8}}>Connect the Windows MT5 bridge to display your live account balance and positions.</p>}</div>
-    </div>}
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
       <div style={{borderTop:"1px solid #334155",marginTop:14,paddingTop:12}}>
