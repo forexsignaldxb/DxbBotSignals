@@ -40,12 +40,22 @@ def classify_symbol(info):
     return None
 
 
+def forex_tick_volume(info, lookback_bars=288):
+    """Sum recent completed M5 tick volume as a broker-relative activity proxy."""
+    name = str(getattr(info, "name", "") or "")
+    rates = mt5.copy_rates_from_pos(name, mt5.TIMEFRAME_M5, 1, lookback_bars)
+    if rates is None or len(rates) < 12:
+        return 0
+    return sum(int(row["tick_volume"]) for row in rates)
+
+
 def discover_symbols():
     found = mt5.symbols_get()
     if found is None:
         logging.warning("Could not retrieve MT5 symbol catalogue: %s", mt5.last_error())
         return []
-    selected = []
+    candidates = []
+    forex_activity = []
     for info in found:
         category = classify_symbol(info)
         name = str(getattr(info, "name", "") or "").strip()
@@ -54,9 +64,32 @@ def discover_symbols():
         if not mt5.symbol_select(name, True):
             logging.warning("Could not enable MT5 symbol %s: %s", name, mt5.last_error())
             continue
+        activity = forex_tick_volume(info) if category == "Forex" else None
+        candidates.append((name, category, activity))
+        if category == "Forex" and activity and activity > 0:
+            forex_activity.append(activity)
+
+    # Keep Forex pairs at or above the median recent M5 tick activity
+    # among the broker's available major/minor pairs. This adapts to each broker.
+    forex_floor = sorted(forex_activity)[len(forex_activity) // 2] if forex_activity else 0
+    selected = []
+    kept_forex = 0
+    filtered_forex = 0
+    for name, category, activity in candidates:
+        if category == "Forex":
+            if not activity or activity < forex_floor:
+                filtered_forex += 1
+                continue
+            kept_forex += 1
         selected.append((name, category))
-    logging.info("Discovered %s eligible MT5 instruments (Forex, Metals, Commodities and Indices only; stocks and crypto excluded)", len(selected))
+    logging.info(
+        "Discovered %s eligible instruments: %s high-activity Forex pairs "
+        "(median 24h M5 tick-volume floor=%s; filtered=%s), plus Metals, Commodities and Indices. "
+        "Stocks and crypto excluded.",
+        len(selected), kept_forex, forex_floor, filtered_forex
+    )
     return selected
+
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M5,M15,M30,H1,H4,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
