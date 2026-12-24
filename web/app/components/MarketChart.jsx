@@ -183,17 +183,29 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [positionContract,setPositionContract]=useState("100");
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [broker,setBroker]=useState("XM"), [brokerSpec,setBrokerSpec]=useState(null), [brokerSpecStatus,setBrokerSpecStatus]=useState("Waiting for XM MT5 bridge specifications…");
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
-  const defaultContract=symbol.startsWith("XAU")||symbol==="GOLD"?100:(symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("ADA")||symbol.includes("SOL")||symbol.includes("DOGE")?1:(symbol.length===6?100000:1));
   const addManualPosition=()=>{
-    const entry=Number(positionEntry),lots=Number(positionLots),contract=Number(positionContract);
-    if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(lots)||lots<=0||!Number.isFinite(contract)||contract<=0)return;
-    setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,side:positionSide,entry,lots,contract}]);
+    const entry=Number(positionEntry),lots=Number(positionLots);
+    if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(lots)||lots<=0||!brokerSpec||!(Number(brokerSpec.tick_size)>0)||!(Number(brokerSpec.tick_value)>0))return;
+    setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,broker,side:positionSide,entry,lots,contract:Number(brokerSpec.contract_size),tickSize:Number(brokerSpec.tick_size),tickValue:Number(brokerSpec.tick_value),currencyProfit:brokerSpec.currency_profit||""}]);
     setPositionEntry("");
   };
+  useEffect(()=>{
+    let alive=true,timer=null;
+    async function loadBrokerSpec(){
+      try{
+        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(symbol)+"&broker="+encodeURIComponent(broker),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const body=await response.json();
+        if(!response.ok)throw new Error(body.detail||"Broker specifications unavailable");
+        if(alive){setBrokerSpec(body);setBrokerSpecStatus("Connected · "+body.broker+" · MT5 symbol specifications");}
+      }catch(e){if(alive){setBrokerSpec(null);setBrokerSpecStatus(e.message||"Waiting for MT5 bridge");}}
+    }
+    loadBrokerSpec();timer=setInterval(loadBrokerSpec,5000);
+    return()=>{alive=false;if(timer)clearInterval(timer);};
+  },[api,token,symbol,broker]);
   useEffect(()=>{
     let alive=true, timer=null;
     async function loadQuote(){
@@ -324,10 +336,10 @@ export default function MarketChart({api,token,symbol,timeframe}) {
       <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:16}}>Manual Position Tracker · {symbol}</b><span style={{fontSize:11,color:"#94a3b8"}}>Virtual positions · No broker connection</span></div>
       <p style={{fontSize:12,color:"#94a3b8",marginTop:6}}>Add your own position to display its entry line on this chart and calculate moving unrealized P/L using the latest available live quote.</p>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:10}}>
+        <label style={{fontSize:11,color:"#cbd5e1"}}>Broker<select value={broker} onChange={e=>setBroker(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="XM">XM</option><option value="Exness">Exness</option><option value="IC Markets">IC Markets</option><option value="Pepperstone">Pepperstone</option><option value="Other">Other MT5 broker</option></select></label>
         <label style={{fontSize:11,color:"#cbd5e1"}}>Direction<select value={positionSide} onChange={e=>setPositionSide(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="LONG">BUY / LONG</option><option value="SHORT">SELL / SHORT</option></select></label>
         <label style={{fontSize:11,color:"#cbd5e1"}}>Entry price<input type="number" step="any" value={positionEntry} onChange={e=>setPositionEntry(e.target.value)} placeholder="Enter entry price" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
         <label style={{fontSize:11,color:"#cbd5e1"}}>Position size (lots)<input type="number" min="0" step="any" value={positionLots} onChange={e=>setPositionLots(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
-        <label style={{fontSize:11,color:"#cbd5e1"}}>Contract units per lot<input type="number" min="0" step="any" value={positionContract} onChange={e=>setPositionContract(e.target.value)} onFocus={()=>{if(positionContract==="100")setPositionContract(String(defaultContract));}} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
       </div>
       <button type="button" onClick={addManualPosition} disabled={!positionEntry||Number(positionEntry)<=0||Number(positionLots)<=0||Number(positionContract)<=0} style={{marginTop:10,background:"#1d4ed8",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700}}>Add virtual position</button>
       <div style={{overflowX:"auto",marginTop:12}}><table style={{width:"100%",minWidth:540,borderCollapse:"collapse",fontSize:12}}>
