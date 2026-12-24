@@ -680,6 +680,68 @@ def siftingio_instrument_directory():
             "notice":"Instrument directory only. Live quote and candle availability depends on SiftingIO market-feed permissions."}
 
 
+
+@app.get("/v1/market/siftingio/quote")
+def siftingio_member_quote(symbol: str = Query(min_length=1, max_length=40),
+                           authorization: str | None = Header(default=None)):
+    require_member(authorization)
+    requested = symbol.upper().replace("/", "").replace("_", "")
+    market = siftingio_market(requested)
+    key = market + ":" + requested
+    now = time.time()
+    cached = SIFTINGIO_QUOTE_CACHE.get(key)
+    if cached and now - cached[0] < 5:
+        return {**cached[1], "cached": True}
+    payload = siftingio_request(f"/v1/last/quote/{market}/{urllib.parse.quote(requested, safe='')}")
+    try:
+        bid, ask, stamp = float(payload["b"]), float(payload["a"]), int(payload["t"])
+        if bid <= 0 or ask <= 0 or ask < bid: raise ValueError("Invalid bid/ask")
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(502, "SiftingIO returned an invalid quote for this instrument.")
+    result = {"symbol":requested,"bid":bid,"ask":ask,"price":(bid+ask)/2,
+              "spread":ask-bid,"provider":"SiftingIO","market":market,
+              "updated_at":datetime.fromtimestamp(stamp/1000,timezone.utc).isoformat(),
+              "quote_time_msc":stamp,
+              "price_basis":"Aggregated SiftingIO reference quote; not an executable broker quote"}
+    SIFTINGIO_QUOTE_CACHE[key]=(now,result)
+    return result
+
+@app.get("/v1/market/siftingio/candles")
+def siftingio_member_candles(symbol: str = Query(min_length=1,max_length=40),
+                             timeframe: str = Query(default="M15",min_length=2,max_length=4),
+                             limit: int = Query(default=300,ge=60,le=1000),
+                             authorization: str | None = Header(default=None)):
+    require_member(authorization)
+    requested=symbol.upper().replace("/","").replace("_","")
+    market=siftingio_market(requested)
+    tf=timeframe.upper()
+    interval=SIFTINGIO_INTERVALS.get(tf)
+    if not interval: raise HTTPException(400,"Unsupported timeframe.")
+    cache_key=f"{market}:{requested}:{tf}:{limit}"
+    now=time.time()
+    cached=SIFTINGIO_CANDLE_CACHE.get(cache_key)
+    if cached and now-cached[0]<30: return {**cached[1],"cached":True}
+    params=urllib.parse.urlencode({"interval":interval,"limit":str(limit)})
+    payload=siftingio_request(f"/v1/hist/{market}/{urllib.parse.quote(requested,safe='')}/bars?{params}")
+    raw_rows=payload.get("data",[]) if isinstance(payload,dict) else []
+    candles=[]
+    for row in raw_rows if isinstance(raw_rows,list) else []:
+        try:
+            stamp=int(row["t"])
+            # Lightweight Charts expects Unix seconds, SiftingIO timestamps are milliseconds.
+            if stamp>10_000_000_000: stamp=stamp//1000
+            candles.append({"timestamp":stamp,"open":float(row["o"]),"high":float(row["h"]),
+                            "low":float(row["l"]),"close":float(row["c"]),"volume":float(row.get("v",0) or 0)})
+        except (KeyError,TypeError,ValueError): continue
+    candles.sort(key=lambda item:item["timestamp"])
+    if not candles: raise HTTPException(404,"SiftingIO returned no historical candles for this symbol and timeframe.")
+    result={"symbol":requested,"timeframe":tf,"candles":candles,"count":len(candles),
+            "provider":"SiftingIO","source":"SiftingIO","received_at":datetime.now(timezone.utc).isoformat(),
+            "price_basis":"Aggregated SiftingIO reference OHLC; not broker execution prices"}
+    SIFTINGIO_CANDLE_CACHE[cache_key]=(now,result)
+    return result
+
+
 @app.get("/v1/admin/market/siftingio/quote")
 def siftingio_admin_quote(symbol: str = Query(min_length=1, max_length=40),
                           authorization: str | None = Header(default=None)):
