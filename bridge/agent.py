@@ -10,7 +10,6 @@ BRIDGE_CODE = os.getenv("DXB_CENTRAL_BRIDGE_CODE", "").strip()
 ALL_SYMBOLS = os.getenv("ALL_SYMBOLS", "true").strip().lower() == "true"
 SYMBOL_REFRESH_SECONDS = int(os.getenv("SYMBOL_REFRESH_SECONDS", "300"))
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
-EXCLUDED_PATH_WORDS = ("stock", "share", "equity", "shares", "equities")
 ENERGY_WORDS = ("oil", "energy", "brent", "crude", "gas", "natural gas")
 METAL_WORDS = ("metal", "gold", "silver", "platinum", "palladium")
 INDEX_WORDS = ("index", "indices", "us30", "wall street", "nas100", "nasdaq", "ustec", "spx", "sp500", "s&p", "ger40", "ger30", "dax", "de40", "uk100", "ftse", "jp225", "japan225", "hk50", "china50", "aus200", "french40", "eu50", "stoxx", "swiss20")
@@ -20,8 +19,6 @@ def classify_symbol(info):
     path = str(getattr(info, "path", "") or "")
     description = str(getattr(info, "description", "") or "")
     combined = " ".join((name, path, description)).lower()
-    if any(word in combined for word in EXCLUDED_PATH_WORDS):
-        return None
     calc_mode = getattr(info, "trade_calc_mode", None)
     stock_modes = {getattr(mt5, "SYMBOL_CALC_MODE_EXCH_STOCKS", -999),
                    getattr(mt5, "SYMBOL_CALC_MODE_EXCH_STOCKS_MOEX", -998)}
@@ -37,7 +34,8 @@ def classify_symbol(info):
         return "Commodities"
     base = str(getattr(info, "currency_base", "") or "")
     profit = str(getattr(info, "currency_profit", "") or "")
-    if len(base) == 3 and len(profit) == 3 and base.isalpha() and profit.isalpha():
+    major_minor_currencies = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
+    if base in major_minor_currencies and profit in major_minor_currencies and base != profit:
         return "Forex"
     return None
 
