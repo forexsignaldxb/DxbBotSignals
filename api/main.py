@@ -110,6 +110,9 @@ class BrokerSymbolSpec(BaseModel):
     ask: float = 0
     quote_time_msc: int = 0
     account_currency: str = ""
+    category: str = "Other"
+    description: str = ""
+    path: str = ""
 
 
 
@@ -542,6 +545,30 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
     BROKER_SPECS.setdefault(uid, {})[payload.symbol.upper()]={**payload.model_dump(),"updated_at":datetime.now(timezone.utc).isoformat()}
     BRIDGE_LAST_SEEN[uid] = BROKER_SPECS[uid][payload.symbol.upper()]["updated_at"]
     return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker}
+
+@app.get("/v1/market/symbols")
+def get_central_market_symbols(authorization: str | None=Header(default=None)):
+    require_member(authorization)
+    items=[]
+    now=datetime.now(timezone.utc)
+    for symbol, spec in BROKER_SPECS.get("central", {}).items():
+        try:
+            age=(now-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()
+        except ValueError:
+            continue
+        if age > 120:
+            continue
+        items.append({
+            "symbol": symbol,
+            "category": spec.get("category") or "Other",
+            "description": spec.get("description") or "",
+            "path": spec.get("path") or "",
+            "bid": spec.get("bid", 0),
+            "ask": spec.get("ask", 0),
+            "updated_at": spec.get("updated_at")
+        })
+    items.sort(key=lambda item: (item["category"], item["symbol"]))
+    return {"items": items, "count": len(items), "source": "XM MT5 central feed"}
 
 @app.get("/v1/market/specs")
 def get_broker_specs(
