@@ -128,7 +128,8 @@ function LiquidityZones({bars,symbol}) {
   </div>;
 }
 
-export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
+  const marketSymbol=feedSymbol||symbol;
   const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
@@ -156,7 +157,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     let alive=true, timer=null;
     async function loadQuote(){
       try {
-        const response=await fetch(api+"/v1/market/external-price?symbol="+encodeURIComponent(symbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/external-price?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
         const price=Number(body.price);
@@ -166,12 +167,12 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     }
     loadQuote(); timer=setInterval(loadQuote,5000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,previewOnly]);
+  },[api,token,symbol,feedSymbol,previewOnly]);
   useEffect(()=>{
     let alive=true;
     async function loadDaily(){
       const headers=token?{Authorization:"Bearer "+token}:{};
-      const query="?symbol="+encodeURIComponent(symbol)+"&timeframe=D1";
+      const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe=D1";
       try {
         let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
         let body=await response.json();
@@ -195,7 +196,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     let alive=true,timer=null;
     async function loadXmQuote(){
       try {
-        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(symbol)+"&broker=xm",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/specs?symbol="+encodeURIComponent(marketSymbol)+"&broker=xm",{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"XM MT5 quote unavailable");
         const bid=Number(body.bid),ask=Number(body.ask),contractSize=Number(body.contract_size);
@@ -205,12 +206,12 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     }
     loadXmQuote();timer=setInterval(loadXmQuote,3000);
     return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol]);
+  },[api,token,symbol,feedSymbol]);
   useEffect(()=>{
     let alive=true, timer=null;
     async function load(){
       const headers=token?{Authorization:"Bearer "+token}:{};
-      const query="?symbol="+encodeURIComponent(symbol)+"&timeframe="+encodeURIComponent(timeframe);
+      const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe="+encodeURIComponent(timeframe);
       try {
         let response=await fetch(api+(previewOnly?"/v1/public/market/candles":"/v1/market/candles")+query,{headers,cache:"no-store"});
         let body=await response.json();
@@ -240,7 +241,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     }
     load(); timer=setInterval(load,30000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,timeframe,previewOnly]);
+  },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
     let alive=true, ro=null, library=null, instance=null;
     async function startChart(){
