@@ -805,13 +805,27 @@ def import_xm_market_catalogue(authorization: str | None = Header(default=None))
         request = urllib.request.Request(source_url, headers={"User-Agent":"DXB-BOT-SIGNALS/1.0"})
         with urllib.request.urlopen(request, timeout=45) as response:
             pdf_bytes = response.read()
-        category_map = {
-            "FX":"Forex","FOREX":"Forex","CRYPTOCFDS":"Crypto","CRYPTO":"Crypto",
-            "PRECIOUS METALS":"Precious Metals","ENERGIES":"Energies",
-            "COMMODITIES":"Commodities","EQUITY INDICES":"Equity Indices",
-            "STOCKS":"Stocks","ETFS DERIVATIVES":"ETF Derivatives",
-            "ETF DERIVATIVES":"ETF Derivatives","THEMATIC INDICES":"Thematic Indices"
-        }
+        def normalize_category(value: str) -> str | None:
+            value = " ".join((value or "").upper().split())
+            if value.startswith("FX") or value == "FOREX":
+                return "Forex"
+            if "CRYPTO" in value:
+                return "Crypto"
+            if "PRECIOUS METAL" in value or value == "METALS":
+                return "Precious Metals"
+            if "ENERG" in value:
+                return "Energies"
+            if "COMMODIT" in value:
+                return "Commodities"
+            if "EQUITY INDIC" in value or value.startswith("INDICES"):
+                return "Equity Indices"
+            if value in ("STOCK", "STOCKS", "STOCK CFD", "STOCK CFDS"):
+                return "Stocks"
+            if "ETF" in value:
+                return "ETF Derivatives"
+            if "THEMATIC" in value:
+                return "Thematic Indices"
+            return None
         records = {}
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             for page in pdf.pages:
@@ -822,7 +836,7 @@ def import_xm_market_catalogue(authorization: str | None = Header(default=None))
                         symbol = " ".join(str(row[0] or "").split()).strip()
                         group = " ".join(str(row[1] or "").split()).strip()
                         raw_category = " ".join(str(row[-1] or "").split()).strip()
-                        category = category_map.get(raw_category.upper())
+                        category = normalize_category(raw_category)
                         if not symbol or not category or symbol.lower() in {
                             "general symbol","instrument","company","symbol","instrument / symbol"
                         }:
