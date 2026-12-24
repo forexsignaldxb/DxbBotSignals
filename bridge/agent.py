@@ -11,6 +11,9 @@ SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if 
 TF_NAMES = [s.strip().upper() for s in os.getenv("TIMEFRAMES", "M1,M2,M3,M4,M5,M6,M10,M12,M15,M20,M30,H1,H2,H3,H4,H6,H8,H12,D1,W1,MN1").split(",") if s.strip()]
 BARS = int(os.getenv("BARS", "300"))
 POLL = int(os.getenv("POLL_SECONDS", "15"))
+ACCOUNT_TYPE = os.getenv("MT5_ACCOUNT_TYPE", "Standard").strip().title()
+if ACCOUNT_TYPE not in ("Standard", "Micro"):
+    raise SystemExit("MT5_ACCOUNT_TYPE must be Standard or Micro")
 
 TF_MAP = {
     "M1":mt5.TIMEFRAME_M1, "M2":mt5.TIMEFRAME_M2, "M3":mt5.TIMEFRAME_M3,
@@ -34,6 +37,43 @@ def main():
     logging.info("Connected to MT5 terminal: %s", terminal)
     session = requests.Session()
     while True:
+        # Publish the connected MT5 account balance and all currently open positions.
+        try:
+            account_info = mt5.account_info()
+            if account_info is not None:
+                live_positions = mt5.positions_get() or []
+                position_rows = []
+                for position in live_positions:
+                    position_rows.append({
+                        "ticket": int(position.ticket),
+                        "symbol": str(position.symbol),
+                        "side": "BUY" if int(position.type) == int(mt5.POSITION_TYPE_BUY) else "SELL",
+                        "volume": float(position.volume),
+                        "price_open": float(position.price_open),
+                        "profit": float(position.profit),
+                        "swap": float(getattr(position, "swap", 0) or 0),
+                        "stop_loss": float(position.sl or 0),
+                        "take_profit": float(position.tp or 0),
+                        "opened_at": int(position.time)
+                    })
+                account_payload = {
+                    "account_type": ACCOUNT_TYPE,
+                    "balance": float(account_info.balance),
+                    "equity": float(account_info.equity),
+                    "margin": float(account_info.margin),
+                    "free_margin": float(account_info.margin_free),
+                    "currency": str(account_info.currency or ""),
+                    "positions": position_rows
+                }
+                account_resp = session.post(
+                    f"{BASE}/v1/market/positions",
+                    json=account_payload,
+                    headers={"X-Bridge-Key": KEY}, timeout=15
+                )
+                account_resp.raise_for_status()
+                logging.info("Published MT5 account snapshot: %d open positions", len(position_rows))
+        except Exception as exc:
+            logging.warning("Could not publish MT5 account positions: %s", exc)
         for symbol in SYMBOLS:
             if not mt5.symbol_select(symbol, True):
                 logging.warning("Symbol unavailable in Market Watch: %s", symbol)
