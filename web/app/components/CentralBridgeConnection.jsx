@@ -81,7 +81,7 @@ export default function CentralBridgeConnection({db,session,api,onMessage,onErro
       <h3 style={{margin:"0 0 8px",fontSize:17}}>02 · Configure your Windows PC</h3>
       <ol style={{...muted,paddingLeft:20}}>
         <li>Use your Windows 10/11 PC with MetaTrader 5 desktop logged in to the broker account supplying the shared prices.</li>
-        <li>Install Python 3.11 (64-bit), then download the DXB BOT SIGNALS repository and open its <b>bridge</b> folder.</li>
+        <li>Install Python 3.11 (64-bit), then <a href="https://github.com/forexsignaldxb/DxbBotSignals/archive/refs/heads/main.zip" target="_blank" rel="noreferrer" style={{color:"#7dd3fc"}}>download the DXB BOT SIGNALS bridge files</a> and open the <b>bridge</b> folder.</li>
         <li>Copy <b>.env.example</b> to <b>.env</b>, then paste the configuration below. Replace the token placeholder with the administrator token above.</li>
         <li>Set <b>SYMBOLS</b> to exact instrument names in your MT5 Market Watch. Add only symbols you are authorised to redistribute.</li>
       </ol>
