@@ -77,6 +77,20 @@ def supabase_get(path: str, token: str):
     except Exception:
         raise HTTPException(503,"Could not verify membership")
 
+def require_active_account(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Sign in to view your bridge status")
+    token = authorization.split(" ", 1)[1].strip()
+    user = supabase_get("/auth/v1/user", token)
+    uid = user.get("id")
+    if not uid:
+        raise HTTPException(401, "Invalid session")
+    q = urllib.parse.urlencode({"id":"eq."+uid,"select":"account_status","limit":"1"})
+    profiles = supabase_get("/rest/v1/profiles?"+q, token)
+    if not profiles or profiles[0].get("account_status") != "active":
+        raise HTTPException(403, "Account is not active")
+    return uid
+
 def require_member(authorization: str | None):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401,"Sign in and subscribe to access signals")
@@ -116,7 +130,7 @@ def public_market_candles(symbol: str=Query(min_length=1,max_length=40), timefra
 
 @app.get("/v1/bridge/status")
 def bridge_status(authorization: str | None = Header(default=None)):
-    uid = require_member(authorization)
+    uid = require_active_account(authorization)
     latest = BRIDGE_LAST_SEEN.get(uid)
     snapshot = ACCOUNT_SNAPSHOT.get(uid, {})
     return {"connected": bool(latest), "last_seen_at": latest,
