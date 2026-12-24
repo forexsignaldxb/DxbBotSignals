@@ -18,33 +18,14 @@ BROKER_SPECS: dict[str, dict[str, dict[str, Any]]] = {}
 BRIDGE_LAST_SEEN: dict[str, str] = {}
 BRIDGE_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
 CENTRAL_FEED_LAST_SEEN: str | None = None
-CENTRAL_TOKEN_CACHE: dict[str, tuple[str, float]] = {}
+CENTRAL_BRIDGE_CODE = os.getenv("DXB_CENTRAL_BRIDGE_CODE", "").strip()
 
 def resolve_central_bridge_user(value: str | None) -> str:
-    if not value:
-        raise HTTPException(401, "Central MT5 bridge token is required")
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-        raise HTTPException(503, "Central bridge token verification is not configured")
-    fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
-    cached = CENTRAL_TOKEN_CACHE.get(fingerprint)
-    if cached and cached[1] > time.time():
-        return cached[0]
-    req = urllib.request.Request(
-        SUPABASE_URL + "/rest/v1/rpc/resolve_mt5_central_bridge_token",
-        data=json.dumps({"p_token": value}).encode("utf-8"),
-        headers={"apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + SUPABASE_ANON_KEY,
-                 "Content-Type": "application/json", "Accept": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=12) as response:
-            uid = json.loads(response.read().decode("utf-8"))
-    except Exception:
-        raise HTTPException(503, "Could not verify central MT5 bridge token")
-    if not uid:
-        raise HTTPException(401, "Invalid or revoked central MT5 bridge token")
-    CENTRAL_TOKEN_CACHE[fingerprint] = (str(uid), time.time() + 10)
-    return str(uid)
+    if not CENTRAL_BRIDGE_CODE:
+        raise HTTPException(503, "Central bridge code is not configured")
+    if not value or not hmac.compare_digest(value, CENTRAL_BRIDGE_CODE):
+        raise HTTPException(401, "Invalid central bridge code")
+    return "central"
 
 
 
@@ -220,9 +201,9 @@ def bridge_status(authorization: str | None = Header(default=None)):
             "account_updated_at": snapshot.get("updated_at")}
 
 @app.post("/v1/central/market/update")
-def central_market_update(payload: MarketUpdate, x_central_bridge_token: str | None = Header(default=None)):
+def central_market_update(payload: MarketUpdate, x_central_bridge_code: str | None = Header(default=None)):
     global CENTRAL_FEED_LAST_SEEN
-    resolve_central_bridge_user(x_central_bridge_token)
+    resolve_central_bridge_user(x_central_bridge_code)
     rows=[item.model_dump() for item in payload.candles]
     daily=[item.model_dump() for item in payload.daily_candles]
     analysis=analyse(rows,daily)
@@ -236,9 +217,9 @@ def central_market_update(payload: MarketUpdate, x_central_bridge_token: str | N
     return {"accepted":True,"key":key,"received_at":received}
 
 @app.post("/v1/central/market/specs")
-def central_market_specs(payload: BrokerSymbolSpec, x_central_bridge_token: str | None = Header(default=None)):
+def central_market_specs(payload: BrokerSymbolSpec, x_central_bridge_code: str | None = Header(default=None)):
     global CENTRAL_FEED_LAST_SEEN
-    resolve_central_bridge_user(x_central_bridge_token)
+    resolve_central_bridge_user(x_central_bridge_code)
     if payload.contract_size<=0 or payload.tick_size<0 or payload.tick_value<0:
         raise HTTPException(400,"Invalid MT5 symbol specification")
     received=datetime.now(timezone.utc).isoformat()
