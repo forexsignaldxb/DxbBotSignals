@@ -108,6 +108,43 @@ TD_COMMODITIES = {"COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT","CO
 TD_INTERVALS = {"M1":"1min","M5":"5min","M15":"15min","M30":"30min","H1":"1h","H4":"4h","D1":"1day","W1":"1week","MN1":"1month"}
 DAILY_PIVOT_CACHE: dict[str, tuple[float, dict[str, float]]] = {}
 
+LIVE_PRICE_CACHE: dict[str, tuple[float, float]] = {}
+
+@app.get("/v1/market/external-price")
+def external_market_price(
+    symbol: str=Query(min_length=1,max_length=40),
+    authorization: str | None=Header(default=None)
+):
+    require_member(authorization)
+    if not TD_API_KEY:
+        raise HTTPException(503,"Live quote provider is not configured. Add TWELVE_DATA_API_KEY with the required market-data licence.")
+    requested=symbol.upper()
+    ticker=TD_SYMBOLS.get(requested)
+    if ticker is None and len(requested)==6 and requested.isalpha():
+        ticker=requested[:3]+"/"+requested[3:]
+    if ticker is None and requested in TD_COMMODITIES:
+        ticker=requested
+    if ticker is None:
+        raise HTTPException(400,"This instrument is not in the supported DXB market list.")
+    cached=LIVE_PRICE_CACHE.get(ticker)
+    if cached and time.time()-cached[0] < 3:
+        return {"symbol":ticker,"price":cached[1],"provider":"Twelve Data","cached":True,"updated_at":datetime.now(timezone.utc).isoformat()}
+    params=urllib.parse.urlencode({"symbol":ticker,"apikey":TD_API_KEY})
+    request=urllib.request.Request("https://api.twelvedata.com/price?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
+    try:
+        with urllib.request.urlopen(request,timeout=10) as response:
+            payload=json.loads(response.read().decode("utf-8"))
+    except Exception:
+        raise HTTPException(502,"Could not retrieve the latest market quote.")
+    try:
+        price=float(payload["price"])
+        if not price>0: raise ValueError("Invalid quote")
+    except (KeyError,TypeError,ValueError):
+        raise HTTPException(502,payload.get("message","No live quote returned for this instrument."))
+    LIVE_PRICE_CACHE[ticker]=(time.time(),price)
+    return {"symbol":ticker,"price":price,"provider":"Twelve Data","cached":False,"updated_at":datetime.now(timezone.utc).isoformat()}
+
+
 @app.get("/v1/market/external-candles")
 def external_market_candles(
     symbol: str=Query(min_length=1,max_length=40),
