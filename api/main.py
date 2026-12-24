@@ -400,7 +400,7 @@ LIVE_PRICE_CACHE: dict[str, tuple[float, float]] = {}
 # consuming Twelve Data credits. Cached values are explicitly timestamped.
 EXTERNAL_CANDLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 TD_RATE_LIMITED_UNTIL = 0.0
-TD_RATE_LIMIT_BACKOFF_SECONDS = 60
+TD_RATE_LIMIT_BACKOFF_SECONDS = 90
 
 def td_cache_ttl(timeframe: str) -> int:
     return {"M1": 30, "M5": 60, "M15": 120, "M30": 180,
@@ -438,7 +438,7 @@ def external_market_price(
         raise HTTPException(400,"This instrument is not in the supported DXB market list.")
     cached=LIVE_PRICE_CACHE.get(ticker)
     now=time.time()
-    if cached and now-cached[0] < 15:
+    if cached and now-cached[0] < 60:
         return {"symbol":requested,"price":cached[1],"provider":"Twelve Data","bid":None,"ask":None,"spread":None,"cached":True,"updated_at":datetime.fromtimestamp(cached[0],timezone.utc).isoformat()}
     if now < TD_RATE_LIMITED_UNTIL:
         if cached and now-cached[0] < 300:
