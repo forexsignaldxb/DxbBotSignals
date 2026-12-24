@@ -294,18 +294,20 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       line.setData(points);
       state.lines.push(line);
     };
-    const addPrice=(price,title,color,style=2,width=1)=>{
+    const addPrice=(price,title,color,style=2,width=1,axisLabelVisible=true)=>{
       if(!Number.isFinite(Number(price)))return;
-      state.priceLines.push(candles.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible:true}));
+      state.priceLines.push(candles.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible}));
     };
     if(data.length){
       const ema=(period)=>{
         let value=null;
         return data.map((k,i)=>{value=value===null?k.close:(k.close*(2/(period+1))+value*(1-2/(period+1)));return {time:k.time,value};});
       };
-      addLine(ema(20),"#f59e0b",2); addLine(ema(200),"#e879f9",2);
+      // Dedicated, non-repeating palette for each moving-average / trend indicator.
+      addLine(ema(20),"#f59e0b",2,0);   // EMA 20 · amber solid
+      addLine(ema(200),"#a78bfa",2,1); // EMA 200 · violet dotted
       const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
-      addLine(sma(200),"#f472b6",2,2);
+      addLine(sma(200),"#38bdf8",2,2); // MA 200 · sky-blue dashed
       let atr=0,upper=0,lower=0,trend=1;
       const supertrend=data.map((k,i)=>{
         const prev=data[i-1],tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
@@ -316,18 +318,22 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
         if(k.close>upper)trend=1;else if(k.close<lower)trend=-1;
         return {time:k.time,value:trend===1?lower:upper};
       });
-      addLine(supertrend,"#34d399",2);
-      if(pivot)Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),key==="pp"?"#facc15":key.startsWith("r")?"#fb7185":"#34d399",2,key==="pp"?2:1));
+      addLine(supertrend,"#22c55e",2,3); // Supertrend · green large-dash
+      if(pivot){
+        const pivotColors={pp:"#facc15",r1:"#ef4444",r2:"#f97316",r3:"#ec4899",s1:"#14b8a6",s2:"#6366f1",s3:"#84cc16"};
+        Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1));
+      }
       const daily=dailyBars.length?dailyBars[dailyBars.length-1]:null;
       if(daily){
-        addPrice(daily.open,"Daily Open","#38bdf8",2,2);
-        addPrice(daily.high,"Daily High","#34d399",2,2);
-        addPrice(daily.low,"Daily Low","#fb7185",2,2);
-        addPrice(daily.close,"Daily Close","#facc15",2,2);
+        // Distinct hues and dash patterns; hide axis tags to avoid collisions.
+        addPrice(daily.open,"D-O","#e879f9",1,2,false);
+        addPrice(daily.high,"D-H","#06b6d4",2,2,false);
+        addPrice(daily.low,"D-L","#fb7185",3,2,false);
+        addPrice(daily.close,"D-C","#f8fafc",0,2,false);
       }
       if(!previewOnly){
-        detectLiquidityZones(bars).forEach(zone=>addPrice(zone.price,zone.name+" · "+zone.type,zone.type==="BSL"?"#14b8a6":"#f472b6",3,1));
-        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"MANUAL "+p.side+" ENTRY",p.side==="LONG"?"#38bdf8":"#f59e0b",2,2));
+        detectLiquidityZones(bars).forEach(zone=>addPrice(zone.price,zone.name+" · "+zone.type,zone.type==="BSL"?"#0ea5e9":"#d946ef",3,1));
+        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"MANUAL "+p.side+" ENTRY",p.side==="LONG"?"#fbbf24":"#a3e635",2,2));
       }
       instance.timeScale().fitContent();
     }
@@ -383,7 +389,19 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>RISK / REWARD</small><b style={{display:"block"}}>1 : {levels.rr.toFixed(2)}</b></div>
     </div>}
     {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (PPS) · Previous completed daily candle</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
-    {dailyBars.length>0&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Daily OHLC · Current D1 candle</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{[["OPEN",dailyBars[dailyBars.length-1].open],["HIGH",dailyBars[dailyBars.length-1].high],["LOW",dailyBars[dailyBars.length-1].low],["CLOSE",dailyBars[dailyBars.length-1].close]].map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k}: {Number(v).toFixed(pricePrecision)}</span>)}</div><small style={{display:"block",color:"#94a3b8",marginTop:8}}>Daily candle boundaries follow the market data provider or broker session, not necessarily UAE midnight.</small></div>}
+    <div style={{background:"#111827",padding:12,borderRadius:10,border:"1px solid #263244"}}>
+      <b>Chart indicator colour key</b>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:10,fontSize:12}}>
+        {[["EMA 20","#f59e0b"],["EMA 200","#a78bfa"],["MA 200","#38bdf8"],["Supertrend 2 / 200","#22c55e"],["Pivot PP","#facc15"],["Pivot R levels","#ef4444"],["Pivot S levels","#14b8a6"]].map(([label,color])=><span key={label} style={{display:"inline-flex",alignItems:"center",gap:6,color:"#cbd5e1"}}><i style={{display:"inline-block",width:18,height:3,background:color,borderRadius:3}}/>{label}</span>)}
+      </div>
+    </div>
+    {dailyBars.length>0&&<div style={{background:"#111827",padding:12,borderRadius:10,border:"1px solid #263244"}}>
+      <b>Daily OHLC · Current D1 candle</b>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:8,marginTop:10}}>
+        {[[ "HIGH",dailyBars[dailyBars.length-1].high,"#06b6d4","D-H · dashed"],["LOW",dailyBars[dailyBars.length-1].low,"#fb7185","D-L · long dash"],["OPEN",dailyBars[dailyBars.length-1].open,"#e879f9","D-O · dotted"],["CLOSE",dailyBars[dailyBars.length-1].close,"#f8fafc","D-C · solid"]].map(([k,v,color,style])=><div key={k} style={{background:"#0b1220",padding:9,borderRadius:8,borderLeft:"3px solid "+color,minWidth:0}}><small style={{display:"block",color,fontWeight:800}}>{k} · {style}</small><b style={{display:"block",fontSize:12,color:"#f8fafc",overflowWrap:"anywhere"}}>{Number(v).toFixed(pricePrecision)}</b></div>)}
+      </div>
+      <small style={{display:"block",color:"#94a3b8",marginTop:8}}>Daily candle boundaries follow the market data provider or broker session, not necessarily UAE midnight. OHLC right-axis labels are hidden to avoid collisions; each level is identified by its unique colour and line style, with exact values shown above.</small>
+    </div>}
     <div style={{fontSize:12,color:"#94a3b8"}}>Automatic levels are analytical estimates, not guaranteed entries or safe trades. Confirm spread, volatility and broker pricing before acting.</div>
   </div>;
 }
