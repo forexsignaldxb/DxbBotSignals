@@ -144,7 +144,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       </div>}
       {expiresAt&&secondsLeft>0&&<div role="status" style={{marginTop:12,padding:12,border:"1px solid #854d0e",borderRadius:9,background:"#241b0b",color:"#fcd34d",fontWeight:800}}>
         TOKEN EXPIRES IN {String(Math.floor(secondsLeft/60)).padStart(2,"0")}:{String(secondsLeft%60).padStart(2,"0")}
-        <div style={{...muted,fontWeight:400,marginTop:4}}>Expiry is enforced by the server. Refreshing this page does not restart the 10-minute period.</div>
+        <div style={{...muted,fontWeight:400,marginTop:4}}>Expiry is enforced by the server. Refreshing this page does not restart the 10-minute period. When it expires, replace DXB_BRIDGE_TOKEN in your Windows .env file with a newly generated token and restart personal_agent.py.</div>
       </div>}
       {!token&&!expiresAt&&<p style={{...muted,marginTop:12}}>No active personal token is available. Generate a new code when you are ready to connect MT5.</p>}
     </section>
