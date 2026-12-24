@@ -183,7 +183,7 @@ function LiquidityZones({bars,symbol}) {
 }
 
 export default function MarketChart({api,token,symbol,timeframe,previewOnly=false}) {
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -269,7 +269,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     async function startChart(){
       try {
         library=await import("lightweight-charts");
-        window.__dxbLightweightLineSeries=library.LineSeries;
+        
         if(!alive || !host.current) return;
         instance=library.createChart(host.current,{
           width:host.current.clientWidth,
@@ -289,7 +289,8 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
           priceFormat:{type:"volume"},priceScaleId:"volume",lastValueVisible:false,priceLineVisible:false
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
-        chart.current={instance,candles,volume,lines:[],priceLines:[]};
+        chart.current={instance,candles,volume,LineSeries:library.LineSeries,lines:[],priceLines:[]};
+        setChartReady(true);
         ro=new ResizeObserver(()=>{if(host.current)instance.applyOptions({width:host.current.clientWidth,height:host.current.clientHeight});});
         ro.observe(host.current);
         if(bars.length) instance.timeScale().fitContent();
@@ -303,12 +304,13 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       if(ro)ro.disconnect();
       if(instance)instance.remove();
       chart.current=null;
+      setChartReady(false);
     };
   },[symbol,timeframe,previewOnly]);
   useEffect(()=>{
     const state=chart.current;
     if(!state)return;
-    const {instance,candles,volume}=state;
+    const {instance,candles,volume,LineSeries}=state;
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
       .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
@@ -321,13 +323,10 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
     state.priceLines=[];
     const addLine=(points,color,width=1,style=0)=>{
       if(!points.length)return;
-      const line=instance.addSeries(libraryLineSeries(),{color,lineWidth:width,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+      const line=instance.addSeries(LineSeries,{color,lineWidth:width,lineStyle:style,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
       line.setData(points);
       state.lines.push(line);
     };
-    function libraryLineSeries(){
-      return window.__dxbLightweightLineSeries;
-    }
     const addPrice=(price,title,color,style=2,width=1)=>{
       if(!Number.isFinite(Number(price)))return;
       state.priceLines.push(candles.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible:true}));
@@ -355,7 +354,7 @@ export default function MarketChart({api,token,symbol,timeframe,previewOnly=fals
       }
       instance.timeScale().fitContent();
     }
-  },[bars,pivot,timeframe,manualPositions,symbol,previewOnly]);
+  },[bars,pivot,timeframe,manualPositions,symbol,previewOnly,chartReady]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
     <div style={{height:390,minHeight:320,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
