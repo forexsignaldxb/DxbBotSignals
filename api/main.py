@@ -141,6 +141,20 @@ def require_active_account(authorization: str | None):
         raise HTTPException(403, "Account is not active")
     return uid
 
+def require_admin(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401,"Sign in to access the private market feed")
+    token=authorization.split(" ",1)[1].strip()
+    user=supabase_get("/auth/v1/user",token)
+    uid=user.get("id")
+    if not uid or (user.get("email") or "").lower() != "arshxdxb@gmail.com":
+        raise HTTPException(403,"Private market data is restricted to the owner account")
+    q=urllib.parse.urlencode({"id":"eq."+uid,"select":"role,account_status","limit":"1"})
+    profiles=supabase_get("/rest/v1/profiles?"+q,token)
+    if not profiles or profiles[0].get("account_status")!="active" or profiles[0].get("role")!="admin":
+        raise HTTPException(403,"Owner admin access is required")
+    return uid
+
 def require_member(authorization: str | None):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401,"Sign in and subscribe to access signals")
@@ -259,7 +273,8 @@ def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=
 
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
-MARKET_DATA_REDISTRIBUTION_ENABLED = os.getenv("MARKET_DATA_REDISTRIBUTION_ENABLED", "false").strip().lower() == "true"
+MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
+# External redistribution remains disabled; the internal feed is owner-only.
 TD_SYMBOLS = {
     "GOLD":"XAU/USD", "XAUUSD":"XAU/USD", "XAUEUR":"XAU/EUR",
     "SILVER":"XAG/USD", "XAGUSD":"XAG/USD",
@@ -291,8 +306,8 @@ def external_market_price(
             bid=float(spec["bid"]); ask=float(spec["ask"])
             return {"symbol":requested,"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
                     "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
-    if not MARKET_DATA_REDISTRIBUTION_ENABLED:
-        raise HTTPException(503,"Independent market data is not enabled. The data provider's commercial redistribution/display licence must be confirmed first.")
+    if not MARKET_DATA_INTERNAL_DISPLAY_ENABLED:
+        raise HTTPException(503,"Private independent market data is not enabled.")
     if not TD_API_KEY:
         raise HTTPException(503,"Independent market data provider API key is not configured.")
     ticker=TD_SYMBOLS.get(requested)
@@ -405,9 +420,9 @@ def external_market_candles(
     timeframe: str=Query(min_length=1,max_length=12),
     authorization: str | None=Header(default=None)
 ):
-    require_member(authorization)
-    if not MARKET_DATA_REDISTRIBUTION_ENABLED:
-        raise HTTPException(503,"Independent market data is not enabled. Confirm the provider commercial redistribution/display licence before enabling it.")
+    require_admin(authorization)
+    if not MARKET_DATA_INTERNAL_DISPLAY_ENABLED:
+        raise HTTPException(503,"Private independent market data is not enabled.")
     if not TD_API_KEY:
         raise HTTPException(503,"Independent market data provider API key is not configured.")
     requested=symbol.upper()
