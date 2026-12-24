@@ -295,6 +295,63 @@ except (TypeError, ValueError, json.JSONDecodeError):
     FXCM_OFFER_IDS = {}
 FXCM_PERIODS = {"M1":"m1","M5":"m5","M15":"m15","M30":"m30",
                 "H1":"H1","H4":"H4","D1":"D1","W1":"W1","MN1":"M1"}
+OANDA_ACCESS_TOKEN = os.getenv("OANDA_ACCESS_TOKEN", "").strip()
+OANDA_API_BASE = os.getenv("OANDA_API_BASE", "https://api-fxtrade.oanda.com").rstrip("/")
+OANDA_INSTRUMENTS = {
+    "GOLD":"XAU_USD", "XAUUSD":"XAU_USD", "EURUSD":"EUR_USD",
+    "GBPUSD":"GBP_USD", "USDJPY":"USD_JPY", "AUDUSD":"AUD_USD",
+    "USDCAD":"USD_CAD", "USDCHF":"USD_CHF", "NZDUSD":"NZD_USD"
+}
+OANDA_GRANULARITIES = {"M1":"M1","M5":"M5","M15":"M15","M30":"M30",
+                       "H1":"H1","H4":"H4","D1":"D","W1":"W","MN1":"M"}
+
+def oanda_fetch_candles(instrument: str, granularity: str, count: int = 500) -> list[dict[str, Any]]:
+    params = urllib.parse.urlencode({"price":"M","granularity":granularity,"count":str(count)})
+    url = f"{OANDA_API_BASE}/v3/instruments/{urllib.parse.quote(instrument, safe='_')}/candles?{params}"
+    req = urllib.request.Request(url, headers={
+        "Authorization":"Bearer "+OANDA_ACCESS_TOKEN,
+        "Accept":"application/json",
+        "User-Agent":"DXB-BOT-SIGNALS/1.0"
+    })
+    with urllib.request.urlopen(req, timeout=15) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    rows=[]
+    for item in payload.get("candles", []):
+        try:
+            mid=item["mid"]
+            stamp=datetime.fromisoformat(item["time"].replace("Z","+00:00"))
+            rows.append({"timestamp":int(stamp.timestamp()*1000),"open":float(mid["o"]),
+                         "high":float(mid["h"]),"low":float(mid["l"]),
+                         "close":float(mid["c"]),"volume":float(item.get("volume",0))})
+        except (KeyError,TypeError,ValueError):
+            continue
+    return rows
+
+def oanda_market_result(requested: str, timeframe: str, instrument: str) -> dict[str, Any]:
+    candles=oanda_fetch_candles(instrument,OANDA_GRANULARITIES[timeframe])
+    if not candles:
+        raise ValueError("OANDA returned no candles for this symbol/timeframe")
+    daily=oanda_fetch_candles(instrument,"D",3) if timeframe!="D1" else candles[-3:]
+    pivot=None
+    if len(daily)>=2:
+        previous=daily[-2]
+        dh,dl,dc=previous["high"],previous["low"],previous["close"]
+        pp=(dh+dl+dc)/3
+        pivot={"pp":pp,"r1":2*pp-dl,"s1":2*pp-dh,"r2":pp+(dh-dl),"s2":pp-(dh-dl)}
+    analysis_rows=[{"time":int(c["timestamp"]/1000),"open":c["open"],"high":c["high"],
+                    "low":c["low"],"close":c["close"],"tick_volume":c.get("volume",0)} for c in candles]
+    daily_rows=[{"time":int(c["timestamp"]/1000),"open":c["open"],"high":c["high"],
+                 "low":c["low"],"close":c["close"],"tick_volume":c.get("volume",0)} for c in daily]
+    market_analysis=analyse(analysis_rows,daily_rows) if len(analysis_rows)>=60 else {
+        "signal":"HOLD","trend":"INSUFFICIENT_DATA",
+        "warning":"At least 60 candles are required for the baseline signal rules."
+    }
+    market_analysis["provider"]="OANDA"
+    market_analysis["price_basis"]="OANDA midpoint candles; not XM execution prices"
+    return {"symbol":requested,"timeframe":timeframe,"provider":"OANDA","candles":candles,
+            "count":len(candles),"pivot_points":pivot,"analysis":market_analysis,
+            "updated_at":datetime.now(timezone.utc).isoformat(),"cached":False}
+
 
 def fxcm_fetch_candles(offer_id: int, period: str, limit: int = 500) -> list[dict[str, Any]]:
     params = urllib.parse.urlencode({"num": str(min(max(limit, 1), 10000))})
@@ -528,8 +585,18 @@ def external_market_candles(
             logging.warning("FXCM candle provider HTTP error: status=%s reason=%s", exc.code, exc.reason)
         except Exception as exc:
             logging.warning("FXCM candle provider unavailable: %s", type(exc).__name__)
+    oanda_instrument=OANDA_INSTRUMENTS.get(requested)
+    if oanda_instrument is None and len(requested)==6 and requested.isalpha():
+        oanda_instrument=requested[:3]+"_"+requested[3:]
+    if OANDA_ACCESS_TOKEN and oanda_instrument and timeframe.upper() in OANDA_GRANULARITIES:
+        try:
+            return oanda_market_result(requested,timeframe.upper(),oanda_instrument)
+        except urllib.error.HTTPError as exc:
+            logging.warning("OANDA candle provider HTTP error: status=%s reason=%s",exc.code,exc.reason)
+        except Exception as exc:
+            logging.warning("OANDA candle provider unavailable: %s",type(exc).__name__)
     if not TD_API_KEY:
-        raise HTTPException(503,"No configured backup provider is currently available. Configure FXCM credentials/offer IDs or Twelve Data.")
+        raise HTTPException(503,"No configured backup provider is currently available. Configure FXCM credentials/offer IDs, OANDA credentials, or Twelve Data.")
     ticker=TD_SYMBOLS.get(requested)
     if ticker is None and len(requested)==6 and requested.isalpha():
         # Standard major/minor FX pair, e.g. EURGBP -> EUR/GBP.
