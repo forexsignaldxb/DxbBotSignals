@@ -7,7 +7,7 @@ let customIndicatorsReady = false;
 function registerCustomIndicators(registerIndicator) {
   if (customIndicatorsReady) return;
   registerIndicator({
-    name: "DXB_SUPERTREND", shortName: "Supertrend", series: "price", calcParams: [10, 3],
+    name: "DXB_SUPERTREND", shortName: "Supertrend", series: "price", calcParams: [2, 200],
     figures: [{ key: "up", title: "ST Up: ", type: "line" }, { key: "down", title: "ST Down: ", type: "line" }],
     calc: (list, indicator) => {
       const period=Number(indicator.calcParams?.[0]||10), mult=Number(indicator.calcParams?.[1]||3), out={};
