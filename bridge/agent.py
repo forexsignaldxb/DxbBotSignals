@@ -40,6 +40,8 @@ def classify_symbol(info):
     return None
 
 
+FOREX_ACTIVITY = {}
+
 def forex_tick_volume(info, lookback_bars=288):
     """Sum recent completed M5 tick volume as a broker-relative activity proxy."""
     name = str(getattr(info, "name", "") or "")
@@ -50,6 +52,7 @@ def forex_tick_volume(info, lookback_bars=288):
 
 
 def discover_symbols():
+    global FOREX_ACTIVITY
     found = mt5.symbols_get()
     if found is None:
         logging.warning("Could not retrieve MT5 symbol catalogue: %s", mt5.last_error())
@@ -64,29 +67,26 @@ def discover_symbols():
         if not mt5.symbol_select(name, True):
             logging.warning("Could not enable MT5 symbol %s: %s", name, mt5.last_error())
             continue
-        activity = forex_tick_volume(info) if category == "Forex" else None
+        activity = forex_tick_volume(info) if category == "Forex" else 0
         candidates.append((name, category, activity))
-        if category == "Forex" and activity and activity > 0:
+        if category == "Forex" and activity > 0:
             forex_activity.append(activity)
 
-    # Keep Forex pairs at or above the median recent M5 tick activity
-    # among the broker's available major/minor pairs. This adapts to each broker.
+    # Keep every eligible major/minor pair visible. Preferred means at or
+    # above the median M5 tick activity across this broker's available pairs.
     forex_floor = sorted(forex_activity)[len(forex_activity) // 2] if forex_activity else 0
-    selected = []
-    kept_forex = 0
-    filtered_forex = 0
-    for name, category, activity in candidates:
-        if category == "Forex":
-            if not activity or activity < forex_floor:
-                filtered_forex += 1
-                continue
-            kept_forex += 1
-        selected.append((name, category))
+    FOREX_ACTIVITY = {
+        name: {"tick_volume_24h": activity,
+               "liquidity_preferred": bool(activity > 0 and activity >= forex_floor)}
+        for name, category, activity in candidates if category == "Forex"
+    }
+    selected = [(name, category) for name, category, activity in candidates]
+    preferred_count = sum(1 for item in FOREX_ACTIVITY.values() if item["liquidity_preferred"])
     logging.info(
-        "Discovered %s eligible instruments: %s high-activity Forex pairs "
-        "(median 24h M5 tick-volume floor=%s; filtered=%s), plus Metals, Commodities and Indices. "
-        "Stocks and crypto excluded.",
-        len(selected), kept_forex, forex_floor, filtered_forex
+        "Discovered %s eligible MT5 instruments; Forex=%s (preferred/high activity=%s; "
+        "median 24h M5 tick-volume threshold=%s), plus Metals, Commodities and Indices. "
+        "All eligible major/minor Forex pairs remain visible; stocks and crypto excluded.",
+        len(selected), len(FOREX_ACTIVITY), preferred_count, forex_floor
     )
     return selected
 
@@ -151,6 +151,8 @@ def main():
                         "symbol": symbol,
                         "broker": broker_name,
                         "category": category,
+                        "tick_volume_24h": int(FOREX_ACTIVITY.get(symbol, {}).get("tick_volume_24h", 0)),
+                        "liquidity_preferred": bool(FOREX_ACTIVITY.get(symbol, {}).get("liquidity_preferred", False)) if category == "Forex" else False,
                         "description": str(getattr(info, "description", "") or ""),
                         "path": str(getattr(info, "path", "") or ""),
                         "contract_size": float(getattr(info, "trade_contract_size", 0) or 0),
