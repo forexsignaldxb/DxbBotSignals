@@ -103,6 +103,76 @@ function analyseLevels(bars) {
   return {direction:bullish?"LONG BIAS":"SHORT BIAS",entry,stop,target,rr:risk?reward/risk:0,fib,high,low,atr,tr};
 }
 
+
+function detectLiquidityZones(bars) {
+  if (!Array.isArray(bars) || bars.length < 20) return [];
+  const current=bars[bars.length-1].close;
+  const recent=bars.slice(-100);
+  const zones=[];
+  const tolerance=Math.max((Math.max(...recent.map(x=>x.high))-Math.min(...recent.map(x=>x.low)))*0.0008, current*0.00003);
+  const add=(name,price,type,detail)=>{
+    if(!Number.isFinite(price)||price<=0)return;
+    const swept=type==="BSL" ? recent.slice(0,-1).some(x=>x.high>=price) && current<price
+      : recent.slice(0,-1).some(x=>x.low<=price) && current>price;
+    zones.push({name,price,type,detail,swept,distance:price-current});
+  };
+  const prior=bars.slice(0,-1);
+  const daily=prior.slice(-24), weekly=prior.slice(-120);
+  if(daily.length) {
+    add("Previous day high",Math.max(...daily.map(x=>x.high)),"BSL","Prior 24 bars");
+    add("Previous day low",Math.min(...daily.map(x=>x.low)),"SSL","Prior 24 bars");
+  }
+  if(weekly.length) {
+    add("Previous week high",Math.max(...weekly.map(x=>x.high)),"BSL","Prior 120 bars");
+    add("Previous week low",Math.min(...weekly.map(x=>x.low)),"SSL","Prior 120 bars");
+  }
+  const highs=[],lows=[];
+  for(let i=Math.max(2,recent.length-80);i<recent.length-2;i++){
+    const k=recent[i];
+    if(k.high>recent[i-1].high&&k.high>recent[i-2].high&&k.high>=recent[i+1].high&&k.high>=recent[i+2].high)highs.push(k.high);
+    if(k.low<recent[i-1].low&&k.low<recent[i-2].low&&k.low<=recent[i+1].low&&k.low<=recent[i+2].low)lows.push(k.low);
+  }
+  const clusters=(values)=>{
+    const sorted=[...values].sort((a,b)=>a-b),groups=[];
+    sorted.forEach(v=>{let g=groups.find(x=>Math.abs(x.mean-v)<=tolerance);if(!g)groups.push(g={values:[],mean:v});g.values.push(v);g.mean=g.values.reduce((a,b)=>a+b,0)/g.values.length;});
+    return groups.filter(g=>g.values.length>=2).sort((a,b)=>Math.abs(a.mean-current)-Math.abs(b.mean-current)).slice(0,3);
+  };
+  clusters(highs).forEach(g=>add("Equal highs",g.mean,"BSL",g.values.length+" swing highs clustered"));
+  clusters(lows).forEach(g=>add("Equal lows",g.mean,"SSL",g.values.length+" swing lows clustered"));
+  return zones.sort((a,b)=>Math.abs(a.distance)-Math.abs(b.distance)).slice(0,10);
+}
+
+function LiquidityZones({bars,symbol}) {
+  const zones=detectLiquidityZones(bars);
+  const last=bars[bars.length-1];
+  const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision});
+  return <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+      <b style={{fontSize:16}}>Liquidity zones · {symbol}</b>
+      <span style={{fontSize:11,color:"#94a3b8"}}>{last?"Current price "+fmt(last.close):"Waiting for candles"}</span>
+    </div>
+    {!zones.length?<p style={{fontSize:12,color:"#94a3b8"}}>Not enough candle history to detect liquidity zones.</p>:<>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:12}}>
+        {["BSL","SSL"].map(type=>{const count=zones.filter(z=>z.type===type).length;return <div key={type} style={{background:type==="BSL"?"#0b241d":"#2a151b",padding:10,borderRadius:8}}><small style={{color:type==="BSL"?"#86efac":"#fda4af"}}>{type==="BSL"?"BUY-SIDE LIQUIDITY":"SELL-SIDE LIQUIDITY"}</small><b style={{display:"block",fontSize:20,color:type==="BSL"?"#34d399":"#fb7185"}}>{count} levels</b></div>;})}
+      </div>
+      <div style={{overflowX:"auto",marginTop:12}}>
+        <table style={{width:"100%",minWidth:540,borderCollapse:"collapse",fontSize:12}}>
+          <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Liquidity zone","Side","Price level","Distance","Status"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
+          <tbody>{zones.map((z,i)=><tr key={z.name+i}>
+            <td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{z.name}<div style={{color:"#64748b",fontSize:10}}>{z.detail}</div></td>
+            <td style={{padding:"10px 7px",color:z.type==="BSL"?"#34d399":"#fb7185",fontWeight:700,borderBottom:"1px solid #263244"}}>{z.type}</td>
+            <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{fmt(z.price)}</td>
+            <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{z.distance>=0?"+":""}{fmt(z.distance)}</td>
+            <td style={{padding:"10px 7px",borderBottom:"1px solid #263244",color:z.swept?"#fbbf24":"#94a3b8"}}>{z.swept?"Swept / reclaimed":Math.abs(z.distance)<Math.abs(last.close)*0.0005?"Nearby":"Untouched"}</td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+      <p style={{fontSize:11,color:"#94a3b8",marginBottom:0}}>Estimated liquidity areas derived from recent swing highs/lows and previous-period extremes. These are not actual broker stop orders or consolidated order-book data. Updates with the selected chart timeframe.</p>
+    </>}
+  </div>;
+}
+
 export default function MarketChart({api,token,symbol,timeframe}) {
   const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), fvgOverlayIds=useRef([]), [bars,setBars]=useState([]), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to independent market feed…"), [expanded,setExpanded]=useState(false);
   const levels=analyseLevels(bars);
@@ -208,6 +278,7 @@ export default function MarketChart({api,token,symbol,timeframe}) {
     </div>
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Independent feed, not MT5. Prices may differ from your broker.</div>
+    <LiquidityZones bars={bars} symbol={symbol}/>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>SUGGESTED ENTRY</small><b style={{display:"block"}}>{levels.entry.toFixed(5)}</b></div>
