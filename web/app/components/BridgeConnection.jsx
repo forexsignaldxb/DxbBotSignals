@@ -133,7 +133,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
 
     <section style={panel}>
       <h3 style={{margin:"0 0 8px",fontSize:17}}>01 · Generate your private connection token</h3>
-      <p style={muted}>Only one active token is allowed per DXB account. Each token expires automatically after 10 minutes. Generating a replacement invalidates the previous token. The full token is shown once; the database stores only its hash.</p>
+      <p style={muted}>Only one active token is allowed per DXB account. Each token expires 10 minutes after generation. Signing out does not revoke or extend it; signing back in shows its remaining time. Generating a replacement invalidates the previous token. The full token is shown once; the database stores only its hash.</p>
       <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12}}>
         <button disabled={busy} style={button} onClick={generate}>{busy?"Please wait…":"Generate personal bridge token"}</button>
         <button disabled={busy} style={secondary} onClick={revoke}>Revoke token</button>
