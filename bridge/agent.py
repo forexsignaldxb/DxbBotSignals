@@ -10,10 +10,9 @@ BRIDGE_CODE = os.getenv("DXB_CENTRAL_BRIDGE_CODE", "").strip()
 ALL_SYMBOLS = os.getenv("ALL_SYMBOLS", "true").strip().lower() == "true"
 SYMBOL_REFRESH_SECONDS = int(os.getenv("SYMBOL_REFRESH_SECONDS", "300"))
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
-ENERGY_WORDS = ("oil", "energy", "brent", "crude", "gas", "natural gas")
 CRYPTO_WORDS = ("crypto", "cryptocurrency", "bitcoin", "ethereum", "digital assets")
 CRYPTO_BASES = {"BTC","XBT","ETH","XRP","SOL","ADA","DOGE","LTC","BCH","DOT","AVAX","LINK","XLM","TRX","BNB","TON","SHIB","ETC","NEAR","ATOM","UNI","APT","FIL","ICP","SUI"}
-METAL_WORDS = ("metal", "gold", "silver", "platinum", "palladium")
+METAL_WORDS = ("gold", "silver")
 INDEX_WORDS = ("index", "indices", "us30", "wall street", "nas100", "nasdaq", "ustec", "spx", "sp500", "s&p", "ger40", "ger30", "dax", "de40", "uk100", "ftse", "jp225", "japan225", "hk50", "china50", "aus200", "french40", "eu50", "stoxx", "swiss20")
 
 def classify_symbol(info):
@@ -33,17 +32,12 @@ def classify_symbol(info):
     crypto_pair = (base in CRYPTO_BASES and quote in {"USD","USDT","EUR","GBP","BTC","ETH"}) or any(upper_name.startswith(asset) for asset in CRYPTO_BASES)
     if any(word in combined for word in CRYPTO_WORDS) or "crypto" in path.lower() or crypto_pair:
         return "Crypto"
-    # Keep only FX, metals, commodities (including energy CFDs), indices, and crypto.
-    if any(word in combined for word in INDEX_WORDS):
-        return "Indices"
-    if any(word in combined for word in METAL_WORDS) or upper_name.startswith(("XAU","XAG","XPT","XPD")):
+    # DXB scope: forex, crypto, gold and silver only.
+    if any(word in combined for word in METAL_WORDS) or upper_name.startswith(("XAU","XAG")):
         return "Metals"
-    if any(word in combined for word in ENERGY_WORDS) or any(word in path.lower() for word in ("commodity","commodities","agriculture")):
-        return "Commodities"
     base = str(getattr(info, "currency_base", "") or "").upper()
     profit = str(getattr(info, "currency_profit", "") or "").upper()
-    major_minor_currencies = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
-    if base in major_minor_currencies and profit in major_minor_currencies and base != profit:
+    if len(base) == 3 and base.isalpha() and len(profit) == 3 and profit.isalpha() and base != profit:
         return "Forex"
     return None
 
@@ -92,8 +86,8 @@ def discover_symbols():
     preferred_count = sum(1 for item in FOREX_ACTIVITY.values() if item["liquidity_preferred"])
     logging.info(
         "Discovered %s eligible MT5 instruments; Forex=%s (preferred/high activity=%s; "
-        "median 24h M5 tick-volume threshold=%s), plus Metals, Commodities and Indices. "
-        "All eligible major/minor Forex pairs remain visible; stocks/shares excluded.",
+        "median 24h M5 tick-volume threshold=%s), plus Metals (Gold/Silver) and Crypto. "
+        "Other commodities, indices and stocks/shares are excluded.",
         len(selected), len(FOREX_ACTIVITY), preferred_count, forex_floor
     )
     return selected
