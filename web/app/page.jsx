@@ -88,6 +88,39 @@ function MiniClip({kind,title,caption}) {
   </div>;
 }
 
+function BidAskPrices({api,token,symbol}) {
+  const [quote,setQuote]=useState(null),[status,setStatus]=useState("Loading reference quote…"),[updated,setUpdated]=useState(null);
+  useEffect(()=>{
+    if(!api||!token||!symbol){setStatus("Sign in to load market prices.");return;}
+    let active=true;
+    async function load(){
+      try{
+        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(symbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const body=await response.json();
+        if(!response.ok)throw new Error(body.detail||"Quote unavailable");
+        if(!(Number(body.bid)>0&&Number(body.ask)>=Number(body.bid)))throw new Error("Provider returned an invalid Bid/Ask quote.");
+        if(active){setQuote(body);setUpdated(new Date(body.updated_at||Date.now()));setStatus("SiftingIO reference quote · refreshes every 5 seconds");}
+      }catch(e){if(active)setStatus(e.message||"Quote unavailable. The market may be closed or this feed may not be enabled.");}
+    }
+    load();const timer=setInterval(load,5000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[api,token,symbol]);
+  const precision=symbol.includes("JPY")?3:(/BTC|ETH/.test(symbol)?2:5);
+  const card={background:"linear-gradient(145deg,#111d2d,#0a1422)",border:"1px solid #2b4057",borderRadius:16,padding:20,minWidth:0};
+  return <section style={{display:"grid",gap:14}}>
+    <div style={{...card,display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
+      <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:850,letterSpacing:2}}>MARKET QUOTE BOARD</div><h2 style={{fontSize:22,margin:"7px 0 4px"}}>{symbol} · Bid / Ask</h2><p style={{...muted,margin:0}}>Aggregated SiftingIO reference prices. These are not executable broker quotes.</p></div>
+      <span style={{fontSize:12,color:quote?"#34d399":"#fbbf24",border:"1px solid #34465d",padding:"8px 11px",borderRadius:20}}>{quote?"QUOTE RECEIVED":"WAITING FOR QUOTE"}</span>
+    </div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
+      <div style={card}><div style={{color:"#fb7185",fontSize:12,fontWeight:800,letterSpacing:1}}>BID PRICE</div><div style={{fontSize:"clamp(25px,4vw,34px)",fontWeight:850,marginTop:12,fontVariantNumeric:"tabular-nums"}}>{quote?Number(quote.bid).toFixed(precision):"—"}</div><div style={muted}>Sell-side reference</div></div>
+      <div style={card}><div style={{color:"#34d399",fontSize:12,fontWeight:800,letterSpacing:1}}>ASK PRICE</div><div style={{fontSize:"clamp(25px,4vw,34px)",fontWeight:850,marginTop:12,fontVariantNumeric:"tabular-nums"}}>{quote?Number(quote.ask).toFixed(precision):"—"}</div><div style={muted}>Buy-side reference</div></div>
+      <div style={card}><div style={{color:"#facc15",fontSize:12,fontWeight:800,letterSpacing:1}}>SPREAD</div><div style={{fontSize:"clamp(25px,4vw,34px)",fontWeight:850,marginTop:12,fontVariantNumeric:"tabular-nums"}}>{quote?Number(quote.ask-quote.bid).toFixed(precision):"—"}</div><div style={muted}>Ask minus Bid</div></div>
+    </div>
+    <div style={card}><b style={{fontSize:14}}>Quote status</b><p style={{...muted,margin:"8px 0"}}>{status}</p><div style={{...muted,fontSize:11}}>Instrument: {symbol} · Provider: SiftingIO · {updated?"Provider timestamp: "+updated.toLocaleString():"No quote timestamp available"}</div><p style={{...muted,fontSize:11,marginBottom:0}}>When the market is closed or a symbol feed is unavailable, the values may remain blank or show the provider's last available quote. Broker execution prices can differ.</p></div>
+  </section>;
+}
+
 export default function Home() {
   const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[accountLoading,setAccountLoading]=useState(true);
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
@@ -312,7 +345,7 @@ export default function Home() {
   const nav=allowed
     ? [["dashboard","Dashboard"],["charts","Live charts"],["calculator","P/L calculator"],["signals","Signals"],["subscription","Subscription"],["payments","Payments"]]
     : [["dashboard","Dashboard"],["charts","Basic chart"],["subscription","Subscribe"]];
-  nav.push(["bridge","My MT5 Bridge"]);
+  nav.push(["prices","Bid / Ask Prices"],["bridge","My MT5 Bridge"]);
   if(profile?.role==="admin")nav.push(["central","Central MT5 Feed"],["admin","Admin panel"]);
   const title={fontSize:20,margin:"0 0 14px"};
   return <main style={{maxWidth:1440,minHeight:"100vh",margin:"0 auto",padding:"22px clamp(12px,2.4vw,32px) 64px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(14,165,233,.09),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.06),transparent 28%)"}}>
@@ -363,7 +396,7 @@ export default function Home() {
     </div>:!profile?<section style={panel}>{accountLoading?"Loading your account…":(error||"Account details could not be loaded. Please sign out and sign in again.")}<div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap"}}><button style={{...button,opacity:accountLoading?0.65:1}} disabled={accountLoading} onClick={()=>{if(session)load(session);else bad(new Error("Your sign-in session is missing. Please sign out and sign in again."));}}>{accountLoading?"Retrying…":"Retry account loading"}</button><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div></section>:<>
       <nav aria-label="Workspace navigation" role="tablist" style={{display:"flex",gap:9,overflowX:"auto",padding:"10px",marginBottom:18,border:"1px solid #26384d",borderRadius:16,background:"rgba(8,15,27,.9)",boxShadow:"0 10px 28px rgba(0,0,0,.16)",scrollbarWidth:"thin"}}>{nav.map(([id,label])=><button role="tab" aria-selected={tab===id} key={id} onClick={()=>setTab(id)} style={{whiteSpace:"nowrap",flex:"0 0 auto",border:"1px solid "+(tab===id?"#0ea5e9":"#26384d"),background:tab===id?"linear-gradient(135deg,rgba(14,165,233,.22),rgba(15,118,110,.16))":"#0d1726",color:tab===id?"#bae6fd":"#a8b7c9",borderRadius:11,padding:"11px 15px",fontSize:13,fontWeight:tab===id?850:650,cursor:"pointer",boxShadow:tab===id?"inset 0 0 0 1px rgba(56,189,248,.12)":"none"}}>{label}</button>)}</nav>
       {tab==="dashboard"&&<><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12,marginBottom:14}}><div style={panel}><div style={muted}>ACCOUNT</div><b>{profile.role==="admin"?"Administrator":"Member"}</b><div style={muted}>{profile.email}</div></div><div style={panel}><div style={muted}>SUBSCRIPTION</div><b style={{color:subscription?"#34d399":"#fbbf24"}}>{activeName}</b><div style={muted}>{subscription?<>Expires {new Date(subscription.expires_at).toLocaleString()}{subscription.plans?.code==="trial24h"&&<div style={{color:"#fbbf24",fontWeight:700,marginTop:5}}>Trial time left: {remainingLabel}</div>}</>:"Free chart access only · subscribe to unlock advanced tools."}</div></div><div style={panel}><div style={muted}>PAYMENT REQUESTS</div><b>{payments.length}</b><div style={muted}>Submitted bank transfers</div></div></div><section style={panel}><h2 style={title}>Welcome to DXB BOT SIGNALS</h2><p style={muted}>{allowed?"Your subscription unlocks the complete charting and analysis workspace.":"Your free access includes a basic chart only. Indicators, signals and advanced tools are locked until you subscribe."} This platform does not place trades.</p><button style={button} onClick={()=>setTab(allowed?"charts":"subscription")}>{allowed?"Open live charts":"Unlock advanced charting"}</button></section></>}
-      {tab==="bridge"&&<BridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
+      {tab==="prices"&&<BidAskPrices api={API} token={session.access_token} symbol={symbol}/>}\n      {tab==="bridge"&&<BridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
       {tab==="central"&&profile?.role==="admin"&&<CentralBridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
       {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstrumentGroups.map(group=><optgroup key={group.category} label={group.category}>{group.items.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol}{x.display_name&&x.display_name!==x.symbol?" · "+x.display_name:""}{x.provider==="SiftingIO"?" · SIFTINGIO":x.liveFeedAvailable?" · MT5 LIVE":""}{x.category==="Forex"?(x.liquidityPreferred?" · HIGH ACTIVITY":" · LOW ACTIVITY"):""}</option>)}</optgroup>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div><div style={{...muted,marginTop:10}}>Instrument directory and chart prices are supplied directly by SiftingIO. The MT5 bridge is not required for chart market data.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={selectedInstrument?.brokerSymbol||symbol} timeframe={timeframe} previewOnly={!allowed}/></div></section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
