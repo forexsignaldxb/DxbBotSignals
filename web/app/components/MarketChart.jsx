@@ -153,7 +153,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     setPositionEntry("");
   };
   useEffect(()=>{
-    if(previewOnly)return;
     let alive=true, timer=null;
     async function loadQuote(){
       try {
@@ -192,7 +191,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     return()=>{alive=false;clearInterval(timer);};
   },[api,token,symbol,previewOnly]);
   useEffect(()=>{
-    if(previewOnly)return;
     let alive=true,timer=null;
     async function loadXmQuote(){
       try {
@@ -355,6 +353,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     }
   },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,previewOnly,chartReady]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO BID · REFERENCE</small><b style={{fontSize:16,color:"#fb7185"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO ASK · REFERENCE</small><b style={{fontSize:16,color:"#34d399"}}>{brokerQuote?brokerQuote.ask.toFixed(pricePrecision):"—"}</b></div>
+      <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>SIFTINGIO SPREAD</small><b style={{fontSize:16,color:"#facc15"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
+      <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"SiftingIO reference quote · updates every 5 seconds":"Quote currently unavailable · market may be closed or this symbol feed may not be enabled."}</div>
+    </div>
     <div style={{height:390,minHeight:320,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
