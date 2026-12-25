@@ -604,8 +604,7 @@ SIFTINGIO_QUOTE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 SIFTINGIO_CANDLE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 SIFTINGIO_INTERVALS = {"M1":"1m","M5":"5m","M15":"15m","M30":"30m",
                        "H1":"1h","H4":"4h","D1":"1d","W1":"1w","MN1":"1mo"}
-SIFTINGIO_COMMODITIES = {"XAUUSD","XAGUSD","XPTUSD","XPDUSD","WTIUSD","BRENTUSD","NATGASUSD",
-                         "COPPERUSD","COCOA","COFFEE","CORN","COTTON","SOYBEAN","SUGAR","WHEAT"}
+SIFTINGIO_COMMODITIES = {"XAUUSD","XAGUSD"}  # Gold and silver only; no other commodities.
 SIFTINGIO_CRYPTO = {"BTCUSD","ETHUSD","XRPUSD","SOLUSD","ADAUSD","DOGEUSD","LTCUSD",
                     "BCHUSD","DOTUSD","AVAXUSD","LINKUSD","BNBUSD","ETCUSD"}
 
@@ -665,10 +664,8 @@ SIFTINGIO_FOREX = [
 ]
 SIFTINGIO_INSTRUMENTS = (
     [{"symbol": s, "category": "Forex", "display_name": s, "provider": "SiftingIO"} for s in SIFTINGIO_FOREX]
-    + [{"symbol": s, "category": "Precious Metals" if s in {"XAUUSD","XAGUSD","XPTUSD","XPDUSD"} else "Commodities",
-        "display_name": {"XAUUSD":"Gold","XAGUSD":"Silver","XPTUSD":"Platinum","XPDUSD":"Palladium",
-        "WTIUSD":"WTI Crude Oil","BRENTUSD":"Brent Crude Oil","NATGASUSD":"Natural Gas",
-        "COPPERUSD":"Copper"}.get(s, s.title()), "provider":"SiftingIO"}
+    + [{"symbol": s, "category": "Precious Metals",
+        "display_name": {"XAUUSD":"Gold","XAGUSD":"Silver"}[s], "provider":"SiftingIO"}
        for s in sorted(SIFTINGIO_COMMODITIES)]
     + [{"symbol": s, "category": "Crypto", "display_name": s, "provider": "SiftingIO"} for s in sorted(SIFTINGIO_CRYPTO)]
 )
@@ -677,7 +674,7 @@ SIFTINGIO_INSTRUMENTS = (
 def siftingio_instrument_directory():
     return {"provider":"SiftingIO", "items":SIFTINGIO_INSTRUMENTS,
             "count":len(SIFTINGIO_INSTRUMENTS),
-            "notice":"Instrument directory only. Live quote and candle availability depends on SiftingIO market-feed permissions."}
+            "notice":"Supported instruments are forex, crypto, gold and silver only. Live availability depends on SiftingIO market-feed permissions."}
 
 
 
