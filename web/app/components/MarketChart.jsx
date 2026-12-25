@@ -237,7 +237,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
         }
       } catch(e) { if(alive) setStatus("Market data unavailable · "+e.message); }
     }
-    load(); timer=setInterval(load,30000);
+    load(); timer=setInterval(load,15000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
@@ -384,7 +384,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
     <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
-    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · XM MT5 is primary; FXCM is the preferred backup when configured. Backup candles are chart-only and are not XM execution prices.</div>
+    <div style={{fontSize:12,color:"#94a3b8"}}>{status} · SiftingIO is the independent chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
