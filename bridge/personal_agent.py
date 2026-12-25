@@ -5,7 +5,8 @@ from dotenv import load_dotenv
 import requests
 import MetaTrader5 as mt5
 
-load_dotenv()
+if not load_dotenv(".env.personal"):
+    load_dotenv(".env")
 
 logging.basicConfig(
     level=logging.INFO,
