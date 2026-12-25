@@ -697,7 +697,8 @@ def siftingio_member_candles(symbol: str = Query(min_length=1,max_length=40),
     cache_key=f"{market}:{requested}:{tf}:{limit}"
     now=time.time()
     cached=SIFTINGIO_CANDLE_CACHE.get(cache_key)
-    if cached and now-cached[0]<30: return {**cached[1],"cached":True}
+    # Short cache allows the active chart candle to refresh while limiting upstream REST usage.
+    if cached and now-cached[0]<10: return {**cached[1],"cached":True}
     params=urllib.parse.urlencode({"interval":interval,"limit":str(limit)})
     payload=siftingio_request(f"/v1/hist/{market}/{urllib.parse.quote(requested,safe='')}/bars?{params}")
     raw_rows=payload.get("data",[]) if isinstance(payload,dict) else []
