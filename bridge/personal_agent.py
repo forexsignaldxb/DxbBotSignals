@@ -15,7 +15,7 @@ logging.basicConfig(
 
 BASE = os.getenv("API_BASE_URL", "https://dxbbotsignals.onrender.com").rstrip("/")
 TOKEN = os.getenv("DXB_BRIDGE_TOKEN", "").strip()
-SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "GOLD,EURUSD").split(",") if s.strip()]
+SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "EURUSD,GOLD,SILVER,BTCUSD").split(",") if s.strip()]
 ACCOUNT_TYPE = os.getenv("MT5_ACCOUNT_TYPE", "Standard").strip().title()
 POLL_SECONDS = max(5, int(os.getenv("POLL_SECONDS", "10")))
 
