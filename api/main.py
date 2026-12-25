@@ -138,7 +138,7 @@ def canonical_market_symbol(value: str, category: str = "", currency_base: str =
 
     if kind in ("metals", "precious metals"):
         metal_codes = {"GOLD":"XAU", "XAU":"XAU", "SILVER":"XAG", "XAG":"XAG",
-                       "PLATINUM":"XPT", "XPT":"XPT", "PALLADIUM":"XPD", "XPD":"XPD"}
+                       }
         # Accept exact metal symbols and known broker suffixes only. A broad
         # startswith("GOLD")/description match can incorrectly map mining shares
         # such as Gold Fields or Goldman Sachs to the Gold CFD.
@@ -165,27 +165,7 @@ def canonical_market_symbol(value: str, category: str = "", currency_base: str =
                     return ("BTC" if asset == "XBT" else asset) + q
         return None
 
-    if kind == "commodities":
-        aliases = {
-            "USOIL":"WTI", "WTI":"WTI", "XTIUSD":"WTI", "CRUDEOIL":"WTI", "USCRUDE":"WTI",
-            "UKOIL":"BRENT", "BRENT":"BRENT", "XBRUSD":"BRENT", "BRENTCRUDE":"BRENT",
-            "NGAS":"NATGAS", "NATGAS":"NATGAS", "NATURALGAS":"NATGAS",
-            "COPPER":"COPPER", "XCUUSD":"COPPER", "COCOA":"COCOA", "COFFEE":"COFFEE",
-            "CORN":"CORN", "COTTON":"COTTON", "SOYBEAN":"SOYBEAN", "SOYBEANS":"SOYBEAN",
-            "SUGAR":"SUGAR", "WHEAT":"WHEAT"
-        }
-        for alias in sorted(aliases, key=len, reverse=True):
-            canonical = aliases[alias]
-            if symbol == alias or symbol.startswith(alias) and symbol[len(alias):] in {"CASH", "SPOT", "CFD", "M", "PRO", "ECN", "RAW", "STD"}:
-                return canonical
-        for phrase, canonical in (("brent", "BRENT"), ("crude oil", "WTI"), ("wti", "WTI"),
-                                  ("natural gas", "NATGAS"), ("copper", "COPPER"),
-                                  ("cocoa", "COCOA"), ("coffee", "COFFEE"), ("corn", "CORN"),
-                                  ("cotton", "COTTON"), ("soybean", "SOYBEAN"),
-                                  ("sugar", "SUGAR"), ("wheat", "WHEAT")):
-            if phrase in details:
-                return canonical
-        return None
+    return None
     return None
 
 def supabase_service_request(path: str, payload: Any, method: str = "POST"):
