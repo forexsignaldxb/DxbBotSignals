@@ -130,7 +130,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -156,13 +156,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     let alive=true, timer=null;
     async function loadQuote(){
       try {
-        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
         const price=Number(body.price);
         if(!Number.isFinite(price)||price<=0) throw new Error("Invalid live quote");
-        if(alive){setLivePrice(price);setPriceUpdatedAt(body.updated_at||new Date().toISOString());setPriceStatus("Live quote · "+(body.provider||"market feed"));}
-      } catch(e) { if(alive) setPriceStatus("Live quote unavailable · showing latest candle close"); }
+        if(alive){setLivePrice(price);setPriceUpdatedAt(body.updated_at||new Date().toISOString());setPriceStatus("Live quote · Exness);}
+      } catch(e) { if(alive) setPriceStatus("Exness live quote unavailable · showing latest Exness candle close"); }
     }
     loadQuote(); timer=setInterval(loadQuote,5000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
@@ -173,7 +173,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       const headers=token?{Authorization:"Bearer "+token}:{};
       const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe=D1";
       try {
-        let response=await fetch(api+"/v1/market/siftingio/candles"+query,{headers,cache:"no-store"});
+        let response=await fetch(api+"/v1/market/exness/candles"+query.replace("timeframe="+encodeURIComponent(timeframe),"timeframe="+encodeURIComponent(timeframe==="MN1"?"MN":timeframe))+"&limit=500",{headers,cache:"no-store"});
         let body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Daily candles unavailable");
         const primaryFresh=true;
@@ -194,11 +194,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     let alive=true,timer=null;
     async function loadXmQuote(){
       try {
-        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
+        const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
-        if(!response.ok) throw new Error(body.detail||"SiftingIO quote unavailable");
+        if(!response.ok) throw new Error(body.detail||"Exness live quote unavailable");
         const bid=Number(body.bid),ask=Number(body.ask),contractSize=0;
-        if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("SiftingIO bid/ask quote is not valid");
+        if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("Exness Bid/Ask quote is not valid");
         if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
       } catch(e) { if(alive)setBrokerQuote(null); }
     }
@@ -211,9 +211,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       const headers=token?{Authorization:"Bearer "+token}:{};
       const query="?symbol="+encodeURIComponent(marketSymbol)+"&timeframe="+encodeURIComponent(timeframe);
       try {
-        let response=await fetch(api+"/v1/market/siftingio/candles"+query,{headers,cache:"no-store"});
+        let response=await fetch(api+"/v1/market/exness/candles"+query.replace("timeframe="+encodeURIComponent(timeframe),"timeframe="+encodeURIComponent(timeframe==="MN1"?"MN":timeframe))+"&limit=500",{headers,cache:"no-store"});
         let body=await response.json();
-        if(!response.ok) throw new Error(body.detail||body.message||"Primary market feed unavailable");
+        if(!response.ok) throw new Error(body.detail||body.message||"Exness candle feed unavailable");
         let source=body.source||body.provider||"SiftingIO";
         const primaryFresh=body.received_at && (Date.now()-Date.parse(body.received_at))<=75000;
         const primaryUnavailable=!(body.candles||[]).length;
@@ -233,9 +233,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
           setPivot(previewOnly?null:(body.pivot_points||null));
           setMarketAnalysis(previewOnly?null:(body.analysis||null));
           setBars(current);
-          setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live chart data · "+source):"No market candles returned yet");
+          setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live Exness chart · "+source):"No market candles returned yet");
         }
-      } catch(e) { if(alive) setStatus("Market data unavailable · "+e.message); }
+      } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
     load(); timer=setInterval(load,15000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
