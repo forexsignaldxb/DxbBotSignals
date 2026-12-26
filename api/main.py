@@ -1511,6 +1511,61 @@ def exness_backtest_candles(
         "closed_candles_only": True,
     }
 
+# Last in-process scanner report is private to this API instance.
+EXNESS_LAST_SCAN_REPORT: dict[str, Any] | None = None
+
+def _exness_market_session(symbol: str, now: datetime) -> str:
+    """Conservative weekly-session estimate; never treats a weekday feed failure as a closure."""
+    code = (symbol or "").upper()
+    crypto_bases = ("BTC", "XBT", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC",
+                    "BCH", "DOT", "AVAX", "LINK", "XLM", "TRX", "BNB", "TON",
+                    "SHIB", "ETC", "NEAR", "ATOM", "UNI", "APT", "FIL", "ICP", "SUI")
+    if any(code.startswith(base) for base in crypto_bases):
+        return "OPEN_24_7"
+    weekday = now.weekday()
+    minute = now.hour * 60 + now.minute
+    if weekday == 5 or (weekday == 6 and minute < 22 * 60) or (weekday == 4 and minute >= 22 * 60):
+        return "CLOSED_WEEKEND"
+    return "EXPECTED_OPEN"
+
+def _exness_scanner_status_payload() -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    symbols = tuple(x.strip().upper() for x in os.getenv(
+        "DXB_SIGNAL_SYMBOLS", "EURUSD,GBPUSD,USDJPY,XAUUSD,XAGUSD,BTCUSD,ETHUSD"
+    ).split(",") if x.strip())
+    report = EXNESS_LAST_SCAN_REPORT or {}
+    result_by_symbol: dict[str, list[dict[str, Any]]] = {}
+    for row in report.get("results", []):
+        if isinstance(row, dict) and row.get("symbol"):
+            result_by_symbol.setdefault(str(row["symbol"]).upper(), []).append(row)
+    items = []
+    for symbol in symbols:
+        session = _exness_market_session(symbol, now)
+        rows = result_by_symbol.get(symbol, [])
+        if any(row.get("result") == "created" for row in rows):
+            state = "SIGNAL_CREATED"
+        elif any(row.get("result") in ("no_candidate", "active_signal_exists") for row in rows):
+            state = "SCANNING"
+        elif session == "CLOSED_WEEKEND":
+            state = "MARKET_CLOSED"
+        elif any(row.get("result") in ("quote_unavailable", "skipped") for row in rows):
+            state = "WAITING_FOR_LIVE_QUOTE"
+        elif any(row.get("result") in ("insufficient_candles", "market_data_unavailable") for row in rows):
+            state = "WAITING_FOR_CANDLES"
+        else:
+            state = "WAITING_FOR_LIVE_QUOTE" if not rows else "SCANNING"
+        items.append({"symbol": symbol, "status": state, "session": session,
+                      "timeframes": [str(row.get("timeframe")) for row in rows if row.get("timeframe")]})
+    return {"items": items, "last_scan_at": report.get("scanned_at"),
+            "scanner_status": report.get("status", "waiting"),
+            "checked_at": now.isoformat(),
+            "session_note": "Weekend session estimate only. Weekday holidays and broker-specific closures are shown as quote/feed waiting, not confirmed market closures."}
+
+@app.get("/v1/signals/exness/scanner-status")
+def exness_scanner_status(authorization: str | None = Header(default=None)):
+    require_member(authorization)
+    return _exness_scanner_status_payload()
+
 # Persistent Exness-only signal feed. The legacy /v1/signals endpoint above
 # remains untouched for backward compatibility; the new clients use this route.
 @app.get("/v1/signals/exness")
@@ -1550,8 +1605,11 @@ def exness_signal_detail(
 @app.post("/v1/admin/signals/exness/scan")
 def exness_signals_admin_scan(authorization: str | None = Header(default=None)):
     require_admin(authorization)
+    global EXNESS_LAST_SCAN_REPORT
     try:
-        return exness_signal_engine.scan(exness_feed)
+        report = exness_signal_engine.scan(exness_feed)
+        EXNESS_LAST_SCAN_REPORT = report
+        return report
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
 
@@ -1569,6 +1627,7 @@ def _run_exness_signal_worker():
             try:
                 logging.warning("Exness signal scan starting")
                 report = exness_signal_engine.scan(exness_feed)
+                EXNESS_LAST_SCAN_REPORT = report
                 logging.warning("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
             except Exception:
                 logging.exception("Exness signal background scan failed")
