@@ -267,7 +267,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           priceFormat:{type:"volume"},priceScaleId:"volume",lastValueVisible:false,priceLineVisible:false
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
-        chart.current={instance,candles,volume,LineSeries:library.LineSeries,lines:[],priceLines:[]};
+        chart.current={instance,candles,volume,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
         setChartReady(true);
         ro=new ResizeObserver(()=>{if(host.current)instance.applyOptions({width:host.current.clientWidth,height:host.current.clientHeight});});
         ro.observe(host.current);
@@ -368,11 +368,42 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const recent=bars.slice(-80),hi=Math.max(...recent.map(x=>x.high)),lo=Math.min(...recent.map(x=>x.low)),span=hi-lo;
         [0.236,0.382,0.5,0.618,0.786].forEach((ratio,i)=>addPrice(hi-span*ratio,"FIB "+[23.6,38.2,50,61.8,78.6][i]+"%","#94a3b8",3,1,false));
       }
-      if(overlays.fvg){
-        for(let i=Math.max(2,bars.length-60);i<bars.length;i++){
-          const a=bars[i-2],c=bars[i];
-          if(c.low>a.high){addPrice(c.low,"FVG BULL TOP","#34d399",3,1,false);addPrice(a.high,"FVG BULL BASE","#34d399",3,1,false);}
-          if(c.high<a.low){addPrice(a.low,"FVG BEAR TOP","#fb7185",3,1,false);addPrice(c.high,"FVG BEAR BASE","#fb7185",3,1,false);}
+      if(overlays.fvg && state.BaselineSeries){
+        // Draw each active three-candle imbalance as a filled band from its formation candle to the latest candle.
+        const start=Math.max(2,bars.length-120), lastBar=bars[bars.length-1];
+        const lastTime=toTime(lastBar.timestamp);
+        let shown=0;
+        for(let i=start;i<bars.length-1 && shown<20;i++){
+          const first=bars[i-2], third=bars[i];
+          let lower=null, upper=null, bullish=false;
+          if(third.low>first.high){lower=first.high;upper=third.low;bullish=true;}
+          else if(third.high<first.low){lower=third.high;upper=first.low;}
+          if(lower===null || !(upper>lower))continue;
+          // Keep only gaps that have not been completely traversed by later candles.
+          const later=bars.slice(i+1);
+          const filled=bullish
+            ? later.some(k=>k.low<=lower)
+            : later.some(k=>k.high>=upper);
+          if(filled)continue;
+          const zone=instance.addSeries(state.BaselineSeries,{
+            baseValue:{type:"price",price:lower},
+            topLineColor:bullish?"rgba(52,211,153,0.85)":"rgba(251,113,133,0.85)",
+            topFillColor1:bullish?"rgba(52,211,153,0.24)":"rgba(251,113,133,0.24)",
+            topFillColor2:bullish?"rgba(52,211,153,0.12)":"rgba(251,113,133,0.12)",
+            bottomLineColor:"rgba(0,0,0,0)",
+            bottomFillColor1:"rgba(0,0,0,0)",
+            bottomFillColor2:"rgba(0,0,0,0)",
+            lineWidth:1,
+            priceLineVisible:false,
+            lastValueVisible:false,
+            crosshairMarkerVisible:false
+          });
+          zone.setData([
+            {time:toTime(third.timestamp),value:upper},
+            {time:lastTime,value:upper}
+          ]);
+          state.lines.push(zone);
+          shown++;
         }
       }
       if(overlays.sr){
