@@ -124,6 +124,7 @@ class ExnessMarketFeed:
         self._subscribed: set[str] = set()
         self._quotes: dict[str, dict[str, Any]] = {}
         self._ws_state = "disconnected"
+        self._last_ws_error: str | None = None
 
     def _config(self) -> tuple[str, str, str, str, Any]:
         api_key = os.getenv("EXN_API_KEY", "").strip()
@@ -269,11 +270,44 @@ class ExnessMarketFeed:
                     "status": "authentication_or_scope_error" if exc.status_code in (401, 403) else "connection_error",
                     "http_status": exc.status_code, "message": exc.detail,
                     "note": "The current Partnership Read-only key is not authorised for Trading API market data." if exc.status_code == 403 else None}
+        now = datetime.now(timezone.utc)
         with self._lock:
+            symbols = sorted(self._subscribed | set(self._quotes))
+            quote_diagnostics = []
+            for symbol in symbols:
+                quote = self._quotes.get(symbol)
+                received_at = quote.get("received_at") if quote else None
+                age_seconds = None
+                if received_at:
+                    try:
+                        received_dt = datetime.fromisoformat(str(received_at).replace("Z", "+00:00"))
+                        if received_dt.tzinfo is None:
+                            received_dt = received_dt.replace(tzinfo=timezone.utc)
+                        age_seconds = max(0.0, round((now - received_dt.astimezone(timezone.utc)).total_seconds(), 3))
+                    except (TypeError, ValueError):
+                        age_seconds = None
+                quote_diagnostics.append({
+                    "symbol": symbol,
+                    "subscribed": symbol in self._subscribed,
+                    "has_quote": bool(quote),
+                    "bid_available": bool(quote and quote.get("bid") is not None),
+                    "ask_available": bool(quote and quote.get("ask") is not None),
+                    "bid": quote.get("bid") if quote else None,
+                    "ask": quote.get("ask") if quote else None,
+                    "provider_tick_timestamp": quote.get("updated_at") if quote else None,
+                    "received_at": received_at,
+                    "tick_age_seconds": age_seconds,
+                    "fresh_within_120_seconds": age_seconds is not None and age_seconds <= 120,
+                })
             return {"provider": "Exness", "configured": True, "connected": True,
                     "status": "account_verified", "websocket": self._ws_state,
+                    "websocket_error": self._last_ws_error,
+                    "last_api_error": self._last_error,
                     "cached_quotes": len(self._quotes),
-                    "note": "Trading account access verified. Live ticks start when a supported quote is requested."}
+                    "subscribed_symbols": sorted(self._subscribed),
+                    "quotes": quote_diagnostics,
+                    "checked_at": now.isoformat(),
+                    "note": "Owner-only diagnostics. Tick age is measured from local receipt time; provider timestamps are shown separately."}
 
     def _start_stream(self, symbol: str):
         if websocket is None:
@@ -301,6 +335,7 @@ class ExnessMarketFeed:
         def on_open(app):
             with self._lock:
                 self._ws_state = "connected"
+                self._last_ws_error = None
                 instruments = sorted(self._subscribed)
             if instruments:
                 app.send(json.dumps({
@@ -326,10 +361,12 @@ class ExnessMarketFeed:
                     if not instrument or bid <= 0 or ask < bid:
                         continue
                     with self._lock:
+                        received_at = datetime.now(timezone.utc).isoformat()
                         self._quotes[instrument] = {
                             "symbol": instrument, "bid": bid, "ask": ask,
                             "price": (bid + ask) / 2, "spread": ask - bid,
-                            "provider": "Exness", "updated_at": stamp or datetime.now(timezone.utc).isoformat(),
+                            "provider": "Exness", "updated_at": stamp or received_at,
+                            "received_at": received_at,
                             "price_basis": "Exness account Bid/Ask quote",
                         }
             except (ValueError, TypeError, json.JSONDecodeError):
@@ -339,10 +376,13 @@ class ExnessMarketFeed:
             logging.warning("Exness WebSocket error: %s", type(error).__name__)
             with self._lock:
                 self._ws_state = "error"
+                self._last_ws_error = "WebSocket error (" + type(error).__name__ + ")"
 
         def on_close(app, status_code, message):
             with self._lock:
                 self._ws_state = "disconnected"
+                if status_code is not None:
+                    self._last_ws_error = "WebSocket closed (code " + str(status_code) + ")"
 
         def run():
             delay = 2
