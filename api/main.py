@@ -1561,7 +1561,7 @@ def _exness_scanner_status_payload() -> dict[str, Any]:
             "checked_at": now.isoformat(),
             "session_note": "Weekend session estimate only. Weekday holidays and broker-specific closures are shown as quote/feed waiting, not confirmed market closures."}
 
-@app.get("/v1/signals/exness/scanner-status")
+@app.get("/v1/signals/exness-scanner-status")
 def exness_scanner_status(authorization: str | None = Header(default=None)):
     require_member(authorization)
     return _exness_scanner_status_payload()
@@ -1618,6 +1618,7 @@ _SIGNAL_WORKER_STARTED = False
 
 
 def _run_exness_signal_worker():
+    global EXNESS_LAST_SCAN_REPORT
     interval = max(180, min(1800, int(os.getenv("DXB_SIGNAL_SCAN_INTERVAL_SECONDS", "300"))))
     logging.warning("Exness signal worker loop entered; scan interval seconds=%s", interval)
     last_scan = 0.0
