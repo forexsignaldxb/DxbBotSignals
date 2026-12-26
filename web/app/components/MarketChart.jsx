@@ -130,7 +130,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema20:false,ema50:false,ema200:false,ma200:false,supertrend:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false});
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -255,6 +255,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           crosshair:{mode:library.CrosshairMode?.Normal ?? 0},
           rightPriceScale:{borderColor:"#334155",scaleMargins:{top:0.08,bottom:0.22}},
           timeScale:{borderColor:"#334155",timeVisible:true,secondsVisible:false},
+          handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
+          handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true,axisDoubleClickReset:true},
           localization:{locale:"en-US"}
         });
         const candles=instance.addSeries(library.CandlestickSeries,{
@@ -287,6 +289,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const state=chart.current;
     if(!state)return;
     const {instance,candles,volume,LineSeries}=state;
+    volume.applyOptions({visible:overlays.volume});
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
       .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
@@ -313,51 +316,83 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         return data.map((k,i)=>{value=value===null?k.close:(k.close*(2/(period+1))+value*(1-2/(period+1)));return {time:k.time,value};});
       };
       // Dedicated, non-repeating palette for each moving-average / trend indicator.
-      addLine(ema(20),"#ff6b6b",2,0);   // EMA 20 · coral solid
-      addLine(ema(200),"#ffd166",2,1); // EMA 200 · gold dotted
+      if(overlays.ema20)addLine(ema(20),"#ff6b6b",2,0);
+      if(overlays.ema50)addLine(ema(50),"#fbbf24",2,0);
+      if(overlays.ema200)addLine(ema(200),"#ffd166",2,1);
       const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
-      addLine(sma(200),"#4cc9f0",2,2); // MA 200 · cyan dashed
-      let atr=0,upper=0,lower=0,trend=1;
-      const supertrend=data.map((k,i)=>{
-        const prev=data[i-1],tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
-        atr=i<2?((atr*i+tr)/(i+1)):((atr+tr)/2);
-        const mid=(k.high+k.low)/2,basicUpper=mid+200*atr,basicLower=mid-200*atr;
-        upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
-        lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
-        if(k.close>upper)trend=1;else if(k.close<lower)trend=-1;
-        return {time:k.time,value:trend===1?lower:upper};
-      });
-      addLine(supertrend,"#80ed99",2,3); // Supertrend · mint large-dash
-      if(pivot){
+      if(overlays.ma200)addLine(sma(200),"#4cc9f0",2,2);
+      if(overlays.supertrend){
+        const period=20,multiplier=2;let atr=0,upper=0,lower=0,trend=1;
+        const supertrend=data.map((k,i)=>{
+          const prev=data[i-1],tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
+          atr=i<period?((atr*i+tr)/(i+1)):((atr*(period-1)+tr)/period);
+          const mid=(k.high+k.low)/2,basicUpper=mid+multiplier*atr,basicLower=mid-multiplier*atr;
+          upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
+          lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
+          if(k.close>upper)trend=1;else if(k.close<lower)trend=-1;
+          return {time:k.time,value:trend===1?lower:upper};
+        });
+        addLine(supertrend.slice(period-1),"#80ed99",2,3);
+      }
+      if(overlays.pivots && pivot){
         const pivotColors={pp:"#f8f9fa",r1:"#ff9f1c",r2:"#f72585",r3:"#b5179e",s1:"#00b4d8",s2:"#4361ee",s3:"#2ec4b6"};
         Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1));
       }
       const daily=dailyBars.length?dailyBars[dailyBars.length-1]:null;
-      if(daily){
+      if(overlays.daily && daily){
         // Distinct hues and dash patterns; hide axis tags to avoid collisions.
         addPrice(daily.open,"D-O","#c77dff",1,2,false);
         addPrice(daily.high,"D-H","#00f5d4",2,2,false);
         addPrice(daily.low,"D-L","#ff4d6d",3,2,false);
         addPrice(daily.close,"D-C","#fca311",0,2,false);
       }
-      if(!previewOnly){
+      if(!previewOnly && overlays.liquidity){
         detectLiquidityZones(bars).forEach(zone=>{
           const color=zone.swept?"#adb5bd":zone.type==="BSL"?"#3a86ff":"#8338ec";
           const lineStyle=zone.swept?2:3;
           const label=zone.swept?"GRABBED · "+zone.name:"PENDING · "+zone.name;
           addPrice(zone.price,label+" · "+zone.type,color,lineStyle,zone.swept?1:2,false);
         });
-        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
-        const signalPlan=marketAnalysis?.signal_plan;
+        if(overlays.tradeLevels)manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
+        const signalPlan=overlays.tradeLevels?marketAnalysis?.signal_plan:null;
         if(signalPlan){
           addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2);
           addPrice(Number(signalPlan.stop_loss_reference),"SIGNAL STOP","#fb7185",2,2);
           addPrice(Number(signalPlan.take_profit_reference),"SIGNAL TARGET","#34d399",2,2);
         }
       }
+      if(overlays.fib){
+        const recent=bars.slice(-80),hi=Math.max(...recent.map(x=>x.high)),lo=Math.min(...recent.map(x=>x.low)),span=hi-lo;
+        [0.236,0.382,0.5,0.618,0.786].forEach((ratio,i)=>addPrice(hi-span*ratio,"FIB "+[23.6,38.2,50,61.8,78.6][i]+"%","#94a3b8",3,1,false));
+      }
+      if(overlays.fvg){
+        for(let i=Math.max(2,bars.length-60);i<bars.length;i++){
+          const a=bars[i-2],c=bars[i];
+          if(c.low>a.high){addPrice(c.low,"FVG BULL TOP","#34d399",3,1,false);addPrice(a.high,"FVG BULL BASE","#34d399",3,1,false);}
+          if(c.high<a.low){addPrice(a.low,"FVG BEAR TOP","#fb7185",3,1,false);addPrice(c.high,"FVG BEAR BASE","#fb7185",3,1,false);}
+        }
+      }
+      if(overlays.sr){
+        const recent=bars.slice(-100);
+        for(let i=2;i<recent.length-2;i++){
+          const k=recent[i],near=recent.slice(i-2,i).concat(recent.slice(i+1,i+3));
+          if(near.every(x=>k.high>=x.high))addPrice(k.high,"SWING RESISTANCE","#fb7185",2,1,false);
+          if(near.every(x=>k.low<=x.low))addPrice(k.low,"SWING SUPPORT","#34d399",2,1,false);
+        }
+      }
+      const addPeriodLevels=(kind,rows)=>{
+        if(rows.length<3)return;
+        const keyFor=d=>kind==="weekly"?(()=>{const day=(d.getUTCDay()+6)%7;return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-day);})():Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);
+        const groups=new Map();
+        rows.forEach(k=>{const d=new Date(k.timestamp*1000),key=keyFor(d),g=groups.get(key)||{high:-Infinity,low:Infinity,close:k.close};g.high=Math.max(g.high,k.high);g.low=Math.min(g.low,k.low);g.close=k.close;groups.set(key,g);});
+        const completed=[...groups.values()];const prev=completed[completed.length-2];
+        if(prev){const prefix=kind==="weekly"?"PW":"PM";addPrice(prev.high,prefix+" HIGH",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.low,prefix+" LOW",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.close,prefix+" CLOSE",kind==="weekly"?"#c084fc":"#f472b6",0,1,false);}
+      };
+      if(overlays.weekly)addPeriodLevels("weekly",dailyBars);
+      if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
       instance.timeScale().fitContent();
     }
-  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady]);
+  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
@@ -454,6 +489,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       </div>}
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
+    <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b><button type="button" onClick={()=>setOverlays({ema20:false,ema50:false,ema200:false,ma200:false,supertrend:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{[["ema20","EMA 20"],["ema50","EMA 50"],["ema200","EMA 200"],["ma200","MA 200"],["supertrend","Supertrend 20/2"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>All overlays start OFF so the candles stay clear. Turn each one on independently. Drag to pan, pinch to zoom on touchscreens, or use the mouse wheel.</small></div>
     <div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
