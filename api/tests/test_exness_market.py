@@ -49,6 +49,46 @@ class ExnessSigningTests(unittest.TestCase):
             _base_url("https://user:pass@api.exness.com/path")
 
 
+class ExnessDiagnosticsTests(unittest.TestCase):
+    def test_status_reports_per_symbol_tick_age_and_bid_ask_without_secrets(self):
+        feed = ExnessMarketFeed()
+        received = datetime.now(timezone.utc).isoformat()
+        feed._subscribed.add("BTCUSD")
+        feed._quotes["BTCUSD"] = {
+            "symbol": "BTCUSD", "bid": 100.0, "ask": 101.0,
+            "updated_at": "2026-12-26T14:00:00+00:00",
+            "received_at": received,
+        }
+        feed._ws_state = "connected"
+        with patch.dict("os.environ", {"EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test", "EXN_ACCOUNT_ID": "test", "EXN_DISCOVERY_BASE_URL": "https://example.test"}), patch.object(feed, "ensure_ready", return_value="https://example.test"):
+            result = feed.status()
+
+        self.assertEqual(result["websocket"], "connected")
+        self.assertEqual(result["subscribed_symbols"], ["BTCUSD"])
+        self.assertEqual(len(result["quotes"]), 1)
+        quote = result["quotes"][0]
+        self.assertEqual(quote["symbol"], "BTCUSD")
+        self.assertTrue(quote["bid_available"])
+        self.assertTrue(quote["ask_available"])
+        self.assertTrue(quote["fresh_within_120_seconds"])
+        self.assertGreaterEqual(quote["tick_age_seconds"], 0)
+        self.assertIn("provider_tick_timestamp", quote)
+        self.assertNotIn("api_key", result)
+        self.assertNotIn("private_key", result)
+
+    def test_status_reports_missing_quote_for_subscribed_symbol(self):
+        feed = ExnessMarketFeed()
+        feed._subscribed.add("ETHUSD")
+        with patch.dict("os.environ", {"EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test", "EXN_ACCOUNT_ID": "test", "EXN_DISCOVERY_BASE_URL": "https://example.test"}), patch.object(feed, "ensure_ready", return_value="https://example.test"):
+            result = feed.status()
+
+        quote = result["quotes"][0]
+        self.assertEqual(quote["symbol"], "ETHUSD")
+        self.assertFalse(quote["has_quote"])
+        self.assertIsNone(quote["tick_age_seconds"])
+        self.assertFalse(quote["fresh_within_120_seconds"])
+
+
 class ExnessScopeTests(unittest.TestCase):
     def test_only_supported_dxbscope_instruments_are_allowed(self):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD"))
