@@ -156,6 +156,7 @@ export default function App() {
     } finally { setRefreshing(false); }
   };
   const chooseSignal = (item: Signal) => { setSymbol(item.symbol); setTimeframe(item.timeframe); setTab('Charts'); };
+  const visibleSignals = useMemo(() => signals.filter((item) => signalFilter === 'ACTIVE' ? item.status === 'ACTIVE' : item.status !== 'ACTIVE'), [signals, signalFilter]);
 
   if (!authReady) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content"/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
 
@@ -194,7 +195,6 @@ export default function App() {
     <Button label="VIEW SIGNALS" onPress={() => setTab('Signals')}/>
   </ScrollView>;
 
-  const visibleSignals = useMemo(() => signals.filter((item) => signalFilter === 'ACTIVE' ? item.status === 'ACTIVE' : item.status !== 'ACTIVE'), [signals, signalFilter]);
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text></View>
     <View style={s.chipWrap}><Chip label="ACTIVE" selected={signalFilter === 'ACTIVE'} onPress={() => setSignalFilter('ACTIVE')}/><Chip label="HISTORY" selected={signalFilter === 'HISTORY'} onPress={() => setSignalFilter('HISTORY')}/></View>
