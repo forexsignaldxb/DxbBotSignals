@@ -4,7 +4,6 @@ import {
   RefreshControl, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text,
   TextInput, View,
 } from 'react-native';
-import { StatusBar as ExpoStatusBar } from 'expo-status-bar';
 import type { Session } from '@supabase/supabase-js';
 import { apiGet, API_URL, Instrument, Quote } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
@@ -157,7 +156,7 @@ export default function App() {
     } finally { setRefreshing(false); }
   };
 
-  if (!authReady) return <SafeAreaView style={s.root}><ExpoStatusBar style="light"/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
+  if (!authReady) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content" backgroundColor={C.bg}/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
 
   if (!session) return <SafeAreaView style={s.root}><ExpoStatusBar style="light"/><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.authWrap}>
     <View style={s.brandMark}><Text style={s.brandMarkText}>DXB</Text></View>
