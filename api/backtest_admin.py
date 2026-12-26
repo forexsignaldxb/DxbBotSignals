@@ -124,15 +124,16 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
                 "test_type": "eq.BACKTEST",
                 "select": "period_start,period_end_exclusive",
                 "order": "created_at.desc",
-                "limit": "1",
+                "limit": "50",
             })
             prior = _rest("/rest/v1/strategy_backtest_reports?" + prior_query) or []
             if not prior:
                 raise HTTPException(409, "Run and save a backtest before starting the independent retest.")
-            prior_start = datetime.fromisoformat(prior[0]["period_start"].replace("Z", "+00:00"))
-            prior_end = datetime.fromisoformat(prior[0]["period_end_exclusive"].replace("Z", "+00:00"))
-            if start_dt < prior_end and end_dt > prior_start:
-                raise HTTPException(409, "The retest period must not overlap the saved backtest period.")
+            for saved in prior:
+                prior_start = datetime.fromisoformat(saved["period_start"].replace("Z", "+00:00"))
+                prior_end = datetime.fromisoformat(saved["period_end_exclusive"].replace("Z", "+00:00"))
+                if start_dt < prior_end and end_dt > prior_start:
+                    raise HTTPException(409, "The retest period must not overlap any saved backtest period.")
 
         allowed_seconds = {"M5": 300, "M15": 900, "H1": 3600, "H4": 14400}
         try:
