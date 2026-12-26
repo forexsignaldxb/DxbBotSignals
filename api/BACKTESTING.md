@@ -68,3 +68,19 @@ persist approval state, render dashboard switches, publish signals, or enable
 the live scanner. Those integrations must be completed and verified before
 this gate can control production signal delivery. Until then, keep live signal
 activation disabled for any strategy awaiting validation.
+
+
+## Persistent owner dashboard controls
+
+The owner-only Admin panel reads and updates `public.strategy_validation_controls`
+through the authenticated API. The table has RLS enabled and direct
+`anon`/`authenticated` table privileges revoked; only the server-side
+Supabase service role can access it. Changes are written to
+`admin_audit_logs`.
+
+The dashboard currently exposes the backtest master switch (default ON).
+Changing that switch clears prior test evidence and owner approval. The
+independent retest remains mandatory and cannot be switched off. Test results
+and owner approval remain false until a future integration records genuine
+backtest/retest reports; this dashboard control does not fabricate test
+evidence or activate live signal delivery.
