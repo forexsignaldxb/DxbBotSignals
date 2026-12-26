@@ -1,21 +1,25 @@
-import React, { useMemo, useState } from 'react';
-import { ScrollView, Text, View, useWindowDimensions, Pressable } from 'react-native';
+import React, { useMemo, useState, useCallback } from 'react';
+import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 export type ChartCandle = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
 type ChartLevel = { label: string; price: number; color: string };
 type Props = { candles: ChartCandle[]; dailyCandles?: ChartCandle[]; weeklyCandles?: ChartCandle[]; monthlyCandles?: ChartCandle[]; height?: number; levels?: ChartLevel[] };
 type Point = { index: number; value: number };
-type Zone = { start: number; end: number; high: number; low: number; bullish: boolean };
+type Zone = { start: number; high: number; low: number; bullish: boolean };
 
-const C = { grid: '#24364b', text: '#91a5bb', up: '#34d399', down: '#fb7185', bg: '#0b1727', ema20: '#38bdf8', ema50: '#fbbf24', ema200: '#c4b5fd', st: '#a3e635', fib: '#94a3b8', pivot: '#f59e0b' };
+const C = { grid: '#24364b', text: '#91a5bb', up: '#34d399', down: '#fb7185', bg: '#071321', ema20: '#38bdf8', ema50: '#fbbf24', ema200: '#c4b5fd', st: '#a3e635', fib: '#94a3b8', pivot: '#f59e0b' };
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 
 function ema(values: number[], period: number): Point[] {
   if (values.length < period) return [];
-  const a = 2 / (period + 1);
-  let v = values.slice(0, period).reduce((x, y) => x + y, 0) / period;
-  const out: Point[] = [{ index: period - 1, value: v }];
-  for (let i = period; i < values.length; i++) { v = values[i] * a + v * (1 - a); out.push({ index: i, value: v }); }
+  const alpha = 2 / (period + 1);
+  let value = values.slice(0, period).reduce((a, b) => a + b, 0) / period;
+  const out: Point[] = [{ index: period - 1, value }];
+  for (let i = period; i < values.length; i++) { value = values[i] * alpha + value * (1 - alpha); out.push({ index: i, value }); }
   return out;
 }
 function supertrend(rows: ChartCandle[], period = 20, multiplier = 2): Point[] {
@@ -36,89 +40,170 @@ function supertrend(rows: ChartCandle[], period = 20, multiplier = 2): Point[] {
 }
 function fvg(rows: ChartCandle[]): Zone[] {
   const out: Zone[] = [];
-  for (let i = Math.max(2, rows.length - 45); i < rows.length; i++) {
-    const a = rows[i - 2], c = rows[i];
-    if (c.low > a.high) out.push({ start: i - 2, end: i, high: c.low, low: a.high, bullish: true });
-    if (c.high < a.low) out.push({ start: i - 2, end: i, high: a.low, low: c.high, bullish: false });
+  for (let i = Math.max(2, rows.length - 120); i < rows.length; i++) {
+    const first = rows[i - 2], third = rows[i];
+    if (third.low > first.high && !rows.slice(i + 1).some(c => c.low <= first.high)) out.push({ start: i, high: third.low, low: first.high, bullish: true });
+    if (third.high < first.low && !rows.slice(i + 1).some(c => c.high >= first.low)) out.push({ start: i, high: first.low, low: third.high, bullish: false });
   }
-  return out.slice(-6);
+  return out.slice(-20);
 }
 function pivots(rows: ChartCandle[]): ChartLevel[] {
   if (rows.length < 2) return [];
   const p = rows[rows.length - 2], pp = (p.high + p.low + p.close) / 3, r = p.high - p.low;
-  return [{ label: 'PP', price: pp, color: C.pivot }, { label: 'R1', price: 2 * pp - p.low, color: '#fb923c' }, { label: 'S1', price: 2 * pp - p.high, color: '#fb923c' }, { label: 'R2', price: pp + r, color: '#f97316' }, { label: 'S2', price: pp - r, color: '#f97316' }, { label: 'R3', price: p.high + 2 * (pp - p.low), color: '#ea580c' }, { label: 'S3', price: p.low - 2 * (p.high - pp), color: '#ea580c' }];
+  return [{ label: 'PP', price: pp, color: C.pivot }, { label: 'R1', price: 2 * pp - p.low, color: '#fb923c' }, { label: 'S1', price: 2 * pp - p.high, color: '#fb923c' }, { label: 'R2', price: pp + r, color: '#f97316' }, { label: 'S2', price: pp - r, color: '#f97316' }];
 }
-function periodLevels(d: ChartCandle[], w: ChartCandle[], m: ChartCandle[]): ChartLevel[] {
-  const out: ChartLevel[] = [];
-  const add = (rows: ChartCandle[], prefix: string, color: string) => { if (rows.length < 2) return; const p = rows[rows.length - 2]; out.push({ label: prefix + 'H', price: p.high, color }, { label: prefix + 'L', price: p.low, color }, { label: prefix + 'C', price: p.close, color }); };
-  add(d, 'PD', '#60a5fa'); add(w, 'PW', '#c084fc'); add(m, 'PM', '#f472b6'); return out;
-}
-function swings(rows: ChartCandle[]): ChartLevel[] {
+function swingLevels(rows: ChartCandle[]): ChartLevel[] {
   const found: ChartLevel[] = [];
   for (let i = Math.max(2, rows.length - 100); i < rows.length - 2; i++) {
-    const c = rows[i], n = rows.slice(i - 2, i + 3).filter((_, j) => j !== 2);
-    if (n.every(x => c.high >= x.high)) found.push({ label: 'RES', price: c.high, color: C.down });
-    if (n.every(x => c.low <= x.low)) found.push({ label: 'SUP', price: c.low, color: C.up });
+    const c = rows[i], neighbours = rows.slice(i - 2, i + 3).filter((_, j) => j !== 2);
+    if (neighbours.every(x => c.high >= x.high)) found.push({ label: 'RES', price: c.high, color: C.down });
+    if (neighbours.every(x => c.low <= x.low)) found.push({ label: 'SUP', price: c.low, color: C.up });
   }
   const last = rows[rows.length - 1]?.close ?? 0;
   return [...found.filter(x => x.price >= last).sort((a,b) => a.price-b.price).slice(0,2), ...found.filter(x => x.price < last).sort((a,b) => b.price-a.price).slice(0,2)];
 }
 
 export default function CandlestickChart({ candles, dailyCandles = [], weeklyCandles = [], monthlyCandles = [], height = 420, levels = [] }: Props) {
-  const { width } = useWindowDimensions();
-  const [containerWidth, setContainerWidth] = useState(Math.max(260, width - 64));
-  const [spacing, setSpacing] = useState(9);
+  const { width: screenWidth } = useWindowDimensions();
+  const [viewportWidth, setViewportWidth] = useState(Math.max(280, screenWidth - 64));
+  const [visibleCount, setVisibleCount] = useState(64);
+  const [startIndex, setStartIndex] = useState(Math.max(0, candles.length - 64));
+  const [yZoom, setYZoom] = useState(1);
+  const [crosshairIndex, setCrosshairIndex] = useState<number | null>(null);
   const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, st: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
-  const rows = candles.slice(-300), offset = candles.length - rows.length;
-  const left = 8, right = 76, top = 18, bottom = 48, volumeHeight = visible.volume ? 34 : 0;
-  const chartWidth = Math.max(containerWidth, left + right + rows.length * spacing);
-  const chartHeight = Math.max(380, height), plotWidth = chartWidth - left - right, plotHeight = chartHeight - top - bottom - volumeHeight;
-  const closes = useMemo(() => candles.map(c => Number(c.close)), [candles]);
-  const data = useMemo(() => {
-    const recent = candles.slice(-80), hi = Math.max(...recent.map(c => c.high)), lo = Math.min(...recent.map(c => c.low)), span = hi - lo;
-    const fib: ChartLevel[] = span > 0 ? [0.236,0.382,0.5,0.618,0.786].map((r,i) => ({ label: ['F23','F38','F50','F62','F79'][i], price: hi - span*r, color: C.fib })) : [];
-    return { e20: ema(closes,20), e50: ema(closes,50), e200: ema(closes,200), st: supertrend(candles), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: candles.length ? swings(candles) : [], periods: periodLevels(dailyCandles,weeklyCandles,monthlyCandles) };
-  }, [candles, closes, dailyCandles, weeklyCandles, monthlyCandles]);
-  if (!candles.length) return <View style={{ height: chartHeight, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: C.text }}>No candle data available for this instrument and timeframe.</Text></View>;
+  const dragX = useSharedValue(0);
+  const pinchScale = useSharedValue(1);
+  const panStart = useSharedValue(0);
+  const zoomStart = useSharedValue(1);
+  const chartHeight = Math.max(340, height);
+  const left = 8, right = 76, top = 22, bottom = 36, volumeHeight = visible.volume ? 44 : 0;
+  const plotWidth = Math.max(180, viewportWidth - left - right);
+  const plotHeight = chartHeight - top - bottom - volumeHeight;
+  const safeCount = Math.max(1, Math.min(visibleCount, candles.length));
+  const maxStart = Math.max(0, candles.length - safeCount);
+  const safeStart = clamp(startIndex, 0, maxStart);
+  const rows = candles.slice(safeStart, safeStart + safeCount);
+  const allCloses = useMemo(() => candles.map(c => Number(c.close)), [candles]);
+  const indicators = useMemo(() => {
+    const recent = candles.slice(-120);
+    const hi = recent.length ? Math.max(...recent.map(c => c.high)) : 0;
+    const lo = recent.length ? Math.min(...recent.map(c => c.low)) : 0;
+    const span = hi - lo;
+    const fib = span > 0 ? [0.236,0.382,0.5,0.618,0.786].map((r,i) => ({ label: ['F23','F38','F50','F62','F79'][i], price: hi - span*r, color: C.fib })) : [];
+    const periods: ChartLevel[] = [];
+    const add = (list: ChartCandle[], prefix: string, color: string) => { if (list.length < 2) return; const p = list[list.length - 2]; periods.push({ label: prefix+'H', price:p.high, color }, { label:prefix+'L', price:p.low, color }, { label:prefix+'C', price:p.close, color }); };
+    add(dailyCandles,'PD','#60a5fa'); add(weeklyCandles,'PW','#c084fc'); add(monthlyCandles,'PM','#f472b6');
+    return { e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), st: supertrend(candles), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
+  }, [candles, allCloses, dailyCandles, weeklyCandles, monthlyCandles]);
 
-  // Keep the price axis anchored to candle OHLC. Optional distant levels must never squash the candle structure.
-  const min = Math.min(...rows.map(c => c.low)), max = Math.max(...rows.map(c => c.high));
-  const pad = Math.max((max - min) * 0.08, Math.abs(max) * 0.00001, 0.000001), range = max - min + pad * 2;
-  const y = (v: number) => top + ((max + pad - v) / range) * plotHeight;
-  const slot = plotWidth / rows.length, body = Math.max(2, Math.min(9, slot * 0.58));
-  const decimals = Math.min(6, Math.max(2, Math.ceil(-Math.log10(range / 5)) + 1));
+  const commitPan = useCallback((translation: number) => {
+    const slot = plotWidth / safeCount;
+    const shift = Math.round(translation / Math.max(slot, 1));
+    setStartIndex(current => clamp(current - shift, 0, Math.max(0, candles.length - safeCount)));
+    dragX.set(0);
+  }, [plotWidth, safeCount, candles.length, dragX]);
+  const commitPinch = useCallback((scale: number) => {
+    const next = clamp(Math.round(safeCount / scale), 20, Math.max(20, Math.min(180, candles.length)));
+    const center = safeStart + Math.floor(safeCount / 2);
+    setVisibleCount(next);
+    setStartIndex(clamp(center - Math.floor(next / 2), 0, Math.max(0, candles.length - next)));
+    pinchScale.set(1);
+  }, [safeCount, safeStart, candles.length, pinchScale]);
+  const setCrosshair = useCallback((x: number) => {
+    const local = clamp(Math.floor((x / Math.max(1, plotWidth)) * safeCount), 0, safeCount - 1);
+    setCrosshairIndex(safeStart + local);
+  }, [plotWidth, safeCount, safeStart]);
+  const pan = Gesture.Pan().maxPointers(1).minDistance(4)
+    .onUpdate(e => { dragX.set(e.translationX); })
+    .onEnd(e => { scheduleOnRN(commitPan, e.translationX); });
+  const pinch = Gesture.Pinch()
+    .onBegin(() => { zoomStart.set(1); })
+    .onUpdate(e => { pinchScale.set(clamp(e.scale, 0.55, 2.4)); })
+    .onEnd(e => { scheduleOnRN(commitPinch, e.scale); });
+  const hold = Gesture.LongPress().minDuration(260).onStart(e => { scheduleOnRN(setCrosshair, e.x); });
+  const clearCrosshair = Gesture.Tap().numberOfTaps(1).maxDuration(180).onEnd(() => { scheduleOnRN(setCrosshairIndex, null); });
+  const doubleTap = Gesture.Tap().numberOfTaps(2).onEnd(() => {
+    scheduleOnRN(setVisibleCount, 64);
+    scheduleOnRN(setStartIndex, Math.max(0, candles.length - 64));
+    scheduleOnRN(setYZoom, 1);
+    scheduleOnRN(setCrosshairIndex, null);
+  });
+  const chartGestures = Gesture.Simultaneous(pan, pinch, hold, Gesture.Exclusive(doubleTap, clearCrosshair));
+  const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { scaleX: pinchScale.get() }] }));
+  const axisPan = Gesture.Pan().onEnd(e => { scheduleOnRN(setYZoom, (current: number) => clamp(current * (e.translationY < 0 ? 1.18 : 0.85), 0.45, 3.5)); });
+  const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
+  const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
+  const centerPrice = (minRaw + maxRaw) / 2;
+  const baseRange = Math.max(maxRaw - minRaw, Math.abs(centerPrice) * 0.00001, 0.000001);
+  const range = baseRange / yZoom;
+  const min = centerPrice - range / 2, max = centerPrice + range / 2;
+  const pad = range * 0.06;
+  const y = (value: number) => top + ((max + pad - value) / (range + pad * 2)) * plotHeight;
+  const slot = plotWidth / safeCount;
+  const body = Math.max(2, Math.min(12, slot * 0.62));
+  const decimals = Math.min(7, Math.max(2, Math.ceil(-Math.log10((range + pad * 2) / 5)) + 1));
   const maxVol = Math.max(1, ...rows.map(c => Number(c.volume || 0)));
-  const line = (points: Point[], color: string, key: string) => points.map((p,i) => { const q=points[i-1]; if (!q || p.index !== q.index+1 || p.index<offset || q.index<offset) return null; return <Line key={key+i} x1={left+slot*(q.index-offset)+slot/2} y1={y(q.value)} x2={left+slot*(p.index-offset)+slot/2} y2={y(p.value)} stroke={color} strokeWidth={1.7}/>; });
-  const toggle = (key: keyof typeof visible, label: string) => <Pressable key={key} onPress={() => setVisible(v => ({ ...v, [key]: !v[key] }))} style={{ paddingHorizontal: 9, paddingVertical: 7, borderRadius: 8, borderWidth: 1, borderColor: visible[key] ? '#267aa5' : '#24364b', backgroundColor: visible[key] ? '#102d43' : '#0b1727' }}><Text style={{ color: visible[key] ? '#38bdf8' : C.text, fontSize: 10, fontWeight: '800' }}>{label}</Text></Pressable>;
-  const activeLevels = [...(visible.levels ? levels : []), ...(visible.fib ? data.fib : []), ...(visible.pivots ? data.pivots : []), ...(visible.sr ? data.sr : []), ...(visible.periods ? data.periods : [])];
-  const inRange = activeLevels.filter(v => v.price >= min - pad && v.price <= max + pad).sort((a,b) => y(a.price)-y(b.price));
-  let lastLabelY = -100;
-  const levelNodes = inRange.map((item,i) => { const yy=y(item.price), showLabel=yy-lastLabelY>15; if(showLabel) lastLabelY=yy; return <React.Fragment key={item.label+'-'+i}><Line x1={left} y1={yy} x2={chartWidth-right+2} y2={yy} stroke={item.color} strokeWidth={1} strokeDasharray="5 5" opacity={0.8}/>{showLabel && <SvgText x={chartWidth-right+5} y={yy-2} fill={item.color} fontSize="8">{item.label}</SvgText>}</React.Fragment>; });
-  const zoom = (delta: number) => setSpacing(v => Math.max(6, Math.min(18, v + delta)));
-  return <View onLayout={e => setContainerWidth(Math.max(260,e.nativeEvent.layout.width))}>
-    <View style={{ flexDirection:'row', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
-      <Text style={{ color:C.text, fontSize:10, fontWeight:'900' }}>PRICE CHART · {rows.length} CANDLES</Text>
-      <View style={{ flexDirection:'row', alignItems:'center', gap:8 }}>
-        <Pressable accessibilityLabel="Zoom out" onPress={() => zoom(-2)} style={{ paddingHorizontal:12,paddingVertical:6,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:16 }}>−</Text></Pressable>
-        <Pressable accessibilityLabel="Zoom in" onPress={() => zoom(2)} style={{ paddingHorizontal:12,paddingVertical:6,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:16 }}>+</Text></Pressable>
-        <Pressable accessibilityLabel="Reset zoom" onPress={() => setSpacing(9)} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
+  const formatPrice = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: decimals });
+  const lineNodes = (points: Point[], color: string, key: string) => points.map((p,i) => {
+    const q = points[i-1];
+    if (!q || p.index !== q.index+1 || p.index < safeStart || p.index >= safeStart+safeCount || q.index < safeStart) return null;
+    return <Line key={key+i} x1={left+slot*(q.index-safeStart)+slot/2} y1={y(q.value)} x2={left+slot*(p.index-safeStart)+slot/2} y2={y(p.value)} stroke={color} strokeWidth={1.7}/>;
+  });
+  const activeLevels = [...(visible.levels ? levels : []), ...(visible.fib ? indicators.fib : []), ...(visible.pivots ? indicators.pivots : []), ...(visible.sr ? indicators.sr : []), ...(visible.periods ? indicators.periods : [])];
+  const levelNodes = activeLevels.filter(v => v.price >= min-pad && v.price <= max+pad).map((item,i) => {
+    const yy = y(item.price);
+    return <React.Fragment key={item.label+'-'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={item.color} strokeWidth={1} strokeDasharray="5 5" opacity={0.75}/><SvgText x={left+plotWidth+4} y={yy-2} fill={item.color} fontSize="8">{item.label}</SvgText></React.Fragment>;
+  });
+  const selected = crosshairIndex !== null ? candles[crosshairIndex] : null;
+  const toggle = (key: keyof typeof visible, label: string) => <Pressable key={key} onPress={() => setVisible(v => ({ ...v, [key]: !v[key] }))} style={{ paddingHorizontal:9,paddingVertical:7,borderRadius:8,borderWidth:1,borderColor:visible[key]?'#267aa5':C.grid,backgroundColor:visible[key]?'#102d43':C.bg }}><Text style={{ color:visible[key]?'#38bdf8':C.text,fontSize:10,fontWeight:'800' }}>{label}</Text></Pressable>;
+  const zoomBy = (factor: number) => {
+    const next = clamp(Math.round(safeCount / factor), 20, Math.max(20, Math.min(180, candles.length)));
+    const center = safeStart + Math.floor(safeCount/2);
+    setVisibleCount(next); setStartIndex(clamp(center-Math.floor(next/2),0,Math.max(0,candles.length-next)));
+  };
+  if (!candles.length) return <View style={{ height:chartHeight,alignItems:'center',justifyContent:'center' }}><Text style={{ color:C.text }}>No candle data available for this instrument and timeframe.</Text></View>;
+
+  return <GestureHandlerRootView style={{ width:'100%' }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
+    <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8 }}>
+      <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag · Pinch · Hold for crosshair</Text></View>
+      <View style={{ flexDirection:'row',gap:6 }}>
+        <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
+        <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
+        <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setCrosshairIndex(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
       </View>
     </View>
     <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:8 }}>
-      {toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('st','SUPERTREND 20/2')}
-      {toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
+      {toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('st','SUPERTREND 20/2')}{toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
     </View>
-    <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ minWidth: chartWidth }}>
-      <Svg width={chartWidth} height={chartHeight} style={{ backgroundColor:C.bg }}>
-        {Array.from({length:5},(_,i)=>{ const v=max+pad-range*i/4, yy=y(v); return <React.Fragment key={'grid'+i}><Line x1={left} y1={yy} x2={chartWidth-right+2} y2={yy} stroke={C.grid} strokeDasharray="3 4"/><SvgText x={chartWidth-right+5} y={yy+3} fill={C.text} fontSize="8">{v.toFixed(decimals)}</SvgText></React.Fragment>; })}
-        {visible.fvg && data.fvg.map((z,i)=>{ if(z.end<offset) return null; const x=left+slot*Math.max(0,z.start-offset), w=Math.max(3,slot*(z.end-Math.max(z.start,offset)+1)); return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={w} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.15} stroke={z.bullish?C.up:C.down}/>; })}
-        {levelNodes}
-        {visible.ema20 && line(data.e20,C.ema20,'e20')}{visible.ema50 && line(data.e50,C.ema50,'e50')}{visible.ema200 && line(data.e200,C.ema200,'e200')}{visible.st && line(data.st,C.st,'st')}
-        {rows.map((c,i)=>{ const x=left+slot*i+slot/2, up=c.close>=c.open, color=up?C.up:C.down, y1=Math.min(y(c.open),y(c.close)), h=Math.max(1.5,Math.abs(y(c.open)-y(c.close))), vh=(Number(c.volume||0)/maxVol)*volumeHeight; return <React.Fragment key={String(c.timestamp)+'-'+i}><Line x1={x} y1={y(c.high)} x2={x} y2={y(c.low)} stroke={color} strokeWidth={1.2}/><Rect x={x-body/2} y={y1} width={body} height={h} fill={color} rx={0.7}/>{visible.volume && <Rect x={x-body/2} y={chartHeight-bottom-volumeHeight+volumeHeight-vh} width={body} height={vh} fill={color} opacity={0.45}/>}</React.Fragment>; })}
-        {[0,Math.floor(rows.length/2),rows.length-1].map(i=>{ const c=rows[i]; if(!c)return null; return <SvgText key={'time'+i} x={left+slot*i+slot/2} y={chartHeight-7} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>; })}
-      </Svg>
-    </ScrollView>
-    <Text style={{ color:C.text,fontSize:9,marginTop:7 }}>Scroll horizontally to inspect candles. Use + / − to zoom. Indicators and price levels are off initially so candles remain clear.</Text>
-    {visible.pivots && !data.pivots.length && <Text style={{ color:'#fbbf24',fontSize:9,marginTop:3 }}>Pivot levels need at least two daily candles from Exness.</Text>}
-  </View>;
+    {!!selected && <View style={{ flexDirection:'row',flexWrap:'wrap',gap:10,padding:9,backgroundColor:'#0b1b2c',borderRadius:8,marginBottom:7 }}>
+      <Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>{new Date(selected.timestamp*1000).toLocaleString()}</Text>
+      <Text style={{ color:C.up,fontSize:10 }}>O {formatPrice(selected.open)}</Text><Text style={{ color:C.up,fontSize:10 }}>H {formatPrice(selected.high)}</Text><Text style={{ color:C.down,fontSize:10 }}>L {formatPrice(selected.low)}</Text><Text style={{ color:C.text,fontSize:10 }}>C {formatPrice(selected.close)}</Text>
+      <Pressable onPress={() => setCrosshairIndex(null)}><Text style={{ color:'#7dd3fc',fontSize:10 }}>CLOSE ×</Text></Pressable>
+    </View>}
+    <View style={{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
+      <GestureDetector gesture={chartGestures}>
+        <Animated.View style={[{ width:plotWidth+left,height:chartHeight },motionStyle]}>
+          <Svg width={plotWidth+left} height={chartHeight}>
+            {Array.from({length:6},(_,i)=>{ const value=max+pad-(range+pad*2)*i/5, yy=y(value);return <React.Fragment key={'g'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={C.grid} strokeDasharray="3 5"/><SvgText x={left+3} y={yy-3} fill={C.text} fontSize="7">{''}</SvgText></React.Fragment>; })}
+            {visible.fvg && indicators.fvg.map((z,i)=>{ if(z.start<safeStart||z.start>=safeStart+safeCount)return null;const x=left+slot*(z.start-safeStart);return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={Math.max(2,left+plotWidth-x)} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.14} stroke={z.bullish?C.up:C.down}/>; })}
+            {levelNodes}
+            {visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}{visible.st && lineNodes(indicators.st,C.st,'st')}
+            {rows.map((c,i)=>{const x=left+slot*i+slot/2,up=c.close>=c.open,color=up?C.up:C.down,yOpen=y(c.open),yClose=y(c.close),vol=(Number(c.volume||0)/maxVol)*volumeHeight;return <React.Fragment key={String(c.timestamp)+'-'+i}><Line x1={x} y1={y(c.high)} x2={x} y2={y(c.low)} stroke={color} strokeWidth={1.2}/><Rect x={x-body/2} y={Math.min(yOpen,yClose)} width={body} height={Math.max(1.5,Math.abs(yOpen-yClose))} fill={color} rx={0.7}/>{visible.volume&&<Rect x={x-body/2} y={chartHeight-bottom-vol} width={body} height={vol} fill={color} opacity={0.42}/>}</React.Fragment>;})}
+            {crosshairIndex!==null&&crosshairIndex>=safeStart&&crosshairIndex<safeStart+safeCount&&(()=>{const i=crosshairIndex-safeStart,c=candles[crosshairIndex],x=left+slot*i+slot/2,yy=y(c.close);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
+            {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
+          </Svg>
+        </Animated.View>
+      </GestureDetector>
+      <GestureDetector gesture={axisPan}>
+        <View style={{ width:right,height:chartHeight,borderLeftWidth:1,borderColor:C.grid,justifyContent:'space-between',paddingVertical:top-2 }}>
+          {Array.from({length:6},(_,i)=>{const value=max+pad-(range+pad*2)*i/5;return <Text key={'p'+i} style={{ color:C.text,fontSize:9,textAlign:'center' }}>{formatPrice(value)}</Text>;})}
+          <Text style={{ color:'#7dd3fc',fontSize:8,textAlign:'center' }}>DRAG SCALE</Text>
+        </View>
+      </GestureDetector>
+    </View>
+    <View style={{ flexDirection:'row',justifyContent:'space-between',marginTop:7 }}>
+      <Text style={{ color:C.text,fontSize:9 }}>Bars {safeStart+1}–{Math.min(candles.length,safeStart+safeCount)} of {candles.length}</Text>
+      <Text style={{ color:C.text,fontSize:9 }}>Price scale {yZoom.toFixed(2)}× · Double-tap reset</Text>
+    </View>
+  </GestureHandlerRootView>;
 }
