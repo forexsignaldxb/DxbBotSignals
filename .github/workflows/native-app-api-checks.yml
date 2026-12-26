@@ -1,0 +1,40 @@
+name: Native app and API checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  api-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install API dependencies
+        run: pip install -r api/requirements.txt
+      - name: Run signal engine unit tests
+        working-directory: api
+        run: python -m unittest discover -s tests -v
+      - name: Compile API modules
+        working-directory: api
+        run: python -m compileall -q .
+
+  mobile-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package.json
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm install --no-audit --no-fund
+      - name: TypeScript check
+        working-directory: mobile
+        run: npm run typecheck
