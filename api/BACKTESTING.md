@@ -49,3 +49,22 @@ exclusive end 26 December at 00:00 +04:00.
 
 A zero spread is allowed for tests only; it is not a realistic cost model.
 The report includes explicit warnings and an individual trade ledger.
+
+
+## Backtest / retest approval gate
+
+The isolated `api/backtest_workflow.py` module defines the validation order
+used by the admin workflow:
+
+1. **Backtest switch ON:** a strategy version must have a completed backtest.
+2. **Retest required:** it must pass on a different, out-of-sample period. Reusing
+   the same period is rejected.
+3. **Owner approval:** both tests passing is still insufficient until the owner
+   explicitly approves the strategy for signal review.
+
+The final state is `APPROVED_FOR_SIGNAL_REVIEW`, not permission to place trades.
+The module is a pure validation helper with unit tests; it does not itself
+persist approval state, render dashboard switches, publish signals, or enable
+the live scanner. Those integrations must be completed and verified before
+this gate can control production signal delivery. Until then, keep live signal
+activation disabled for any strategy awaiting validation.
