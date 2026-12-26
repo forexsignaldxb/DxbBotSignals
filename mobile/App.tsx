@@ -14,7 +14,7 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
-type Tab = 'Dashboard' | 'Signals' | 'Charts' | 'Account';
+type Tab = 'Market Watch' | 'Signals' | 'Charts' | 'Settings';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
 type Subscription = { expires_at: string; plans?: { name?: string; code?: string } };
 type Candle = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
@@ -27,7 +27,18 @@ type Signal = {
 };
 const C = { bg: '#07111f', card: '#101d2e', card2: '#0b1727', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
 const SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
-const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1', 'MN1'];
+const TIMEFRAMES = ['M1', 'M3', 'M5', 'M10', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1', 'MN1'];
+const MARKET_CATEGORIES = ['All', 'Forex', 'Commodities', 'Metals', 'Crypto', 'Stocks', 'Unclassified'];
+function marketCategory(symbol: string) {
+  const raw = String(symbol || '').toUpperCase();
+  const base = raw.replace(/\.(A|M|R|Z)$/i, '').replace(/m$/i, '');
+  if (/^(XAU|XAG)/.test(base) || /GOLD|SILVER/.test(base)) return 'Metals';
+  if (/^(BTC|XBT|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB|TON|SHIB|ETC|NEAR|ATOM|UNI|APT|FIL|ICP|SUI)/.test(base)) return 'Crypto';
+  if (/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI)/.test(base)) return 'Commodities';
+  if (/^(US30|US500|USTEC|NAS100|SPX500|UK100|GER40|DE40|FRA40|JP225|HK50|AUS200|EU50)/.test(base)) return 'Indices';
+  if (/^[A-Z]{6}$/.test(base)) return 'Forex';
+  return 'Unclassified';
+}
 const API_SIGNALS_PATH = '/v1/signals/exness';
 
 function fmt(value: unknown, digits = 5) {
@@ -57,7 +68,12 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [tab, setTab] = useState<Tab>('Dashboard');
+  const [tab, setTab] = useState<Tab>('Market Watch');
+  const [marketSnapshot, setMarketSnapshot] = useState<any>(null);
+  const [marketLoading, setMarketLoading] = useState(false);
+  const [marketError, setMarketError] = useState('');
+  const [marketCategory, setMarketCategory] = useState('All');
+  const [marketSearch, setMarketSearch] = useState('');
   const [profile, setProfile] = useState<Profile | null>(null);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
   const [symbol, setSymbol] = useState('EURUSD');
@@ -242,6 +258,23 @@ export default function App() {
     finally { setBusy(false); }
   };
 
+  useEffect(() => {
+    if (!session || profile?.role !== 'admin') return;
+    let mounted = true;
+    const loadMarketWatch = async () => {
+      try {
+        setMarketLoading(true);
+        const snapshot = await apiGet<any>('/v1/market/exness/status', session.access_token);
+        if (mounted) { setMarketSnapshot(snapshot); setMarketError(''); }
+      } catch (error: any) {
+        if (mounted) setMarketError(error.message || 'Exness market feed unavailable.');
+      } finally { if (mounted) setMarketLoading(false); }
+    };
+    loadMarketWatch();
+    const timer = setInterval(loadMarketWatch, 15000);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [session, profile?.role]);
+
   const active = Boolean(subscription) || profile?.role === 'admin';
   const refreshAll = async () => {
     if (!session) return;
@@ -291,6 +324,23 @@ export default function App() {
     <View style={s.chipWrap}>{SYMBOLS.slice(0, 8).map((pair) => <Chip key={pair} label={pair} selected={symbol === pair} onPress={() => { setSymbol(pair); setTab('Charts'); }}/>)}</View>
     <Button label="VIEW SIGNALS" onPress={() => setTab('Signals')}/>
   </ScrollView>;
+
+  const renderMarketWatch = () => {
+    const rows = (marketSnapshot?.quotes || []).map((item: any) => ({ ...item, category: marketCategory(item.symbol) }));
+    const filtered = rows.filter((item: any) => (marketCategory === 'All' || item.category === marketCategory) && String(item.symbol || '').toLowerCase().includes(marketSearch.trim().toLowerCase()));
+    return <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing || marketLoading} onRefresh={refreshAll} tintColor={C.blue}/> }>
+      <View style={s.rowBetween}><View><Text style={s.eyebrow}>EXNESS · READ-ONLY FEED</Text><Text style={s.heading}>Market Watch</Text></View><Pill color={marketSnapshot?.connected ? C.green : C.amber}>{marketSnapshot?.connected ? 'CONNECTED' : 'WAITING'}</Pill></View>
+      <Text style={s.muted}>Live instruments currently subscribed by the Exness feed. Symbols are shown exactly as received, including broker suffixes.</Text>
+      <Panel><View style={s.rowBetween}><Text style={s.label}>FEED STATUS</Text><Text style={{ color: marketSnapshot?.connected ? C.green : C.amber, fontSize: 11, fontWeight: '900' }}>{marketSnapshot?.connected ? String(marketSnapshot.websocket || 'CONNECTED').toUpperCase() : 'WAITING'}</Text></View><Text style={s.bigValue}>{rows.length}</Text><Text style={s.muted}>Subscribed symbols · refreshes every 15 seconds · read-only · no orders</Text></Panel>
+      {!!marketError && <Panel style={{ borderColor: '#854d0e' }}><Text style={{ color: C.amber, fontSize: 12 }}>{marketError}</Text></Panel>}
+      <Panel><TextInput value={marketSearch} onChangeText={setMarketSearch} placeholder="Search exact broker symbol" placeholderTextColor="#60758b" autoCapitalize="characters" style={s.input}/><View style={s.chipWrap}>{MARKET_CATEGORIES.map((item) => <Chip key={item} label={item} selected={marketCategory === item} onPress={() => setMarketCategory(item)}/>)}</View></Panel>
+      {filtered.length ? filtered.map((item: any) => {
+        const fresh = Boolean(item.fresh_within_120_seconds);
+        return <Pressable key={item.symbol} onPress={() => { setSymbol(item.symbol); setTab('Charts'); }}><Panel><View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.category} · {item.subscribed ? 'Subscribed' : 'Cached quote'}</Text></View><Pill color={fresh ? C.green : C.amber}>{fresh ? 'LIVE' : 'STALE'}</Pill></View><View style={[s.rowBetween, { marginTop: 8 }]}><View><Text style={s.label}>BID</Text><Text style={[s.quote, { color: C.red }]}>{fmt(item.bid, 8)}</Text></View><View><Text style={s.label}>ASK</Text><Text style={[s.quote, { color: C.green }]}>{fmt(item.ask, 8)}</Text></View><View><Text style={s.label}>SPREAD</Text><Text style={s.quote}>{fmt(Number(item.ask) - Number(item.bid), 8)}</Text></View></View><Text style={s.tiny}>Tap to open chart · {item.updated_at ? new Date(item.updated_at).toLocaleTimeString() : 'Quote time unavailable'}</Text></Panel></Pressable>;
+      }) : <Panel><Text style={s.sectionTitle}>{marketLoading && !marketSnapshot ? 'LOADING EXNESS SUBSCRIPTIONS…' : 'NO MATCHING INSTRUMENTS'}</Text><Text style={s.muted}>{marketSnapshot?.connected ? 'No subscribed instruments match this search or category.' : 'No live Exness subscriptions are currently available. Check the bridge connection.'}</Text></Panel>}
+      <Text style={s.tiny}>Only instruments in the live Exness subscription snapshot are shown. This screen does not invent symbols or claim to be the complete account catalogue.</Text>
+    </ScrollView>;
+  };
 
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text><Text style={s.tiny}>Rule-based analytical alerts only. They are not guaranteed results and do not place trades.</Text></View>
@@ -350,8 +400,8 @@ export default function App() {
     <Button label="SIGN OUT" secondary onPress={() => Alert.alert('Sign out?', 'You can sign in again with the same account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut({ scope: 'local' }) }])}/>
   </ScrollView>;
 
-  const screens: Record<Tab, () => React.ReactNode> = { Dashboard: renderDashboard, Signals: renderSignals, Charts: renderCharts, Account: renderAccount };
-  const icons: Record<Tab, string> = { Dashboard: '⌂', Signals: '↗', Charts: '▥', Account: '◎' };
+  const screens: Record<Tab, () => React.ReactNode> = { 'Market Watch': renderMarketWatch, Signals: renderSignals, Charts: renderCharts, Settings: renderAccount };
+  const icons: Record<Tab, string> = { 'Market Watch': '≋', Signals: '↗', Charts: '▥', Settings: '⚙' };
   return <SafeAreaView style={s.root}>
     <StatusBar barStyle="light-content"/>
     <Modal visible={chartExpanded} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setChartExpanded(false)}>
@@ -376,7 +426,7 @@ export default function App() {
     <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>NATIVE MARKET INTELLIGENCE</Text></View><Pill color={C.green}>ONLINE</Pill></View>
     <View style={{ flex: 1 }}>{screens[tab]()}</View>
     {!!notice && <Pressable onPress={() => setNotice('')} style={s.noticeBar}><Text style={s.notice}>{notice}</Text><Text style={s.noticeDismiss}>×</Text></Pressable>}
-    <View style={s.tabbar}>{(['Dashboard', 'Signals', 'Charts', 'Account'] as Tab[]).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
+    <View style={s.tabbar}>{(['Market Watch', 'Signals', 'Charts', 'Settings'] as Tab[]).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
   </SafeAreaView>;
 }
 
