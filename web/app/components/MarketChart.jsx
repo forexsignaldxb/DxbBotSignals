@@ -361,16 +361,19 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
-    if(!state||!brokerQuote)return;
+    if(!state)return;
     const {candles}=state;
     liveQuotePriceLines.current.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
     liveQuotePriceLines.current=[];
+    if(!brokerQuote)return;
     const addLiveLine=(price,title,color,style=0)=>{
       if(!Number.isFinite(price)||price<=0)return;
       liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible:true}));
     };
-    addLiveLine(Number(brokerQuote.bid),"LIVE BID","#fb7185",0);
-    addLiveLine(Number(brokerQuote.ask),"LIVE ASK","#34d399",0);
+    const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
+    addLiveLine(bid,"LIVE BID","#fb7185",0);
+    addLiveLine(ask,"LIVE ASK","#34d399",0);
+    addLiveLine((bid+ask)/2,"LIVE PRICE","#facc15",2);
     manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
       const exitPrice=p.side==="LONG"?Number(brokerQuote.bid):Number(brokerQuote.ask);
       addLiveLine(exitPrice,"LIVE EXIT · "+p.side,p.side==="LONG"?"#f97316":"#a78bfa",2);
