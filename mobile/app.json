@@ -10,11 +10,7 @@
     "android": {
       "package": "com.dxbbotsignals.mobile",
       "versionCode": 1,
-      "adaptiveIcon": {
-        "backgroundColor": "#07111F"
-      },
       "edgeToEdgeEnabled": true
-    },
-    "plugins": [],
+    }
   }
 }
