@@ -69,7 +69,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const [containerWidth, setContainerWidth] = useState(Math.max(260, width - 64));
   const [spacing, setSpacing] = useState(9);
   const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, st: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
-  const rows = candles.slice(-80), offset = candles.length - rows.length;
+  const rows = candles.slice(-300), offset = candles.length - rows.length;
   const left = 8, right = 76, top = 18, bottom = 48, volumeHeight = visible.volume ? 34 : 0;
   const chartWidth = Math.max(containerWidth, left + right + rows.length * spacing);
   const chartHeight = Math.max(380, height), plotWidth = chartWidth - left - right, plotHeight = chartHeight - top - bottom - volumeHeight;
