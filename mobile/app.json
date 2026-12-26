@@ -19,7 +19,8 @@
             "backgroundColor": "#020817"
           }
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "android": {
       "package": "com.dxbbotsignals.mobile",
