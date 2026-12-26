@@ -28,8 +28,8 @@ type Signal = {
 const C = { bg: '#07111f', card: '#101d2e', card2: '#0b1727', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
 const SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
 const TIMEFRAMES = ['M1', 'M3', 'M5', 'M10', 'M15', 'M30', 'H1', 'H2', 'H4', 'D1', 'W1', 'MN1'];
-const MARKET_CATEGORIES = ['All', 'Forex', 'Commodities', 'Metals', 'Crypto', 'Stocks', 'Unclassified'];
-function marketCategory(symbol: string) {
+const MARKET_CATEGORIES = ['All', 'Forex', 'Commodities', 'Metals', 'Indices', 'Crypto', 'Stocks', 'Unclassified'];
+function classifyMarketSymbol(symbol: string) {
   const raw = String(symbol || '').toUpperCase();
   const base = raw.replace(/\.(A|M|R|Z)$/i, '').replace(/m$/i, '');
   if (/^(XAU|XAG)/.test(base) || /GOLD|SILVER/.test(base)) return 'Metals';
@@ -326,7 +326,7 @@ export default function App() {
   </ScrollView>;
 
   const renderMarketWatch = () => {
-    const rows = (marketSnapshot?.quotes || []).map((item: any) => ({ ...item, category: marketCategory(item.symbol) }));
+    const rows = (marketSnapshot?.quotes || []).map((item: any) => ({ ...item, category: classifyMarketSymbol(item.symbol) }));
     const filtered = rows.filter((item: any) => (marketCategory === 'All' || item.category === marketCategory) && String(item.symbol || '').toLowerCase().includes(marketSearch.trim().toLowerCase()));
     return <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing || marketLoading} onRefresh={refreshAll} tintColor={C.blue}/> }>
       <View style={s.rowBetween}><View><Text style={s.eyebrow}>EXNESS · READ-ONLY FEED</Text><Text style={s.heading}>Market Watch</Text></View><Pill color={marketSnapshot?.connected ? C.green : C.amber}>{marketSnapshot?.connected ? 'CONNECTED' : 'WAITING'}</Pill></View>
