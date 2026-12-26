@@ -125,6 +125,8 @@ class ExnessMarketFeed:
         self._quotes: dict[str, dict[str, Any]] = {}
         self._ws_state = "disconnected"
         self._last_ws_error: str | None = None
+        self._instrument_catalogue: dict[str, Any] | None = None
+        self._instrument_catalogue_at: float = 0.0
 
     def _config(self) -> tuple[str, str, str, str, Any]:
         api_key = os.getenv("EXN_API_KEY", "").strip()
@@ -308,6 +310,61 @@ class ExnessMarketFeed:
                     "quotes": quote_diagnostics,
                     "checked_at": now.isoformat(),
                     "note": "Owner-only diagnostics. Tick age is measured from local receipt time; provider timestamps are shown separately."}
+
+    def instrument_catalogue(self, force_refresh: bool = False) -> dict[str, Any]:
+        """Return the complete account instrument list and its currently tradable subset."""
+        with self._lock:
+            cached = self._instrument_catalogue
+            cache_age = time.time() - self._instrument_catalogue_at
+            if cached is not None and cache_age < 300 and not force_refresh:
+                return {**cached, "cached": True, "cache_age_seconds": round(cache_age, 1)}
+
+        access_point = self.ensure_ready()
+        api_key, _, account_id, _, private_key = self._config()
+
+        def fetch_list(tradable_only: bool) -> list[str]:
+            query = urllib.parse.urlencode({"tradable_only": "true" if tradable_only else "false"})
+            path = "/v1/configuration/accounts/" + account_id + "/instruments?" + query
+            payload = self._get_json(access_point, path, api_key, private_key)
+            values = payload.get("instruments")
+            if not isinstance(values, list):
+                raise ExnessAPIError(502, "Exness returned an invalid account instrument catalogue")
+            result = []
+            seen = set()
+            for value in values:
+                if not isinstance(value, str):
+                    continue
+                symbol = value.strip()
+                if not re.fullmatch(r"[A-Za-z0-9._-]{1,11}", symbol):
+                    continue
+                key = symbol.upper()
+                if key not in seen:
+                    seen.add(key)
+                    result.append(symbol)
+            return sorted(result, key=str.upper)
+
+        all_instruments = fetch_list(False)
+        tradable_instruments = fetch_list(True)
+        tradable = {item.upper() for item in tradable_instruments}
+        now = datetime.now(timezone.utc).isoformat()
+        result = {
+            "provider": "Exness",
+            "source": "Exness Trading API account instrument catalogue",
+            "account_verified": True,
+            "tradable_only_filter": False,
+            "instruments": [{"symbol": item, "tradable": item.upper() in tradable}
+                            for item in all_instruments],
+            "count": len(all_instruments),
+            "tradable_count": len(tradable),
+            "tradable_instruments": tradable_instruments,
+            "stocks_api_restricted": True,
+            "updated_at": now,
+            "cache_ttl_seconds": 300,
+        }
+        with self._lock:
+            self._instrument_catalogue = result
+            self._instrument_catalogue_at = time.time()
+        return {**result, "cached": False, "cache_age_seconds": 0}
 
     def _start_stream(self, symbol: str):
         if websocket is None:
