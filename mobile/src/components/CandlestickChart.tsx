@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback } from 'react';
+import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -69,8 +69,17 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const [visibleCount, setVisibleCount] = useState(64);
   const [startIndex, setStartIndex] = useState(Math.max(0, candles.length - 64));
   const [yZoom, setYZoom] = useState(1);
-  const [crosshairIndex, setCrosshairIndex] = useState<number | null>(null);
+  const [crosshair, setCrosshair] = useState<{ index: number; price: number } | null>(null);
+  const previousLength = useRef(candles.length);
   const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, st: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
+  useEffect(() => {
+    const previous = previousLength.current;
+    setStartIndex(current => {
+      const wasAtLatest = current >= Math.max(0, previous - visibleCount - 1);
+      return wasAtLatest ? Math.max(0, candles.length - visibleCount) : clamp(current, 0, Math.max(0, candles.length - visibleCount));
+    });
+    previousLength.current = candles.length;
+  }, [candles.length, visibleCount]);
   const dragX = useSharedValue(0);
   const pinchScale = useSharedValue(1);
   const panStart = useSharedValue(0);
@@ -109,10 +118,11 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     setStartIndex(clamp(center - Math.floor(next / 2), 0, Math.max(0, candles.length - next)));
     pinchScale.set(1);
   }, [safeCount, safeStart, candles.length, pinchScale]);
-  const setCrosshair = useCallback((x: number) => {
+  const updateCrosshair = useCallback((x: number, touchY: number) => {
     const local = clamp(Math.floor((x / Math.max(1, plotWidth)) * safeCount), 0, safeCount - 1);
-    setCrosshairIndex(safeStart + local);
-  }, [plotWidth, safeCount, safeStart]);
+    const price = max + pad - ((touchY - top) / Math.max(1, plotHeight)) * (range + pad * 2);
+    setCrosshair({ index: safeStart + local, price });
+  }, [plotWidth, safeCount, safeStart, max, pad, top, plotHeight, range]);
   const pan = Gesture.Pan().maxPointers(1).minDistance(4)
     .onUpdate(e => { dragX.set(e.translationX); })
     .onEnd(e => { scheduleOnRN(commitPan, e.translationX); });
@@ -120,17 +130,17 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     .onBegin(() => { zoomStart.set(1); })
     .onUpdate(e => { pinchScale.set(clamp(e.scale, 0.55, 2.4)); })
     .onEnd(e => { scheduleOnRN(commitPinch, e.scale); });
-  const hold = Gesture.LongPress().minDuration(260).onStart(e => { scheduleOnRN(setCrosshair, e.x); });
-  const clearCrosshair = Gesture.Tap().numberOfTaps(1).maxDuration(180).onEnd(() => { scheduleOnRN(setCrosshairIndex, null); });
+  const hold = Gesture.LongPress().minDuration(260).onStart(e => { scheduleOnRN(updateCrosshair, e.x, e.y); });
+  const clearCrosshair = Gesture.Tap().numberOfTaps(1).maxDuration(180).onEnd(() => { scheduleOnRN(setCrosshair, null); });
   const doubleTap = Gesture.Tap().numberOfTaps(2).onEnd(() => {
     scheduleOnRN(setVisibleCount, 64);
     scheduleOnRN(setStartIndex, Math.max(0, candles.length - 64));
     scheduleOnRN(setYZoom, 1);
-    scheduleOnRN(setCrosshairIndex, null);
+    scheduleOnRN(setCrosshair, null);
   });
   const chartGestures = Gesture.Simultaneous(pan, pinch, hold, Gesture.Exclusive(doubleTap, clearCrosshair));
   const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { scaleX: pinchScale.get() }] }));
-  const axisPan = Gesture.Pan().onEnd(e => { scheduleOnRN(setYZoom, (current: number) => clamp(current * (e.translationY < 0 ? 1.18 : 0.85), 0.45, 3.5)); });
+  const axisPan = Gesture.Pan().onEnd(e => { scheduleOnRN(setYZoom, clamp(yZoom * (e.translationY < 0 ? 1.18 : 0.85), 0.45, 3.5)); });
   const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
   const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
   const centerPrice = (minRaw + maxRaw) / 2;
@@ -154,7 +164,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     const yy = y(item.price);
     return <React.Fragment key={item.label+'-'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={item.color} strokeWidth={1} strokeDasharray="5 5" opacity={0.75}/><SvgText x={left+plotWidth+4} y={yy-2} fill={item.color} fontSize="8">{item.label}</SvgText></React.Fragment>;
   });
-  const selected = crosshairIndex !== null ? candles[crosshairIndex] : null;
+  const selected = crosshair ? candles[crosshair.index] : null;
   const toggle = (key: keyof typeof visible, label: string) => <Pressable key={key} onPress={() => setVisible(v => ({ ...v, [key]: !v[key] }))} style={{ paddingHorizontal:9,paddingVertical:7,borderRadius:8,borderWidth:1,borderColor:visible[key]?'#267aa5':C.grid,backgroundColor:visible[key]?'#102d43':C.bg }}><Text style={{ color:visible[key]?'#38bdf8':C.text,fontSize:10,fontWeight:'800' }}>{label}</Text></Pressable>;
   const zoomBy = (factor: number) => {
     const next = clamp(Math.round(safeCount / factor), 20, Math.max(20, Math.min(180, candles.length)));
@@ -169,7 +179,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
       <View style={{ flexDirection:'row',gap:6 }}>
         <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
         <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
-        <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setCrosshairIndex(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
+        <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setCrosshair(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
       </View>
     </View>
     <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:8 }}>
@@ -189,7 +199,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
             {levelNodes}
             {visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}{visible.st && lineNodes(indicators.st,C.st,'st')}
             {rows.map((c,i)=>{const x=left+slot*i+slot/2,up=c.close>=c.open,color=up?C.up:C.down,yOpen=y(c.open),yClose=y(c.close),vol=(Number(c.volume||0)/maxVol)*volumeHeight;return <React.Fragment key={String(c.timestamp)+'-'+i}><Line x1={x} y1={y(c.high)} x2={x} y2={y(c.low)} stroke={color} strokeWidth={1.2}/><Rect x={x-body/2} y={Math.min(yOpen,yClose)} width={body} height={Math.max(1.5,Math.abs(yOpen-yClose))} fill={color} rx={0.7}/>{visible.volume&&<Rect x={x-body/2} y={chartHeight-bottom-vol} width={body} height={vol} fill={color} opacity={0.42}/>}</React.Fragment>;})}
-            {crosshairIndex!==null&&crosshairIndex>=safeStart&&crosshairIndex<safeStart+safeCount&&(()=>{const i=crosshairIndex-safeStart,c=candles[crosshairIndex],x=left+slot*i+slot/2,yy=y(c.close);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
+            {crosshair!==null&&crosshair.index>=safeStart&&crosshair.index<safeStart+safeCount&&(()=>{const i=crosshair.index-safeStart,x=left+slot*i+slot/2,yy=y(crosshair.price);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
             {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
           </Svg>
         </Animated.View>
