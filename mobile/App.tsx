@@ -150,6 +150,8 @@ export default function App() {
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as { signalId?: string; screen?: string };
       setTab('Signals');
+      if (data?.eventType === 'tp1_reached' || data?.eventType === 'sl_reached') setSignalFilter('HISTORY');
+      else setSignalFilter('ACTIVE');
       if (data?.signalId) setHighlightedSignalId(String(data.signalId));
     });
     return () => subscription.remove();
