@@ -699,7 +699,12 @@ def siftingio_member_candles(symbol: str = Query(min_length=1,max_length=40),
     cached=SIFTINGIO_CANDLE_CACHE.get(cache_key)
     # Short cache allows the active chart candle to refresh while limiting upstream REST usage.
     if cached and now-cached[0]<10: return {**cached[1],"cached":True}
-    params=urllib.parse.urlencode({"interval":interval,"limit":str(limit)})
+    # SiftingIO historical bars require a start date. Request enough lookback for the
+    # selected timeframe and requested candle count; the endpoint defaults end to now.
+    interval_seconds = {"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,
+                        "4h":14400,"1d":86400,"1w":604800,"1mo":2678400}[interval]
+    start_date = datetime.fromtimestamp(now - (limit * interval_seconds), timezone.utc).date().isoformat()
+    params=urllib.parse.urlencode({"start":start_date,"interval":interval,"limit":str(limit)})
     payload=siftingio_request(f"/v1/hist/{market}/{urllib.parse.quote(requested,safe='')}/bars?{params}")
     raw_rows=payload.get("data",[]) if isinstance(payload,dict) else []
     candles=[]
