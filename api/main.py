@@ -1503,13 +1503,23 @@ _SIGNAL_WORKER_STARTED = False
 
 def _run_exness_signal_worker():
     interval = max(180, min(1800, int(os.getenv("DXB_SIGNAL_SCAN_INTERVAL_SECONDS", "300"))))
+    last_scan = 0.0
     while True:
+        now = time.time()
+        if now - last_scan >= interval:
+            try:
+                report = exness_signal_engine.scan(exness_feed)
+                logging.info("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
+            except Exception:
+                logging.exception("Exness signal background scan failed")
+            last_scan = time.time()
         try:
-            report = exness_signal_engine.scan(exness_feed)
-            logging.info("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
+            monitor = exness_signal_engine.monitor_active(exness_feed)
+            if monitor.get("status_updates"):
+                logging.info("Exness signal status updates: %s", json.dumps(monitor, default=str)[:1200])
         except Exception:
-            logging.exception("Exness signal background scan failed")
-        time.sleep(interval)
+            logging.exception("Exness active-signal monitor failed")
+        time.sleep(5)
 
 
 @app.on_event("startup")
