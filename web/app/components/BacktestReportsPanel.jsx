@@ -11,8 +11,9 @@ const metric=(value)=>value===null||value===undefined?"—":value;
 
 export default function BacktestReportsPanel({api,token}){
   const now=new Date();
-  const initialEnd=localInput(now);
-  const initialStart=localInput(new Date(now.getTime()-24*60*60*1000));
+  const initialEndDate=new Date(now.getTime()-15*60*1000);
+  const initialEnd=localInput(initialEndDate);
+  const initialStart=localInput(new Date(initialEndDate.getTime()-24*60*60*1000));
   const [symbol,setSymbol]=useState("EURUSD");
   const [timeframe,setTimeframe]=useState("M15");
   const [testType,setTestType]=useState("BACKTEST");
