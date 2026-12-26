@@ -86,7 +86,7 @@ class ExnessScopeTests(unittest.TestCase):
         expected_start = start - timedelta(minutes=15 * 52)
         self.assertEqual(query["from"][0], expected_start.isoformat(timespec="seconds"))
         self.assertEqual(query["to"][0], end.isoformat(timespec="seconds"))
-        self.assertEqual(int(query["count"][0]), 52 + 96 + 2)
+        self.assertNotIn("count", query)
         self.assertEqual(query["price_type"][0], "bid")
 
     def test_historical_candles_reject_ranges_over_provider_limit(self):
