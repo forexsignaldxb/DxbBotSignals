@@ -126,6 +126,14 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     setStartIndex(clamp(center - Math.floor(next / 2), 0, Math.max(0, candles.length - next)));
     pinchScale.set(1);
   }, [safeCount, safeStart, candles.length, pinchScale]);
+  const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
+  const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
+  const centerPrice = (minRaw + maxRaw) / 2;
+  const baseRange = Math.max(maxRaw - minRaw, Math.abs(centerPrice) * 0.00001, 0.000001);
+  const range = baseRange / yZoom;
+  const min = centerPrice + priceOffset - range / 2, max = centerPrice + priceOffset + range / 2;
+  const pad = range * 0.06;
+  const y = (value: number) => top + ((max + pad - value) / (range + pad * 2)) * plotHeight;
   const updateCrosshair = useCallback((x: number, touchY: number) => {
     const local = clamp(Math.floor((x / Math.max(1, plotWidth)) * safeCount), 0, safeCount - 1);
     const price = max + pad - ((touchY - top) / Math.max(1, plotHeight)) * (range + pad * 2);
@@ -148,14 +156,6 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   });
   const chartGestures = Gesture.Simultaneous(pan, pinch, hold, Gesture.Exclusive(doubleTap, clearCrosshair));
   const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { translateY: dragY.get() }, { scaleX: pinchScale.get() }] }));
-  const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
-  const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
-  const centerPrice = (minRaw + maxRaw) / 2;
-  const baseRange = Math.max(maxRaw - minRaw, Math.abs(centerPrice) * 0.00001, 0.000001);
-  const range = baseRange / yZoom;
-  const min = centerPrice + priceOffset - range / 2, max = centerPrice + priceOffset + range / 2;
-  const pad = range * 0.06;
-  const y = (value: number) => top + ((max + pad - value) / (range + pad * 2)) * plotHeight;
   const slot = plotWidth / safeCount;
   const body = Math.max(2, Math.min(12, slot * 0.62));
   const decimals = Math.min(7, Math.max(2, Math.ceil(-Math.log10((range + pad * 2) / 5)) + 1));
