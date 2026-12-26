@@ -128,7 +128,7 @@ function LiquidityZones({bars,symbol}) {
   </div>;
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false,instruments=[],onSymbolChange=()=>{},onTimeframeChange=()=>{}}) {
   const marketSymbol=feedSymbol||symbol;
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
@@ -439,7 +439,19 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS SPREAD</small><b style={{fontSize:16,color:"#facc15"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Live Exness live quote · updates every 3 seconds":"Waiting for Exness live quote."}</div>
     </div>
-    {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
+    {expanded&&<div style={{display:"grid",gridTemplateColumns:"minmax(0,1.5fr) minmax(130px,1fr)",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
+       <label style={{fontSize:11,color:"#cbd5e1",minWidth:0}}>PAIR / INSTRUMENT
+         <select value={symbol} onChange={e=>onSymbolChange(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:8,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",fontSize:13}}>
+           {instruments.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
+         </select>
+       </label>
+       <label style={{fontSize:11,color:"#cbd5e1",minWidth:0}}>TIMEFRAME
+         <select value={timeframe} onChange={e=>onTimeframeChange(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:8,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",fontSize:13}}>
+           {["M1","M5","M15","M30","H1","H4","D1","W1","MN1"].map(value=><option key={value} value={value}>{value}</option>)}
+         </select>
+       </label>
+     </div>}
+     {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <b style={{fontSize:14}}>DXB independent market analysis</b>
         <span style={{fontSize:12,fontWeight:800,color:marketAnalysis.signal==="BUY_CANDIDATE"?"#34d399":marketAnalysis.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{(marketAnalysis.signal||"HOLD").replaceAll("_"," ")}</span>
