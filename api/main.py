@@ -1593,3 +1593,101 @@ def start_exness_signal_worker():
     thread.start()
     logging.info("Exness signal background worker started.")
 
+class StrategyValidationControlUpdate(BaseModel):
+    backtest_enabled: bool
+
+
+def _strategy_validation_rest(path: str, method: str = "GET", payload: Any = None):
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not SUPABASE_URL or not service_key:
+        raise HTTPException(503, "Private strategy validation storage is not configured.")
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        SUPABASE_URL + path, data=body,
+        headers={"apikey": service_key, "Authorization": "Bearer " + service_key,
+                 "Accept": "application/json", "Content-Type": "application/json",
+                 "Prefer": "return=representation"},
+        method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:400]
+        logging.error("Strategy validation storage request failed: %s", detail)
+        raise HTTPException(502, "Could not read or update private strategy validation settings.")
+    except Exception:
+        logging.exception("Strategy validation storage unavailable")
+        raise HTTPException(503, "Private strategy validation storage is unavailable.")
+
+
+def _strategy_validation_row():
+    query = urllib.parse.urlencode({"strategy_version": "eq.baseline-v0.1", "select": "*", "limit": "1"})
+    rows = _strategy_validation_rest("/rest/v1/strategy_validation_controls?" + query)
+    if rows:
+        return rows[0]
+    created = _strategy_validation_rest("/rest/v1/strategy_validation_controls", "POST",
+                                        {"strategy_version": "baseline-v0.1"})
+    if isinstance(created, list) and created:
+        return created[0]
+    raise HTTPException(503, "Could not initialize the strategy validation record.")
+
+
+def _strategy_validation_response(row: dict[str, Any]):
+    from backtest_workflow import ValidationControls, ValidationEvidence, validation_stage
+    controls = ValidationControls(bool(row.get("backtest_enabled", True)), bool(row.get("retest_required", True)))
+    evidence = ValidationEvidence(
+        strategy_version=str(row.get("strategy_version", "")),
+        backtest_passed=bool(row.get("backtest_passed", False)),
+        retest_passed=bool(row.get("retest_passed", False)),
+        owner_approved=bool(row.get("owner_approved", False)),
+        backtest_period=row.get("backtest_period"),
+        retest_period=row.get("retest_period")
+    )
+    return {
+        "strategy_version": row.get("strategy_version"),
+        "backtest_enabled": controls.backtest_enabled,
+        "retest_required": controls.retest_required,
+        "backtest_passed": evidence.backtest_passed,
+        "retest_passed": evidence.retest_passed,
+        "backtest_period": evidence.backtest_period,
+        "retest_period": evidence.retest_period,
+        "owner_approved": evidence.owner_approved,
+        "owner_approved_at": row.get("owner_approved_at"),
+        "stage": validation_stage(controls, evidence).value,
+        "updated_at": row.get("updated_at")
+    }
+
+
+@app.get("/v1/admin/strategy-validation")
+def get_strategy_validation(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    return {"settings": _strategy_validation_response(_strategy_validation_row())}
+
+
+@app.patch("/v1/admin/strategy-validation")
+def update_strategy_validation(payload: StrategyValidationControlUpdate,
+                                authorization: str | None = Header(default=None)):
+    admin_id = require_admin(authorization)
+    current = _strategy_validation_row()
+    enabled = bool(payload.backtest_enabled)
+    changed = enabled != bool(current.get("backtest_enabled", True))
+    updates = {"backtest_enabled": enabled, "updated_by": admin_id,
+               "updated_at": datetime.now(timezone.utc).isoformat()}
+    if changed:
+        updates.update({"backtest_passed": False, "retest_passed": False,
+                        "backtest_period": None, "retest_period": None,
+                        "owner_approved": False, "owner_approved_at": None})
+    query = urllib.parse.urlencode({"strategy_version": "eq.baseline-v0.1"})
+    rows = _strategy_validation_rest("/rest/v1/strategy_validation_controls?" + query, "PATCH", updates)
+    if not rows:
+        raise HTTPException(500, "Strategy validation settings were not saved.")
+    _strategy_validation_rest("/rest/v1/admin_audit_logs", "POST", {
+        "admin_id": admin_id, "action": "strategy_validation_controls_updated",
+        "target_type": "strategy_validation",
+        "details": {"strategy_version": "baseline-v0.1", "backtest_enabled": enabled,
+                    "evidence_reset": changed}
+    })
+    return {"settings": _strategy_validation_response(rows[0]), "evidence_reset": changed}
+
