@@ -21,7 +21,7 @@ type Signal = {
 };
 const C = { bg: '#07111f', card: '#101d2e', card2: '#0b1727', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
 const SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
-const TIMEFRAMES = ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
 const API_SIGNALS_PATH = '/v1/signals/exness';
 
 function fmt(value: unknown, digits = 5) {
@@ -49,7 +49,6 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [tab, setTab] = useState<Tab>('Dashboard');
@@ -73,13 +72,16 @@ export default function App() {
 
   const loadProfile = useCallback(async (active: Session) => {
     const uid = active.user.id;
-    const [p, sub] = await Promise.all([
-      supabase.from('profiles').select('id,email,full_name,role,account_status').eq('id', uid).maybeSingle(),
-      supabase.from('subscriptions').select('expires_at,plans(name,code)').eq('user_id', uid).eq('status', 'active').gt('expires_at', new Date().toISOString()).order('expires_at', { ascending: false }).limit(1),
-    ]);
+    const p = await supabase.from('profiles').select('id,email,full_name,role,account_status').eq('id', uid).maybeSingle();
     if (p.error) throw p.error;
+    if (!p.data || p.data.role !== 'admin') {
+      await supabase.auth.signOut();
+      setProfile(null);
+      setSubscription(null);
+      throw new Error('This is a private, single-owner workspace. This account is not authorized.');
+    }
     setProfile(p.data as Profile | null);
-    setSubscription((sub.data?.[0] as any) ?? null);
+    setSubscription(null);
   }, []);
 
   const loadQuote = useCallback(async (active: Session, pair: string) => {
@@ -146,12 +148,9 @@ export default function App() {
     if (!email.trim() || !password) { setNotice('Enter your email address and password.'); return; }
     setBusy(true); setNotice('');
     try {
-      const result = register
-        ? await supabase.auth.signUp({ email: email.trim(), password })
-        : await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      const result = await supabase.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) throw result.error;
-      if (register && !result.data.session) setNotice('Account created. Check your email to confirm your address, then sign in.');
-      else setNotice('Signed in successfully.');
+      setNotice('Signed in successfully.');
     } catch (e: any) { setNotice(e.message || 'Authentication failed'); }
     finally { setBusy(false); }
   };
@@ -176,16 +175,15 @@ export default function App() {
     <View style={s.brandMark}><Text style={s.brandMarkText}>DXB</Text></View>
     <Text style={s.brand}>DXB BOT SIGNALS</Text><Text style={s.subBrand}>NATIVE MARKET WORKSPACE</Text>
     <Panel style={{ width: '100%', marginTop: 28 }}>
-      <Text style={s.heading}>{register ? 'Create your account' : 'Welcome back'}</Text>
+      <Text style={s.heading}>Owner sign in</Text>
       <Text style={[s.muted, { marginBottom: 20 }]}>Sign in with your existing DXB BOT SIGNALS account.</Text>
       <Field label="EMAIL ADDRESS" value={email} onChangeText={setEmail} placeholder="name@example.com" keyboardType="email-address"/>
       <Field label="PASSWORD" value={password} onChangeText={setPassword} placeholder="Your password" secureTextEntry/>
-      <Button label={busy ? 'PLEASE WAIT…' : register ? 'CREATE ACCOUNT' : 'SIGN IN'} onPress={doAuth} disabled={busy}/>
-      <Pressable onPress={() => { setRegister(!register); setNotice(''); }} style={{ padding: 14, alignItems: 'center' }}><Text style={s.link}>{register ? 'Already have an account? Sign in' : 'New member? Create an account'}</Text></Pressable>
+      <Button label={busy ? 'PLEASE WAIT…' : 'SIGN IN'} onPress={doAuth} disabled={busy}/>
       {!!notice && <Text style={s.notice}>{notice}</Text>}
       {!supabaseConfigured && <Text style={s.warning}>Setup required: add your Supabase publishable key to the Expo environment.</Text>}
     </Panel>
-    <Text style={[s.muted, { marginTop: 22, textAlign: 'center' }]}>Secure sign-in · Shared account · Native Android</Text>
+    <Text style={[s.muted, { marginTop: 22, textAlign: 'center' }]}>Private owner access · Native Android</Text>
   </ScrollView></SafeAreaView>;
 
   const renderQuote = () => <Panel>
@@ -214,7 +212,7 @@ export default function App() {
       <View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.timeframe} · {new Date(item.created_at).toLocaleString()}</Text></View><Pill color={item.direction === 'BUY' ? C.green : C.red}>{item.direction}</Pill></View>
       <View style={s.signalGrid}><View><Text style={s.label}>ENTRY</Text><Text style={s.quote}>{fmt(item.entry_price)}</Text></View><View><Text style={s.label}>STOP LOSS</Text><Text style={[s.quote, { color: C.red }]}>{fmt(item.stop_loss)}</Text></View><View><Text style={s.label}>TAKE PROFIT</Text><Text style={[s.quote, { color: C.green }]}>{fmt(item.take_profit)}</Text></View></View>
       <View style={s.rowBetween}><Pill color={item.status === 'ACTIVE' ? C.green : C.muted}>{item.status.replace('_', ' ')}</Pill><Text style={s.link}>Open chart →</Text></View>
-    </Panel></Pressable>) : <Panel><Text style={s.sectionTitle}>{signalUnavailable ? 'SIGNAL SERVICE NOT CONNECTED YET' : 'NO SIGNALS TO DISPLAY'}</Text><Text style={s.muted}>{signalUnavailable ? 'The native Signals tab is ready. The Exness-based signal history API still needs to be added to the backend. No legacy MT5 signals are shown here.' : signalFilter === 'ACTIVE' ? 'There are no active signals at the moment. New signals will appear here when generated.' : 'There is no signal history yet.'}</Text></Panel>}
+    </Panel></Pressable>) : <Panel><Text style={s.sectionTitle}>{signalUnavailable ? 'SIGNAL SERVICE NOT CONNECTED YET' : 'NO SIGNALS TO DISPLAY'}</Text><Text style={s.muted}>{signalUnavailable ? 'The Exness signal service is currently unavailable. No legacy MT5 signals are shown here.' : signalFilter === 'ACTIVE' ? 'There are no active signals at the moment. New signals will appear here when generated.' : 'There is no signal history yet.'}</Text></Panel>}
   </ScrollView>;
 
   const renderCharts = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
