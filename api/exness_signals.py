@@ -1,8 +1,8 @@
-"""Persistent Exness-only signal generation and lifecycle management.
+"""DXB strategy signal persistence and lifecycle management.
 
-All broker calls and privileged Supabase writes happen server-side. This module
-never submits orders; it only creates analytical signal records and updates
-their status from Exness Bid/Ask quotes.
+DXB strategy rules decide whether a signal exists. Exness is only the
+market-data source for quotes and candles; this module does not use a broker
+signal feed or copy broker recommendations.
 """
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ class ExnessSignalEngine:
     def list_signals(self, status: str | None = None, limit: int = 50,
                      offset: int = 0) -> list[dict[str, Any]]:
         filters: dict[str, str] = {
-            "select": "id,symbol,market_category,direction,timeframe,entry_price,stop_loss,take_profit,status,source,source_candle_time,ruleset,created_at,updated_at,closed_at",
+            "select": "id,symbol,market_category,direction,timeframe,entry_price,stop_loss,take_profit,status,source,market_data_source,source_candle_time,ruleset,created_at,updated_at,closed_at",
             "order": "created_at.desc",
             "limit": str(limit),
             "offset": str(offset),
@@ -235,7 +235,8 @@ class ExnessSignalEngine:
             "stop_loss": round(stop, precision),
             "take_profit": round(target, precision),
             "status": "ACTIVE",
-            "source": "Exness",
+            "source": "DXB Strategy",
+            "market_data_source": "Exness",
             "source_candle_time": latest_closed,
             "ruleset": "baseline-v0.1",
             "analysis": {
