@@ -15,6 +15,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
   const [snapshot,setSnapshot]=useState(null);
   const [copied,setCopied]=useState(false);
   const [expiresAt,setExpiresAt]=useState(null);
+  const [tokenActive,setTokenActive]=useState(false);
   const [secondsLeft,setSecondsLeft]=useState(0);
 
   const loadTokenStatus=useCallback(async()=>{
@@ -22,9 +23,11 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
     const {data,error}=await db.rpc("get_my_mt5_bridge_token_status");
     if(error)throw error;
     const row=Array.isArray(data)?data[0]:data;
-    if(row?.active&&row?.expires_at){
-      setExpiresAt(new Date(row.expires_at).getTime());
+    if(row?.active){
+      setTokenActive(true);
+      setExpiresAt(row.expires_at ? new Date(row.expires_at).getTime() : null);
     }else{
+      setTokenActive(false);
       setExpiresAt(null);
       setSecondsLeft(0);
       setToken("");
@@ -79,9 +82,10 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       const {data:statusData,error:statusError}=await db.rpc("get_my_mt5_bridge_token_status");
       if(statusError)throw statusError;
       const statusRow=Array.isArray(statusData)?statusData[0]:statusData;
-      if(!statusRow?.active||!statusRow?.expires_at)throw new Error("Token was created but its expiry could not be confirmed. Refresh the bridge panel before using it.");
-      setExpiresAt(new Date(statusRow.expires_at).getTime());
-      onMessage?.("Personal MT5 bridge token generated. It expires in 10 minutes; copy it now and keep it private.");
+      if(!statusRow?.active)throw new Error("Token was created but its active status could not be confirmed. Refresh the bridge panel before using it.");
+      setTokenActive(true);
+      setExpiresAt(statusRow.expires_at ? new Date(statusRow.expires_at).getTime() : null);
+      onMessage?.("Permanent personal MT5 bridge token generated. Copy it now and keep it private.");
     }catch(error){onError?.(error.message||String(error));}
     finally{setBusy(false);}
   }
@@ -96,6 +100,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       setToken("");
       setExpiresAt(null);
       setSecondsLeft(0);
+      setTokenActive(false);
       setStatus({connected:false});
       setSnapshot(null);
       onMessage?.("Your personal MT5 bridge token was revoked.");
@@ -109,7 +114,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
     try{
       await navigator.clipboard.writeText(env);
       setCopied(true);
-      onMessage?.("Personal bridge configuration copied. Paste it into your .env file.");
+      onMessage?.("Personal bridge configuration copied. Paste it into your .env.personal file.");
     }catch(error){onError?.("Clipboard access was blocked. Select and copy the configuration manually.");}
   }
 
@@ -133,7 +138,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
 
     <section style={panel}>
       <h3 style={{margin:"0 0 8px",fontSize:17}}>01 · Generate your private connection token</h3>
-      <p style={muted}>Only one active token is allowed per DXB account. Each token expires 10 minutes after generation. Signing out does not revoke or extend it; signing back in shows its remaining time. Generating a replacement invalidates the previous token. The full token is shown once; the database stores only its hash.</p>
+      <p style={muted}>Only one active token is allowed per DXB account. The token remains valid until you revoke it or generate a replacement. Signing out does not revoke it. The full token is shown once; the database stores only its hash.</p>
       <div style={{display:"flex",gap:9,flexWrap:"wrap",marginTop:12}}>
         <button disabled={busy} style={button} onClick={generate}>{busy?"Please wait…":"Generate personal bridge token"}</button>
         <button disabled={busy} style={secondary} onClick={revoke}>Revoke token</button>
@@ -144,9 +149,9 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       </div>}
       {expiresAt&&secondsLeft>0&&<div role="status" style={{marginTop:12,padding:12,border:"1px solid #854d0e",borderRadius:9,background:"#241b0b",color:"#fcd34d",fontWeight:800}}>
         TOKEN EXPIRES IN {String(Math.floor(secondsLeft/60)).padStart(2,"0")}:{String(secondsLeft%60).padStart(2,"0")}
-        <div style={{...muted,fontWeight:400,marginTop:4}}>Expiry is enforced by the server. Refreshing this page does not restart the 10-minute period. When it expires, replace DXB_BRIDGE_TOKEN in your Windows .env file with a newly generated token and restart personal_agent.py.</div>
+        <div style={{...muted,fontWeight:400,marginTop:4}}>Expiry is enforced by the server. Refreshing this page does not restart the 10-minute period. When you revoke or replace it, update DXB_BRIDGE_TOKEN in your Windows .env.personal file and restart personal_agent.py.</div>
       </div>}
-      {!token&&!expiresAt&&<p style={{...muted,marginTop:12}}>No active personal token is available. Generate a new code when you are ready to connect MT5.</p>}
+      {!token&&!tokenActive&&<p style={{...muted,marginTop:12}}>No active personal token is available. Generate one when you are ready to connect MT5.</p>}
     </section>
 
     <section style={panel}>

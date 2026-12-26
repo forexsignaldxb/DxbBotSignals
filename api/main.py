@@ -31,12 +31,13 @@ def resolve_central_bridge_user(value: str | None) -> str:
 def resolve_bridge_user(value: str | None) -> str:
     if not value:
         raise HTTPException(401, "Personal MT5 bridge token is required")
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
-        raise HTTPException(503, "Bridge token verification is not configured")
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not SUPABASE_URL or not service_key:
+        raise HTTPException(503, "Server-side bridge token verification is not configured")
     req = urllib.request.Request(
         SUPABASE_URL + "/rest/v1/rpc/resolve_mt5_bridge_token",
         data=json.dumps({"p_token": value}).encode("utf-8"),
-        headers={"apikey": SUPABASE_ANON_KEY, "Authorization": "Bearer " + SUPABASE_ANON_KEY,
+        headers={"apikey": service_key, "Authorization": "Bearer " + service_key,
                  "Content-Type": "application/json", "Accept": "application/json"},
         method="POST"
     )

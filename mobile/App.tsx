@@ -7,8 +7,11 @@ import {
 import type { Session } from '@supabase/supabase-js';
 import { apiGet, API_URL, Instrument, Quote } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
+import MarketScreen from './src/screens/MarketScreen';
+import CandlestickChart from './src/components/CandlestickChart';
+import BridgeConnectPanel from './src/components/BridgeConnectPanel';
 
-type Tab = 'Home' | 'Watchlist' | 'Pairs' | 'Charts' | 'Account';
+type Tab = 'Home' | 'Watchlist' | 'Pairs' | 'Market' | 'Charts' | 'Account';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
 type Subscription = { expires_at: string; plans?: { name?: string; code?: string } };
 type Candle = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
@@ -156,9 +159,9 @@ export default function App() {
     } finally { setRefreshing(false); }
   };
 
-  if (!authReady) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content" backgroundColor={C.bg}/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
+  if (!authReady) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content"/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
 
-  if (!session) return <SafeAreaView style={s.root}><ExpoStatusBar style="light"/><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.authWrap}>
+  if (!session) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content"/><KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.authWrap}>
     <View style={s.brandMark}><Text style={s.brandMarkText}>DXB</Text></View>
     <Text style={s.brand}>DXB BOT SIGNALS</Text><Text style={s.subBrand}>PROFESSIONAL MARKET WORKSPACE</Text>
     <Panel style={{ width: '100%', marginTop: 28 }}>
@@ -222,7 +225,7 @@ export default function App() {
     <Text style={[s.label, { marginTop: 14 }]}>TIMEFRAME</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{TF.map((tf) => <Pressable key={tf} onPress={() => setTimeframe(tf)} style={[s.filter, timeframe === tf && s.filterActive]}><Text style={{ color: timeframe === tf ? C.blue : C.muted, fontWeight: '700' }}>{tf}</Text></Pressable>)}</ScrollView></Panel>
     {renderQuote(symbol)}
     <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
-      {candles.length ? candles.slice(-24).map((bar) => <View key={bar.timestamp} style={s.candleRow}><Text style={s.tiny}>{new Date(bar.timestamp * 1000).toLocaleTimeString()}</Text><Text style={{ color: bar.close >= bar.open ? C.green : C.red, fontWeight: '800' }}>{money(bar.close, 6)}</Text><Text style={s.tiny}>H {money(bar.high, 5)} · L {money(bar.low, 5)}</Text></View>) : <Text style={s.muted}>No candles loaded yet. Check membership access and SiftingIO feed availability.</Text>}
+      {candles.length ? <CandlestickChart candles={candles.slice(-80)} height={290}/> : <Text style={s.muted}>No candles loaded yet. Check membership access and SiftingIO feed availability.</Text>}
     </Panel>
     <Text style={s.tiny}>Chart data is aggregated reference data and may differ from your broker's execution prices.</Text>
   </ScrollView>;
@@ -230,17 +233,19 @@ export default function App() {
   const renderAccount = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <Text style={s.heading}>Account</Text><Panel><Text style={s.label}>SIGNED IN AS</Text><Text style={s.symbol}>{session.user.email}</Text><Text style={s.muted}>Role: {profile?.role || 'Member'} · Account: {profile?.account_status || 'Checking'}</Text></Panel>
     <Panel><Text style={s.label}>SUBSCRIPTION</Text><Text style={[s.bigValue, { color: active ? C.green : C.amber }]}>{subscription ? 'ACTIVE' : profile?.role === 'admin' ? 'ADMIN' : 'NO ACTIVE PLAN'}</Text><Text style={s.muted}>{subscription ? `${subscription.plans?.name || 'Plan'} · expires ${new Date(subscription.expires_at).toLocaleString()}` : 'Manage plans and payments on the DXB BOT SIGNALS website.'}</Text></Panel>
+    <BridgeConnectPanel session={session} onNotice={setNotice}/>
     <Panel><Text style={s.sectionTitle}>MT5 ACCOUNT</Text>{positions ? <><View style={s.metricGrid}><View><Text style={s.label}>BALANCE</Text><Text style={s.quote}>{money(positions.balance, 2)} {positions.currency}</Text></View><View><Text style={s.label}>EQUITY</Text><Text style={s.quote}>{money(positions.equity, 2)} {positions.currency}</Text></View><View><Text style={s.label}>FREE MARGIN</Text><Text style={s.quote}>{money(positions.free_margin, 2)}</Text></View><View><Text style={s.label}>OPEN POSITIONS</Text><Text style={s.quote}>{positions.positions?.length || 0}</Text></View></View>{(positions.positions || []).map((p: any) => <View key={String(p.ticket)} style={s.candleRow}><Text style={s.pairName}>{p.symbol} · {p.side}</Text><Text style={{ color: Number(p.profit) >= 0 ? C.green : C.red, fontWeight: '800' }}>{money(p.profit, 2)}</Text></View>)}</> : <Text style={s.muted}>No MT5 account snapshot received. Connect your personal bridge on your Windows PC. Your PC and MT5 terminal must remain running for live account updates.</Text>}</Panel>
     <Panel><Text style={s.sectionTitle}>MORE TOOLS</Text><Text style={s.muted}>The website currently provides the full subscription payment flow, admin portal, P/L calculator, and bridge setup. These native screens will be added in the next app milestones.</Text><Action label="SIGN OUT" secondary onPress={() => Alert.alert('Sign out?', 'You can sign in again with the same account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut({ scope: 'local' }) }])}/></Panel>
   </ScrollView>;
 
-  const screens: Record<Tab, () => React.ReactNode> = { Home: renderHome, Watchlist: renderWatchlist, Pairs: renderPairs, Charts: renderCharts, Account: renderAccount };
+  const renderMarket = () => <MarketScreen instruments={instruments} session={session!} onSelect={choosePair}/>;
+  const screens: Record<Tab, () => React.ReactNode> = { Home: renderHome, Watchlist: renderWatchlist, Pairs: renderPairs, Market: renderMarket, Charts: renderCharts, Account: renderAccount };
   return <SafeAreaView style={s.root}>
-    <ExpoStatusBar style="light"/>
-    <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>MARKET INTELLIGENCE</Text></View><View style={s.liveTag}><View style={s.liveDot}/><Text style={{ color: C.green, fontSize: 10, fontWeight: '900' }}>CONNECTED</Text></View></View>
+    <StatusBar barStyle="light-content"/>
+    <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>MARKET INTELLIGENCE</Text></View><View style={s.liveTag}><View style={s.liveDot}/><Text style={{ color: C.green, fontSize: 10, fontWeight: '900' }}>SIGNED IN</Text></View></View>
     <View style={{ flex: 1 }}>{screens[tab]()}</View>
     {!!notice && <Pressable onPress={() => setNotice('')} style={s.noticeBar}><Text style={s.notice}>{notice}</Text><Text style={s.noticeDismiss}>×</Text></Pressable>}
-    <View style={s.tabbar}>{(['Home','Watchlist','Pairs','Charts','Account'] as Tab[]).map((item) => <Pressable key={item} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{({ Home: '⌂', Watchlist: '◫', Pairs: '⌕', Charts: '▥', Account: '◎' } as any)[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
+    <View style={s.tabbar}>{(['Home','Watchlist','Pairs','Market','Charts','Account'] as Tab[]).map((item) => <Pressable key={item} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{({ Home: '⌂', Watchlist: '◫', Pairs: '⌕', Market: '↗', Charts: '▥', Account: '◎' } as any)[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
   </SafeAreaView>;
 }
 
