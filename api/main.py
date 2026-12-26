@@ -846,10 +846,32 @@ def personal_market_candles(
 ):
     """Return the signed-in user's own MT5 candle history, never another user's feed."""
     uid = require_member(authorization)
-    key = f"{symbol.upper()}:{timeframe.upper()}"
+    requested_symbol = symbol.upper()
+    timeframe_key = timeframe.upper()
+    key = f"{requested_symbol}:{timeframe_key}"
     record = LATEST.get(uid, {}).get(key)
+
+    # Resolve common broker aliases such as GOLD -> XAUUSD and SILVER -> XAGUSD
+    # using the specifications published by this same user's personal terminal.
     if not record:
-        return {"symbol": symbol.upper(), "timeframe": timeframe.upper(),
+        for broker_symbol, spec in BROKER_SPECS.get(uid, {}).items():
+            base = str(spec.get("currency_base") or "").upper()
+            quote = str(spec.get("currency_profit") or "").upper()
+            broker_name = broker_symbol.upper()
+            canonical = None
+            if base in ("XAU", "GOLD") or broker_name.startswith("GOLD"):
+                canonical = "XAU" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
+            elif base in ("XAG", "SILVER") or broker_name.startswith("SILVER"):
+                canonical = "XAG" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
+            elif len(base) == 3 and len(quote) == 3 and base.isalpha() and quote.isalpha():
+                canonical = base + quote
+            if canonical == requested_symbol:
+                record = LATEST.get(uid, {}).get(f"{broker_symbol.upper()}:{timeframe_key}")
+                if record:
+                    break
+
+    if not record:
+        return {"symbol": requested_symbol, "timeframe": timeframe_key,
                 "candles": [], "source": "Personal MT5 bridge"}
     candles = [{
         "timestamp": int(item["time"]),
