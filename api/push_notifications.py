@@ -8,7 +8,6 @@ import re
 import urllib.error
 import urllib.request
 import urllib.parse
-import uuid
 from typing import Any
 
 DEFAULT_PREFERENCES = {
@@ -16,7 +15,6 @@ DEFAULT_PREFERENCES = {
     "entry_reached": True,
     "tp1_reached": True,
     "sl_reached": True,
-    "signal_closed": True,
 }
 _ALLOWED_EVENTS = set(DEFAULT_PREFERENCES)
 
@@ -53,7 +51,7 @@ def _rest(path: str, method: str = "GET", payload: Any = None, prefer: str | Non
 
 def register_device(user_id: str, expo_push_token: str) -> dict[str, Any]:
     token = expo_push_token.strip()
-    if not re.fullmatch(r"(ExpoPushToken|ExponentPushToken)\\[[A-Za-z0-9_\\-]+\\]", token):
+    if not re.fullmatch(r"(ExpoPushToken|ExponentPushToken)\[[A-Za-z0-9_-]+\]", token):
         raise ValueError("The device did not return a valid Expo push token.")
     rows = _rest(
         "/rest/v1/dxb_push_devices?on_conflict=expo_push_token",
@@ -81,7 +79,7 @@ def update_preferences(user_id: str, preferences: dict[str, bool]) -> dict[str, 
     current = get_preferences(user_id)
     current.update({k: bool(v) for k, v in preferences.items()})
     query = urllib.parse.urlencode({"user_id": "eq." + user_id})
-    _rest("/rest/v1/dxb_push_devices?" + query, "PATCH", {"preferences": current, "updated_at": "now()"})
+    _rest("/rest/v1/dxb_push_devices?" + query, "PATCH", {"preferences": current, "updated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()})
     return current
 
 
