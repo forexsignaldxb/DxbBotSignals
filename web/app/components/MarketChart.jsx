@@ -130,7 +130,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -202,7 +202,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
         if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
       } catch(e) { if(alive)setBrokerQuote(null); }
     }
-    loadXmQuote();timer=setInterval(loadXmQuote,3000);
+    loadXmQuote();timer=setInterval(loadXmQuote,1000);
     return()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol]);
   useEffect(()=>{
@@ -237,7 +237,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
         }
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
-    load(); timer=setInterval(load,15000);
+    load(); timer=setInterval(load,60000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
@@ -352,6 +352,45 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       instance.timeScale().fitContent();
     }
   },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,previewOnly,chartReady]);
+  useEffect(()=>{
+    const state=chart.current;
+    if(!state||!brokerQuote)return;
+    const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
+    const price=(bid+ask)/2;
+    if(!(price>0&&Number.isFinite(price)))return;
+    const durations={M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D1:86400,W1:604800};
+    const now=brokerQuote.updated_at?Math.floor(Date.parse(brokerQuote.updated_at)/1000):Math.floor(Date.now()/1000);
+    let bucket;
+    if(timeframe==="MN1"){
+      const d=new Date(now*1000);bucket=Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000);
+    }else if(timeframe==="W1"){
+      const d=new Date(now*1000);const day=(d.getUTCDay()+6)%7;bucket=Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-day)/1000);
+    }else{
+      const seconds=durations[timeframe]||60;bucket=Math.floor(now/seconds)*seconds;
+    }
+    const last=bars.length?bars[bars.length-1]:null;
+    const lastTime=last?Math.floor(Number(last.timestamp)>1e12?Number(last.timestamp)/1000:Number(last.timestamp)):0;
+    if(lastTime&&bucket<lastTime)return;
+    let candle=liveCandleRef.current;
+    if(!candle||candle.time!==bucket){
+      if(last&&lastTime===bucket){
+        candle={time:bucket,open:last.open,high:Math.max(last.high,price),low:Math.min(last.low,price),close:price};
+      }else{
+        candle={time:bucket,open:price,high:price,low:price,close:price};
+      }
+      liveCandleRef.current=candle;
+    }else{
+      candle={...candle,high:Math.max(candle.high,price),low:Math.min(candle.low,price),close:price};
+      liveCandleRef.current=candle;
+    }
+    try{
+      state.candles.update(candle);
+      if(state.volume)state.volume.update({time:bucket,value:0,color:candle.close>=candle.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"});
+      setLivePrice(price);
+      setPriceUpdatedAt(brokerQuote.updated_at||new Date().toISOString());
+      setPriceStatus("Live Exness ticks · candle updating");
+    }catch(error){console.warn("Exness live candle update skipped",error);}
+  },[brokerQuote,bars,timeframe,chartReady]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS BID · LIVE</small><b style={{fontSize:16,color:"#fb7185"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
