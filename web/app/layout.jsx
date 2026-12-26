@@ -1,6 +1,6 @@
 export const metadata = {
   title: "DXB BOT SIGNALS",
-  description: "Subscription-based forex and market signal platform with MT5 market data."
+  description: "Private single-owner trading workspace for market charts, MT5 connectivity and strategy research."
 };
 export default function RootLayout({ children }) {
   return <html lang="en"><body style={{margin:0,background:"#080d18",color:"#e5e7eb",fontFamily:"Arial,Helvetica,sans-serif"}}>
