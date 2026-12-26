@@ -260,8 +260,10 @@ def market_update(payload: MarketUpdate, x_user_bridge_token: str | None = Heade
     rows=[c.model_dump() for c in payload.candles]
     daily=[c.model_dump() for c in payload.daily_candles]
     analysis=analyse(rows,daily)
-    key=f"{payload.symbol}:{payload.timeframe}"
-    record={"symbol":payload.symbol,"timeframe":payload.timeframe,"received_at":datetime.now(timezone.utc).isoformat(),"last_price":rows[-1]["close"],"analysis":analysis,"candles":rows[-300:]}
+    symbol_key = payload.symbol.upper()
+    timeframe_key = payload.timeframe.upper()
+    key=f"{symbol_key}:{timeframe_key}"
+    record={"symbol":symbol_key,"timeframe":timeframe_key,"received_at":datetime.now(timezone.utc).isoformat(),"last_price":rows[-1]["close"],"analysis":analysis,"candles":rows[-300:]}
     LATEST.setdefault(uid, {})[key]=record
     return {"accepted":True,"key":key,"result":{k:v for k,v in record.items() if k!="candles"}}
 
@@ -834,6 +836,34 @@ def get_account_positions(authorization: str | None=Header(default=None)):
     return ACCOUNT_SNAPSHOT[uid]
 
 
+
+
+@app.get("/v1/market/personal-candles")
+def personal_market_candles(
+    symbol: str = Query(min_length=1, max_length=40),
+    timeframe: str = Query(min_length=1, max_length=12),
+    authorization: str | None = Header(default=None)
+):
+    """Return the signed-in user's own MT5 candle history, never another user's feed."""
+    uid = require_member(authorization)
+    key = f"{symbol.upper()}:{timeframe.upper()}"
+    record = LATEST.get(uid, {}).get(key)
+    if not record:
+        return {"symbol": symbol.upper(), "timeframe": timeframe.upper(),
+                "candles": [], "source": "Personal MT5 bridge"}
+    candles = [{
+        "timestamp": int(item["time"]),
+        "open": item["open"], "high": item["high"],
+        "low": item["low"], "close": item["close"],
+        "volume": item.get("tick_volume", 0)
+    } for item in record.get("candles", [])]
+    return {
+        "symbol": symbol.upper(), "timeframe": timeframe.upper(),
+        "candles": candles, "count": len(candles),
+        "received_at": record.get("received_at"),
+        "source": "Personal MT5 broker feed",
+        "price_basis": "Broker MT5 OHLC candles"
+    }
 
 
 @app.post("/v1/market/specs")
