@@ -127,11 +127,19 @@ export default function App() {
   }, [session, tab, symbol, timeframe, loadCandles]);
 
   useEffect(() => {
-    if (!session || tab !== 'Signals') return;
+    if (!session || (tab !== 'Signals' && !(tab === 'Charts' && selectedSignal))) return;
     loadSignals(session);
     const timer = setInterval(() => loadSignals(session), 10_000);
     return () => clearInterval(timer);
-  }, [session, tab, loadSignals]);
+  }, [session, tab, loadSignals, selectedSignal?.id]);
+
+  useEffect(() => {
+    if (!selectedSignal) return;
+    const latest = signals.find((item) => item.id === selectedSignal.id);
+    if (latest && (latest.status !== selectedSignal.status || latest.updated_at !== selectedSignal.updated_at)) {
+      setSelectedSignal(latest);
+    }
+  }, [signals, selectedSignal]);
 
   const doAuth = async () => {
     if (!supabaseConfigured) { setNotice('Add the Supabase publishable key to mobile environment settings before signing in.'); return; }
@@ -200,7 +208,7 @@ export default function App() {
   </ScrollView>;
 
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
-    <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text></View>
+    <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text><Text style={s.tiny}>Rule-based analytical alerts only. They are not guaranteed results and do not place trades.</Text></View>
     <View style={s.chipWrap}><Chip label="ACTIVE" selected={signalFilter === 'ACTIVE'} onPress={() => setSignalFilter('ACTIVE')}/><Chip label="HISTORY" selected={signalFilter === 'HISTORY'} onPress={() => setSignalFilter('HISTORY')}/></View>
     {visibleSignals.length ? visibleSignals.map((item) => <Pressable key={item.id} onPress={() => chooseSignal(item)}><Panel>
       <View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.timeframe} · {new Date(item.created_at).toLocaleString()}</Text></View><Pill color={item.direction === 'BUY' ? C.green : C.red}>{item.direction}</Pill></View>
