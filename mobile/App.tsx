@@ -21,7 +21,7 @@ type Signal = {
 };
 const C = { bg: '#07111f', card: '#101d2e', card2: '#0b1727', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
 const SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
-const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1', 'MN1'];
 const API_SIGNALS_PATH = '/v1/signals/exness';
 
 function fmt(value: unknown, digits = 5) {
@@ -58,6 +58,9 @@ export default function App() {
   const [timeframe, setTimeframe] = useState('M15');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [dailyCandles, setDailyCandles] = useState<Candle[]>([]);
+  const [weeklyCandles, setWeeklyCandles] = useState<Candle[]>([]);
+  const [monthlyCandles, setMonthlyCandles] = useState<Candle[]>([]);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
   const [signalFilter, setSignalFilter] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
@@ -90,11 +93,22 @@ export default function App() {
   }, []);
 
   const loadCandles = useCallback(async (active: Session, pair: string, tf: string) => {
-    const data = await apiGet<{ candles?: Candle[] }>('/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(tf) + '&limit=300', active.access_token);
-    // The Exness API returns millisecond timestamps; the native chart accepts seconds.
-    setCandles((data.candles || []).map((candle) => ({
+    const apiTimeframe = tf === 'MN1' ? 'MN' : tf;
+    const candleUrl = '/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=';
+    const request = (interval: string) => apiGet<{ candles?: Candle[] }>(candleUrl + encodeURIComponent(interval) + '&limit=300', active.access_token);
+    const [chartData, dailyData, weeklyData, monthlyData] = await Promise.all([
+      request(apiTimeframe),
+      tf === 'D1' ? Promise.resolve(null) : request('D1'),
+      tf === 'W1' ? Promise.resolve(null) : request('W1'),
+      tf === 'MN1' ? Promise.resolve(null) : request('MN'),
+    ]);
+    const toChartTime = (rows: Candle[] = []) => rows.map((candle) => ({
       ...candle, timestamp: Math.floor(Number(candle.timestamp) / 1000),
-    })));
+    }));
+    setCandles(toChartTime(chartData.candles || []));
+    setDailyCandles(toChartTime(tf === 'D1' ? chartData.candles || [] : dailyData?.candles || []));
+    setWeeklyCandles(toChartTime(tf === 'W1' ? chartData.candles || [] : weeklyData?.candles || []));
+    setMonthlyCandles(toChartTime(tf === 'MN1' ? chartData.candles || [] : monthlyData?.candles || []));
   }, []);
 
   const loadSignals = useCallback(async (active: Session) => {
@@ -220,7 +234,7 @@ export default function App() {
     <Panel><Text style={s.label}>INSTRUMENT</Text><View style={s.chipWrap}>{SYMBOLS.map((pair) => <Chip key={pair} label={pair} selected={symbol === pair} onPress={() => setSymbol(pair)}/>)}</View><Text style={[s.label, { marginTop: 10 }]}>TIMEFRAME</Text><View style={s.chipWrap}>{TIMEFRAMES.map((tf) => <Chip key={tf} label={tf} selected={timeframe === tf} onPress={() => setTimeframe(tf)}/>)}</View></Panel>
     {renderQuote()}
     <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
-      {candles.length ? <CandlestickChart candles={candles.slice(-100)} height={320} levels={[
+      {candles.length ? <CandlestickChart candles={candles} dailyCandles={dailyCandles} weeklyCandles={weeklyCandles} monthlyCandles={monthlyCandles} height={360} levels={[
         ...(quote ? [
           { label: 'BID', price: quote.bid, color: '#fb7185' },
           { label: 'ASK', price: quote.ask, color: '#38bdf8' },
