@@ -11,9 +11,12 @@ export type ChartCandle = {
   volume?: number;
 };
 
+type ChartLevel = { label: string; price: number; color: string };
+
 type Props = {
   candles: ChartCandle[];
   height?: number;
+  levels?: ChartLevel[];
 };
 
 const COLORS = {
@@ -24,13 +27,13 @@ const COLORS = {
   background: '#0b1727',
 };
 
-export default function CandlestickChart({ candles, height = 280 }: Props) {
+export default function CandlestickChart({ candles, height = 280, levels = [] }: Props) {
   const { width: screenWidth } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(Math.max(260, screenWidth - 64));
   const chartWidth = Math.max(containerWidth, candles.length * 12 + 52);
   const chartHeight = height;
   const left = 8;
-  const right = 54;
+  const right = 94;
   const top = 14;
   const bottom = 26;
   const plotWidth = chartWidth - left - right;
@@ -40,11 +43,12 @@ export default function CandlestickChart({ candles, height = 280 }: Props) {
     if (!candles.length) return { min: 0, max: 1, range: 1 };
     const lows = candles.map((c) => Number(c.low)).filter(Number.isFinite);
     const highs = candles.map((c) => Number(c.high)).filter(Number.isFinite);
-    const min = Math.min(...lows);
-    const max = Math.max(...highs);
+    const overlayPrices = levels.map((item) => Number(item.price)).filter(Number.isFinite);
+    const min = Math.min(...lows, ...overlayPrices);
+    const max = Math.max(...highs, ...overlayPrices);
     const padding = Math.max((max - min) * 0.08, Math.abs(max) * 0.00001, 0.000001);
     return { min: min - padding, max: max + padding, range: max - min + padding * 2 };
-  }, [candles]);
+  }, [candles, levels]);
 
   if (!candles.length) {
     return <View style={{ height, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: COLORS.text }}>No candle data available for this instrument and timeframe.</Text></View>;
@@ -66,6 +70,18 @@ export default function CandlestickChart({ candles, height = 280 }: Props) {
               <React.Fragment key={'grid-' + index}>
                 <Line x1={left} y1={yy} x2={chartWidth - right + 3} y2={yy} stroke={COLORS.grid} strokeDasharray="3 4" />
                 <SvgText x={chartWidth - right + 7} y={yy + 4} fill={COLORS.text} fontSize="9">{price.toFixed(decimals)}</SvgText>
+              </React.Fragment>
+            );
+          })}
+          {levels.filter((item) => Number.isFinite(Number(item.price))).map((item, index) => {
+            const yy = y(Number(item.price));
+            return (
+              <React.Fragment key={'level-' + item.label + '-' + index}>
+                <Line x1={left} y1={yy} x2={chartWidth - right + 2} y2={yy}
+                  stroke={item.color} strokeWidth={1.2} strokeDasharray="5 4" />
+                <SvgText x={chartWidth - right + 6} y={yy - 3} fill={item.color} fontSize="8">
+                  {item.label + ' ' + Number(item.price).toFixed(decimals)}
+                </SvgText>
               </React.Fragment>
             );
           })}

@@ -4,7 +4,7 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
-import { apiGet, API_URL } from './src/lib/api';
+import { apiGet } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import CandlestickChart from './src/components/CandlestickChart';
 
@@ -60,6 +60,7 @@ export default function App() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
   const [signals, setSignals] = useState<Signal[]>([]);
+  const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
   const [signalFilter, setSignalFilter] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [signalUnavailable, setSignalUnavailable] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -88,7 +89,10 @@ export default function App() {
 
   const loadCandles = useCallback(async (active: Session, pair: string, tf: string) => {
     const data = await apiGet<{ candles?: Candle[] }>('/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(tf) + '&limit=300', active.access_token);
-    setCandles(data.candles || []);
+    // The Exness API returns millisecond timestamps; the native chart accepts seconds.
+    setCandles((data.candles || []).map((candle) => ({
+      ...candle, timestamp: Math.floor(Number(candle.timestamp) / 1000),
+    })));
   }, []);
 
   const loadSignals = useCallback(async (active: Session) => {
@@ -123,11 +127,19 @@ export default function App() {
   }, [session, tab, symbol, timeframe, loadCandles]);
 
   useEffect(() => {
-    if (!session || tab !== 'Signals') return;
+    if (!session || (tab !== 'Signals' && !(tab === 'Charts' && selectedSignal))) return;
     loadSignals(session);
     const timer = setInterval(() => loadSignals(session), 10_000);
     return () => clearInterval(timer);
-  }, [session, tab, loadSignals]);
+  }, [session, tab, loadSignals, selectedSignal?.id]);
+
+  useEffect(() => {
+    if (!selectedSignal) return;
+    const latest = signals.find((item) => item.id === selectedSignal.id);
+    if (latest && (latest.status !== selectedSignal.status || latest.updated_at !== selectedSignal.updated_at)) {
+      setSelectedSignal(latest);
+    }
+  }, [signals, selectedSignal]);
 
   const doAuth = async () => {
     if (!supabaseConfigured) { setNotice('Add the Supabase publishable key to mobile environment settings before signing in.'); return; }
@@ -155,7 +167,7 @@ export default function App() {
       if (tab === 'Signals') await loadSignals(session);
     } finally { setRefreshing(false); }
   };
-  const chooseSignal = (item: Signal) => { setSymbol(item.symbol); setTimeframe(item.timeframe); setTab('Charts'); };
+  const chooseSignal = (item: Signal) => { setSelectedSignal(item); setSymbol(item.symbol); setTimeframe(item.timeframe); setTab('Charts'); };
   const visibleSignals = useMemo(() => signals.filter((item) => signalFilter === 'ACTIVE' ? item.status === 'ACTIVE' : item.status !== 'ACTIVE'), [signals, signalFilter]);
 
   if (!authReady) return <SafeAreaView style={s.root}><StatusBar barStyle="light-content"/><View style={s.center}><ActivityIndicator color={C.blue}/><Text style={s.muted}>Starting DXB BOT SIGNALS…</Text></View></SafeAreaView>;
@@ -196,7 +208,7 @@ export default function App() {
   </ScrollView>;
 
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
-    <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text></View>
+    <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text><Text style={s.tiny}>Rule-based analytical alerts only. They are not guaranteed results and do not place trades.</Text></View>
     <View style={s.chipWrap}><Chip label="ACTIVE" selected={signalFilter === 'ACTIVE'} onPress={() => setSignalFilter('ACTIVE')}/><Chip label="HISTORY" selected={signalFilter === 'HISTORY'} onPress={() => setSignalFilter('HISTORY')}/></View>
     {visibleSignals.length ? visibleSignals.map((item) => <Pressable key={item.id} onPress={() => chooseSignal(item)}><Panel>
       <View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.timeframe} · {new Date(item.created_at).toLocaleString()}</Text></View><Pill color={item.direction === 'BUY' ? C.green : C.red}>{item.direction}</Pill></View>
@@ -210,9 +222,24 @@ export default function App() {
     <Panel><Text style={s.label}>INSTRUMENT</Text><View style={s.chipWrap}>{SYMBOLS.map((pair) => <Chip key={pair} label={pair} selected={symbol === pair} onPress={() => setSymbol(pair)}/>)}</View><Text style={[s.label, { marginTop: 10 }]}>TIMEFRAME</Text><View style={s.chipWrap}>{TIMEFRAMES.map((tf) => <Chip key={tf} label={tf} selected={timeframe === tf} onPress={() => setTimeframe(tf)}/>)}</View></Panel>
     {renderQuote()}
     <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
-      {candles.length ? <CandlestickChart candles={candles.slice(-100)} height={320}/> : <Text style={s.muted}>Candles will appear when Exness returns history for this instrument and timeframe.</Text>}
+      {candles.length ? <CandlestickChart candles={candles.slice(-100)} height={320} levels={[
+        ...(quote ? [
+          { label: 'BID', price: quote.bid, color: '#fb7185' },
+          { label: 'ASK', price: quote.ask, color: '#38bdf8' },
+          ...(selectedSignal?.symbol === symbol && selectedSignal?.timeframe === timeframe
+            ? [{ label: 'LIVE EXIT', price: selectedSignal.direction === 'BUY' ? quote.bid : quote.ask, color: '#fbbf24' }]
+            : []),
+        ] : []),
+        ...(selectedSignal?.symbol === symbol && selectedSignal?.timeframe === timeframe ? [
+          { label: 'ENTRY', price: Number(selectedSignal.entry_price), color: '#a78bfa' },
+          { label: 'STOP', price: Number(selectedSignal.stop_loss), color: '#fb7185' },
+          { label: 'TARGET', price: Number(selectedSignal.take_profit), color: '#34d399' },
+        ] : []),
+      ]}/> : <Text style={s.muted}>Candles will appear when Exness returns history for this instrument and timeframe.</Text>}
     </Panel>
-    <Text style={s.tiny}>Signal entry and exit overlays will be shown on this chart when a signal is selected.</Text>
+    {selectedSignal?.symbol === symbol && selectedSignal?.timeframe === timeframe
+      ? <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>SELECTED SIGNAL</Text><Pill color={selectedSignal.direction === 'BUY' ? C.green : C.red}>{selectedSignal.direction}</Pill></View><Text style={s.muted}>Entry {fmt(selectedSignal.entry_price)} · Stop {fmt(selectedSignal.stop_loss)} · Target {fmt(selectedSignal.take_profit)}</Text><Text style={s.tiny}>Live exit reference uses Bid for BUY and Ask for SELL. Signal status: {selectedSignal.status}.</Text></Panel>
+      : <Text style={s.tiny}>Select a signal from the Signals tab to show its entry, stop and target levels on this chart.</Text>}
   </ScrollView>;
 
   const renderAccount = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>

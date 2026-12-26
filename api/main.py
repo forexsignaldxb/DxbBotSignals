@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from indicators import analyse, atr
 from exness_market import exness_feed, ExnessAPIError
+from exness_signals import exness_signal_engine
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -1451,3 +1452,87 @@ def exness_market_candles(
         return exness_feed.candles(symbol, timeframe, limit)
     except ExnessAPIError as exc:
         raise HTTPException(exc.status_code, exc.detail)
+
+# Persistent Exness-only signal feed. The legacy /v1/signals endpoint above
+# remains untouched for backward compatibility; the new clients use this route.
+@app.get("/v1/signals/exness")
+def exness_signals_list(
+    status: str | None = Query(default=None, max_length=16),
+    limit: int = Query(default=50, ge=1, le=100),
+    offset: int = Query(default=0, ge=0, le=10000),
+    authorization: str | None = Header(default=None),
+):
+    require_member(authorization)
+    normalized = status.upper() if status else None
+    try:
+        items = exness_signal_engine.list_signals(normalized, limit, offset)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+    return {"items": items, "count": len(items), "limit": limit, "offset": offset,
+            "source": "DXB Exness signal engine"}
+
+
+@app.get("/v1/signals/exness/{signal_id}")
+def exness_signal_detail(
+    signal_id: str,
+    authorization: str | None = Header(default=None),
+):
+    require_member(authorization)
+    try:
+        item = exness_signal_engine.get_signal(signal_id)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+    if not item:
+        raise HTTPException(404, "Signal not found")
+    return item
+
+
+@app.post("/v1/admin/signals/exness/scan")
+def exness_signals_admin_scan(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    try:
+        return exness_signal_engine.scan(exness_feed)
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+
+_SIGNAL_WORKER_STARTED = False
+
+
+def _run_exness_signal_worker():
+    interval = max(180, min(1800, int(os.getenv("DXB_SIGNAL_SCAN_INTERVAL_SECONDS", "300"))))
+    last_scan = 0.0
+    while True:
+        now = time.time()
+        if now - last_scan >= interval:
+            try:
+                report = exness_signal_engine.scan(exness_feed)
+                logging.info("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
+            except Exception:
+                logging.exception("Exness signal background scan failed")
+            last_scan = time.time()
+        try:
+            monitor = exness_signal_engine.monitor_active(exness_feed)
+            if monitor.get("status_updates"):
+                logging.info("Exness signal status updates: %s", json.dumps(monitor, default=str)[:1200])
+        except Exception:
+            logging.exception("Exness active-signal monitor failed")
+        time.sleep(5)
+
+
+@app.on_event("startup")
+def start_exness_signal_worker():
+    global _SIGNAL_WORKER_STARTED
+    if _SIGNAL_WORKER_STARTED:
+        return
+    enabled = os.getenv("DXB_SIGNAL_ENGINE_ENABLED", "false").strip().lower() == "true"
+    if not enabled:
+        logging.info("Exness signal engine background scan is disabled; admin scan endpoint remains available.")
+        return
+    _SIGNAL_WORKER_STARTED = True
+    thread = threading.Thread(target=_run_exness_signal_worker, name="dxb-exness-signal-worker", daemon=True)
+    thread.start()
+    logging.info("Exness signal background worker started.")
+
