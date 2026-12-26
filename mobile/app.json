@@ -7,11 +7,20 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#020817"
-    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/icon.png",
+          "imageWidth": 180,
+          "backgroundColor": "#020817",
+          "dark": {
+            "image": "./assets/icon.png",
+            "backgroundColor": "#020817"
+          }
+        }
+      ]
+    ],
     "android": {
       "package": "com.dxbbotsignals.mobile",
       "versionCode": 2,
