@@ -81,6 +81,8 @@ function pivots(daily: ChartCandle[]): ChartLevel[] {
     { label: 'S1', price: 2 * pp - p.high, color: '#fb923c' },
     { label: 'R2', price: pp + range, color: '#f97316' },
     { label: 'S2', price: pp - range, color: '#f97316' },
+    { label: 'R3', price: p.high + 2 * (pp - p.low), color: '#ea580c' },
+    { label: 'S3', price: p.low - 2 * (p.high - pp), color: '#ea580c' },
   ];
 }
 function periodLevels(daily: ChartCandle[], weekly: ChartCandle[], monthly: ChartCandle[]): ChartLevel[] {
