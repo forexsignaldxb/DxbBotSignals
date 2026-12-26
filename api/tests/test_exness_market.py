@@ -77,8 +77,8 @@ class ExnessScopeTests(unittest.TestCase):
             captured["path"] = path
             return {"candles": []}
 
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \
              patch.object(feed, "_get_json", side_effect=fake_get_json):
             feed.candles("EURUSD", "M15", 1000, start=start, end=end)
 
@@ -93,7 +93,7 @@ class ExnessScopeTests(unittest.TestCase):
         feed = ExnessMarketFeed()
         start = datetime(2024, 1, 1, tzinfo=timezone.utc)
         end = start + timedelta(days=10)
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \
              patch.object(feed, "_config", return_value=("key", None, "account", None, object())):
             with self.assertRaises(Exception):
                 feed.candles("EURUSD", "M5", 1000, start=start, end=end)
