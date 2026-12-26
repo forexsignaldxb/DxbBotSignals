@@ -1,9 +1,11 @@
 from math import isfinite
 
+
 def sma(values, period):
     if len(values) < period:
         return None
     return sum(values[-period:]) / period
+
 
 def atr(candles, period=10):
     trs = []
@@ -17,15 +19,80 @@ def atr(candles, period=10):
         value = (value * (period - 1) + tr) / period
     return value
 
-def supertrend(candles, period=10, multiplier=3.0):
-    a = atr(candles, period)
-    if a is None:
-        return {"value": None, "direction": "UNKNOWN"}
-    c = candles[-1]
-    mid = (c["high"] + c["low"]) / 2
-    upper, lower = mid + multiplier*a, mid - multiplier*a
-    direction = "BULLISH" if c["close"] >= mid else "BEARISH"
-    return {"value": round(lower if direction == "BULLISH" else upper, 6), "direction": direction}
+
+def supertrend(candles, period=20, multiplier=2.0):
+    """Canonical ATR Supertrend using Wilder ATR and recursively trailed bands.
+
+    The returned value/direction represent the latest completed candle supplied
+    by the caller. Callers must exclude a still-forming candle when they need
+    non-repainting signals.
+    """
+    if period <= 0 or multiplier <= 0:
+        raise ValueError("Supertrend period and multiplier must be positive.")
+    if len(candles) < period:
+        return {
+            "value": None, "direction": "UNKNOWN",
+            "period": period, "multiplier": multiplier,
+        }
+
+    true_ranges = []
+    for i, candle in enumerate(candles):
+        high, low = float(candle["high"]), float(candle["low"])
+        previous_close = float(candles[i-1]["close"]) if i else float(candle["close"])
+        true_ranges.append(max(high-low, abs(high-previous_close), abs(low-previous_close)))
+
+    # Wilder's smoothed ATR, seeded with the first period's simple average.
+    atr_values = [None] * (period - 1)
+    current_atr = sum(true_ranges[:period]) / period
+    atr_values.append(current_atr)
+    for tr in true_ranges[period:]:
+        current_atr = ((current_atr * (period - 1)) + tr) / period
+        atr_values.append(current_atr)
+
+    final_upper = None
+    final_lower = None
+    direction = None
+    supertrend_value = None
+
+    for i in range(period - 1, len(candles)):
+        candle = candles[i]
+        high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
+        midpoint = (high + low) / 2.0
+        basic_upper = midpoint + multiplier * atr_values[i]
+        basic_lower = midpoint - multiplier * atr_values[i]
+
+        if final_upper is None:
+            final_upper = basic_upper
+            final_lower = basic_lower
+            direction = "BULLISH" if close >= midpoint else "BEARISH"
+        else:
+            previous_close = float(candles[i-1]["close"])
+            previous_upper = final_upper
+            previous_lower = final_lower
+            final_upper = (
+                basic_upper if basic_upper < previous_upper or previous_close > previous_upper
+                else previous_upper
+            )
+            final_lower = (
+                basic_lower if basic_lower > previous_lower or previous_close < previous_lower
+                else previous_lower
+            )
+
+            if direction == "BEARISH" and close > final_upper:
+                direction = "BULLISH"
+            elif direction == "BULLISH" and close < final_lower:
+                direction = "BEARISH"
+
+        supertrend_value = final_lower if direction == "BULLISH" else final_upper
+
+    return {
+        "value": round(supertrend_value, 8),
+        "direction": direction,
+        "period": period,
+        "multiplier": multiplier,
+        "atr": round(atr_values[-1], 8),
+    }
+
 
 def classic_daily_pivots(daily_candles):
     # Classic daily pivots use the previous completed D1 candle.
@@ -43,6 +110,7 @@ def classic_daily_pivots(daily_candles):
         "P":pivot, "R1":r1, "S1":s1, "R2":r2, "S2":s2, "R3":r3, "S3":s3
     }.items()}
 
+
 def fibonacci_levels(candles, lookback=100):
     data = candles[-lookback:]
     if len(data) < 10:
@@ -56,6 +124,7 @@ def fibonacci_levels(candles, lookback=100):
     return {label: round(hi-span*ratio, 6) for label,ratio in {
         "23.6%":0.236, "38.2%":0.382, "50.0%":0.5, "61.8%":0.618, "78.6%":0.786
     }.items()}
+
 
 def analyse(candles, daily_candles):
     closes = [float(c["close"]) for c in candles]
