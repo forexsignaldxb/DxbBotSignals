@@ -16,10 +16,5 @@
       "edgeToEdgeEnabled": true
     },
     "plugins": [],
-    "extra": {
-      "eas": {
-        "projectId": "REPLACE_WITH_EXPO_PROJECT_ID"
-      }
-    }
   }
 }
