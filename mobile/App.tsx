@@ -58,6 +58,7 @@ export default function App() {
   const [timeframe, setTimeframe] = useState('M15');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [dailyCandles, setDailyCandles] = useState<Candle[]>([]);
   const [signals, setSignals] = useState<Signal[]>([]);
   const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
   const [signalFilter, setSignalFilter] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
@@ -91,11 +92,18 @@ export default function App() {
 
   const loadCandles = useCallback(async (active: Session, pair: string, tf: string) => {
     const apiTimeframe = tf === 'MN1' ? 'MN' : tf;
-    const data = await apiGet<{ candles?: Candle[] }>('/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(apiTimeframe) + '&limit=300', active.access_token);
-    // The Exness API returns millisecond timestamps; the native chart accepts seconds.
-    setCandles((data.candles || []).map((candle) => ({
+    const candleUrl = '/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=';
+    const [chartData, dailyData] = await Promise.all([
+      apiGet<{ candles?: Candle[] }>(candleUrl + encodeURIComponent(apiTimeframe) + '&limit=300', active.access_token),
+      tf === 'D1'
+        ? Promise.resolve(null)
+        : apiGet<{ candles?: Candle[] }>(candleUrl + 'D1&limit=300', active.access_token),
+    ]);
+    const toChartTime = (rows: Candle[] = []) => rows.map((candle) => ({
       ...candle, timestamp: Math.floor(Number(candle.timestamp) / 1000),
-    })));
+    }));
+    setCandles(toChartTime(chartData.candles || []));
+    setDailyCandles(toChartTime(tf === 'D1' ? chartData.candles || [] : dailyData?.candles || []));
   }, []);
 
   const loadSignals = useCallback(async (active: Session) => {
@@ -221,7 +229,7 @@ export default function App() {
     <Panel><Text style={s.label}>INSTRUMENT</Text><View style={s.chipWrap}>{SYMBOLS.map((pair) => <Chip key={pair} label={pair} selected={symbol === pair} onPress={() => setSymbol(pair)}/>)}</View><Text style={[s.label, { marginTop: 10 }]}>TIMEFRAME</Text><View style={s.chipWrap}>{TIMEFRAMES.map((tf) => <Chip key={tf} label={tf} selected={timeframe === tf} onPress={() => setTimeframe(tf)}/>)}</View></Panel>
     {renderQuote()}
     <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
-      {candles.length ? <CandlestickChart candles={candles.slice(-100)} height={320} levels={[
+      {candles.length ? <CandlestickChart candles={candles.slice(-100)} dailyCandles={dailyCandles} height={360} levels={[
         ...(quote ? [
           { label: 'BID', price: quote.bid, color: '#fb7185' },
           { label: 'ASK', price: quote.ask, color: '#38bdf8' },
