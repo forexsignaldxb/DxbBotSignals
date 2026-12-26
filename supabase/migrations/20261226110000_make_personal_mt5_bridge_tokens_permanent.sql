@@ -1,5 +1,8 @@
 -- Personal MT5 bridge tokens are long-lived and revocable by the account owner.
+-- Existing active personal tokens are upgraded to non-expiring.
 -- Only the server-side API (service_role) may resolve raw bridge tokens.
+update private.mt5_bridge_tokens set expires_at = null where revoked_at is null;
+
 create or replace function public.create_my_mt5_bridge_token()
 returns text
 language plpgsql
