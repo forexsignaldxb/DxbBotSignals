@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { apiGet, Instrument, Quote } from '../lib/api';
@@ -18,9 +18,11 @@ export default function MarketScreen({ instruments, session, onSelect }: Props) 
   const [category, setCategory] = useState('All');
   const [loading, setLoading] = useState(false);
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const loadingRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (!instruments.length || loading) return;
+    if (!instruments.length || loadingRef.current) return;
+    loadingRef.current = true;
     setLoading(true);
     const next: Record<string, Quote> = {};
     const failed: Record<string, string> = {};
@@ -41,9 +43,10 @@ export default function MarketScreen({ instruments, session, onSelect }: Props) 
       setErrors(failed);
       setLastRefresh(new Date());
     } finally {
+      loadingRef.current = false;
       setLoading(false);
     }
-  }, [instruments, loading, session.access_token]);
+  }, [instruments, session.access_token]);
 
   useEffect(() => { refresh(); }, [refresh]);
 
