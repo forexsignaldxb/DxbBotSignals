@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from indicators import analyse, atr
 from exness_market import exness_feed, ExnessAPIError
 from exness_signals import exness_signal_engine
+from push_notifications import register_device, get_preferences, update_preferences, send_test_notification
 from backtest_admin import create_backtest_admin_router
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
@@ -1587,6 +1588,56 @@ def exness_signals_list(
         raise HTTPException(503, str(exc))
     return {"items": items, "count": len(items), "limit": limit, "offset": offset,
             "source": "DXB Exness signal engine"}
+
+
+class PushDeviceRegistration(BaseModel):
+    expo_push_token: str = Field(min_length=20, max_length=256)
+
+
+class PushPreferencesPayload(BaseModel):
+    preferences: dict[str, bool]
+
+
+@app.post("/v1/mobile/push/register")
+def mobile_push_register(payload: PushDeviceRegistration, authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    try:
+        return register_device(uid, payload.expo_push_token)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+
+@app.get("/v1/mobile/push/preferences")
+def mobile_push_preferences(authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    try:
+        return {"preferences": get_preferences(uid)}
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+
+@app.put("/v1/mobile/push/preferences")
+def mobile_push_preferences_update(payload: PushPreferencesPayload, authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    try:
+        return {"preferences": update_preferences(uid, payload.preferences)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
+
+
+@app.post("/v1/mobile/push/test")
+def mobile_push_test(authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    try:
+        return {"accepted": send_test_notification(uid), "simulated": True}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc))
 
 
 @app.get("/v1/signals/exness/{signal_id}")
