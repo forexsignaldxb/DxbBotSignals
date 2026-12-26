@@ -1,34 +1,41 @@
-# DXB BOT SIGNALS — Android app
+# DXB BOT SIGNALS — Native Android app
 
-A native React Native / Expo application that shares the existing DXB BOT SIGNALS Supabase authentication and Render API. The Android app is separate from the Next.js website; it does not replace or redeploy the website.
+The Android app is a native Expo + React Native application. It is not a WebView and does not display the website inside the app. It has its own mobile-first screens and navigation while sharing the existing Supabase identity and Render API.
 
-## Current foundation
+## Current app direction
 
-- Email/password sign-in and registration using the existing Supabase project.
-- Persistent mobile sessions using AsyncStorage.
-- Native bottom navigation: Home, Watchlist, Pairs, Charts, Account.
-- Supported instrument directory from the DXB API (forex, crypto, gold and silver).
-- Five-symbol watchlist with add/remove controls.
-- SiftingIO reference Bid / Ask / spread display.
-- SiftingIO historical candles and timeframe selector.
-- MT5 balance, equity, margin and open positions when the personal bridge has supplied a snapshot.
-- Dark, mobile-first native interface.
-
-The backend currently caches member SiftingIO quote responses for 30 minutes. The app polls the API every minute, but that does not force a fresh upstream SiftingIO quote before the backend cache expires. The UI labels cached quotes. SiftingIO reference prices are not executable broker quotes.
+- Native bottom tabs: Dashboard, Signals, Charts, Account.
+- Dark mobile interface with touch-friendly controls.
+- Supabase email/password authentication using the existing project.
+- Exness live Bid / Ask quote and historical candle endpoints.
+- Supported market scope: forex, crypto, gold and silver only.
+- No MT5 bridge, central MT5 feed, SiftingIO fallback, or MT5 account panel in the new mobile experience.
+- Signals have a dedicated tab. It displays only records returned by the new Exness-based signal API; it must not use the legacy `/v1/signals` endpoint because that endpoint reads the old central MT5 in-memory feed.
 
 ## Configuration
 
-1. Install Node.js LTS and Git on the development PC.
-2. Copy `.env.example` to `.env` in this `mobile` folder.
-3. Set:
-   - `EXPO_PUBLIC_API_URL=https://dxbbotsignals.onrender.com`
-   - `EXPO_PUBLIC_SUPABASE_URL=https://gqdrqgzkivbkzfwlljnd.supabase.co`
-   - `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=` the project's Supabase publishable key.
-4. Never put a Supabase service-role/secret key, MT5 password, bridge token, or SiftingIO API key in the mobile app.
+Copy `.env.example` to `.env` in this folder and set:
+
+- `EXPO_PUBLIC_API_URL=https://dxbbotsignals.onrender.com`
+- `EXPO_PUBLIC_SUPABASE_URL=https://gqdrqgzkivbkzfwlljnd.supabase.co`
+- `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=` your project's Supabase publishable key.
+
+Never put a Supabase service-role key, Exness API credentials/private signing key, or other server secret in the mobile app or an `EXPO_PUBLIC_*` variable.
+
+## Existing backend integration
+
+- `GET /v1/market/exness/quote?symbol=EURUSD`
+- `GET /v1/market/exness/candles?symbol=EURUSD&timeframe=M15&limit=300`
+
+The app sends the signed-in Supabase access token as a Bearer token. The API checks account and subscription permissions.
+
+## Signal API dependency
+
+The dedicated Signals UI is in place, but the Exness-based signal history endpoint `GET /v1/signals/exness` still needs to be implemented and tested on the backend. Until then, the app shows an honest service-not-connected state rather than displaying old MT5 data or invented signals. The backend implementation must persist signal records and server-side status transitions (ACTIVE, TP_HIT, SL_HIT, CLOSED, CANCELLED, EXPIRED).
 
 ## Run on Android
 
-From PowerShell in the repository:
+From the repository root:
 
 ```powershell
 cd mobile
@@ -36,30 +43,18 @@ npm install
 npx expo start
 ```
 
-For a device, install Expo Go or use a development build compatible with the project's Expo SDK. Scan the QR code while the PC and phone are on the same network.
+Use Expo Go only if it supports the SDK configured in `package.json`; otherwise use a development build.
 
 ## Build an installable APK
 
-An Expo account and EAS project link are required. After signing in:
+An Expo account and linked EAS project are required. The existing `eas.json` preview profile is configured for an APK:
 
 ```powershell
 cd mobile
 npx eas-cli login
-npx eas-cli build:configure
 npx eas-cli build --platform android --profile preview
 ```
 
-The `preview` profile in `eas.json` requests an APK for direct Android installation. EAS may ask to create or configure Android signing credentials.
+## Production safety
 
-## Planned native screens
-
-- Full subscription plan selection, payment instructions and payment request submission.
-- Native P/L calculator.
-- Trading signals and analysis.
-- Full personal MT5 bridge setup and status.
-- Admin-only tools and payment approvals.
-- Push notifications after notification permissions and backend event handling are designed.
-
-## Access and security
-
-Member market endpoints enforce the same active-subscription rules as the website. Admin-only backend routes remain admin-only. The app uses only a Supabase publishable key and the signed-in member's access token; privileged keys must stay on the backend.
+The native app is developed separately from `web/`. Do not replace the current website deployment or change its Render service while testing the mobile app. Audit backend callers and database dependencies before deleting legacy code or environment variables. Do not delete user records or production data during cleanup.
