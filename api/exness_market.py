@@ -288,8 +288,12 @@ class ExnessMarketFeed:
                 for row in rows:
                     if not isinstance(row, dict):
                         continue
+                    # Subscription acknowledgements and other control responses
+                    # are valid WebSocket messages, but are not price ticks.
+                    if not all(key in row for key in ("instrument", "bid", "ask")):
+                        continue
                     instrument = str(row.get("instrument") or "").upper()
-                    bid, ask = float(row.get("bid")), float(row.get("ask"))
+                    bid, ask = float(row["bid"]), float(row["ask"])
                     stamp = row.get("timestamp")
                     if not instrument or bid <= 0 or ask < bid:
                         continue
@@ -301,7 +305,7 @@ class ExnessMarketFeed:
                             "price_basis": "Exness account Bid/Ask quote",
                         }
             except (ValueError, TypeError, json.JSONDecodeError):
-                logging.warning("Ignored malformed Exness tick message")
+                logging.warning("Ignored malformed Exness tick payload (invalid JSON or price fields)")
 
         def on_error(app, error):
             logging.warning("Exness WebSocket error: %s", type(error).__name__)
