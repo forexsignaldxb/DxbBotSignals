@@ -263,6 +263,36 @@ class ExnessSignalEngine:
         return {"symbol": symbol, "timeframe": timeframe, "result": "duplicate_or_not_created",
                 "status_updates": transitioned}
 
+    def monitor_active(self, feed: Any) -> dict[str, Any]:
+        """Track active signal exits against the latest streamed Exness Bid/Ask."""
+        filters = {
+            "select": "id,symbol,direction,stop_loss,take_profit,status",
+            "status": "eq.ACTIVE",
+            "order": "created_at.asc",
+            "limit": "1000",
+        }
+        path = "/rest/v1/trading_signals?" + urllib.parse.urlencode(filters, safe="(),.*")
+        active = self._request(path)
+        rows = active if isinstance(active, list) else []
+        updated = []
+        for signal in rows:
+            symbol = str(signal.get("symbol") or "").upper()
+            if not symbol:
+                continue
+            try:
+                quote = feed.quote(symbol)
+                quote_stamp = _parse_quote_time(quote.get("updated_at"))
+                if quote_stamp is None or time.time() - quote_stamp > 120 or quote_stamp - time.time() > 30:
+                    continue
+                status = self._update_status(signal, quote)
+                if status:
+                    updated.append({"id": signal["id"], "symbol": symbol, "status": status})
+            except ExnessAPIError:
+                # A disconnected or closed-market quote is not evidence that a
+                # stop or target has been reached; leave the signal ACTIVE.
+                continue
+        return {"active_checked": len(rows), "status_updates": updated, "checked_at": _now()}
+
     def scan(self, feed: Any) -> dict[str, Any]:
         if not self._scan_lock.acquire(blocking=False):
             return {"status": "already_running", "results": []}
