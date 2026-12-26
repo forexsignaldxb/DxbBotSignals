@@ -252,8 +252,6 @@ class ExnessMarketFeed:
         access_point = self.ensure_ready()
         api_key, _, account_id, _, private_key = self._config()
         path = "/v1/server-events/accounts/" + account_id + "/ws/ticks"
-        headers = _signed_get_headers(api_key, private_key, path)
-        headers.pop("Accept", None)
         ws_url = "wss://" + urllib.parse.urlsplit(access_point).netloc + path
         with self._lock:
             self._subscribed.add(symbol)
@@ -317,6 +315,9 @@ class ExnessMarketFeed:
             delay = 2
             while True:
                 try:
+                    # A fresh timestamp/signature is required for every WebSocket handshake.
+                    headers = _signed_get_headers(api_key, private_key, path)
+                    headers.pop("Accept", None)
                     app = websocket.WebSocketApp(
                         ws_url, header=headers, on_open=on_open,
                         on_message=on_message, on_error=on_error, on_close=on_close,
