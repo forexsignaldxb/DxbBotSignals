@@ -373,11 +373,13 @@ class ExnessMarketFeed:
             requested_count = math.ceil((end - fetch_start).total_seconds() / seconds) + 2
             if requested_count > 1000:
                 raise ExnessAPIError(400, "The selected historical range exceeds the 1,000-candle provider limit.")
+            # Exness requires either from+to OR from+count; never send all three.
+            # The extended from timestamp preserves all 52 required warm-up candles.
             query_values = {
                 "instrument": requested, "timeframe": tf,
                 "from": fetch_start.astimezone(timezone.utc).isoformat(timespec="seconds"),
                 "to": end.astimezone(timezone.utc).isoformat(timespec="seconds"),
-                "count": str(requested_count), "price_type": "bid",
+                "price_type": "bid",
             }
         else:
             fetch_start = datetime.now(timezone.utc) - timedelta(seconds=seconds * limit)
