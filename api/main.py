@@ -5,6 +5,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from indicators import analyse, atr
+from exness_market import exness_feed, ExnessAPIError
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -1417,3 +1418,36 @@ def import_xm_market_catalogue(authorization: str | None = Header(default=None))
     except Exception as exc:
         logging.exception("XM catalogue import failed")
         raise HTTPException(502, "Could not download or parse the official XMTrading PDF: "+str(exc)[:300])
+
+
+@app.get("/v1/market/exness/status")
+def exness_market_status(authorization: str | None = Header(default=None)):
+    """Owner-only diagnostic; never returns API credentials or private signing material."""
+    require_admin(authorization)
+    return exness_feed.status()
+
+
+@app.get("/v1/market/exness/quote")
+def exness_market_quote(
+    symbol: str = Query(min_length=1, max_length=40),
+    authorization: str | None = Header(default=None)
+):
+    require_member(authorization)
+    try:
+        return exness_feed.quote(symbol)
+    except ExnessAPIError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
+
+
+@app.get("/v1/market/exness/candles")
+def exness_market_candles(
+    symbol: str = Query(min_length=1, max_length=40),
+    timeframe: str = Query(default="M15", min_length=2, max_length=4),
+    limit: int = Query(default=300, ge=60, le=1000),
+    authorization: str | None = Header(default=None)
+):
+    require_member(authorization)
+    try:
+        return exness_feed.candles(symbol, timeframe, limit)
+    except ExnessAPIError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
