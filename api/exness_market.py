@@ -392,8 +392,8 @@ class ExnessMarketFeed:
         tf = (timeframe or "").upper()
         if not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
-        if self.market_session(requested) == "CLOSED_WEEKEND":
-            raise ExnessAPIError(423, "MARKET_CLOSED: Candles are unavailable while this forex or precious-metals market is closed for the weekend.")
+        if start is None and end is None and self.market_session(requested) == "CLOSED_WEEKEND":
+            raise ExnessAPIError(423, "MARKET_CLOSED: Live candles are unavailable while this forex or precious-metals market is closed for the weekend.")
         if tf not in self.TIMEFRAMES:
             raise ExnessAPIError(400, "Unsupported Exness candle timeframe.")
         if (start is None) != (end is None):
