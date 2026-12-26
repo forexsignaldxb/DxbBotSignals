@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Pressable, RefreshControl, SafeAreaView,
+  ActivityIndicator, Alert, Modal, Pressable, RefreshControl, SafeAreaView,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
@@ -66,6 +66,7 @@ export default function App() {
   const [signalFilter, setSignalFilter] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
   const [signalUnavailable, setSignalUnavailable] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [chartExpanded, setChartExpanded] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session)).finally(() => setAuthReady(true));
@@ -233,7 +234,7 @@ export default function App() {
     <View><Text style={s.heading}>Live Charts</Text><Text style={s.muted}>Exness market data · Native chart screen</Text></View>
     <Panel><Text style={s.label}>INSTRUMENT</Text><View style={s.chipWrap}>{SYMBOLS.map((pair) => <Chip key={pair} label={pair} selected={symbol === pair} onPress={() => setSymbol(pair)}/>)}</View><Text style={[s.label, { marginTop: 10 }]}>TIMEFRAME</Text><View style={s.chipWrap}>{TIMEFRAMES.map((tf) => <Chip key={tf} label={tf} selected={timeframe === tf} onPress={() => setTimeframe(tf)}/>)}</View></Panel>
     {renderQuote()}
-    <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
+    <Panel><View style={s.rowBetween}><View><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS · FULL HISTORY</Text></View><Pressable onPress={() => setChartExpanded(true)} style={{ paddingHorizontal:12,paddingVertical:9,backgroundColor:"#123b56",borderRadius:8,borderWidth:1,borderColor:"#267aa5" }}><Text style={{ color:"#7dd3fc",fontSize:11,fontWeight:"900" }}>EXPAND CHART</Text></Pressable></View>
       {candles.length ? <CandlestickChart candles={candles} dailyCandles={dailyCandles} weeklyCandles={weeklyCandles} monthlyCandles={monthlyCandles} height={360} levels={[
         ...(quote ? [
           { label: 'BID', price: quote.bid, color: '#fb7185' },
@@ -266,6 +267,25 @@ export default function App() {
   const icons: Record<Tab, string> = { Dashboard: '⌂', Signals: '↗', Charts: '▥', Account: '◎' };
   return <SafeAreaView style={s.root}>
     <StatusBar barStyle="light-content"/>
+    <Modal visible={chartExpanded} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setChartExpanded(false)}>
+      <SafeAreaView style={{ flex:1, backgroundColor:C.bg }}>
+        <View style={{ paddingHorizontal:16,paddingVertical:12,borderBottomWidth:1,borderColor:C.line,flexDirection:"row",alignItems:"center",justifyContent:"space-between" }}>
+          <View><Text style={s.sectionTitle}>FULL CHART · {symbol}</Text><Text style={s.tiny}>{timeframe} · Exness · {candles.length} candles</Text></View>
+          <Pressable onPress={() => setChartExpanded(false)} style={{ paddingHorizontal:14,paddingVertical:9,backgroundColor:"#1a2b40",borderRadius:8 }}><Text style={{ color:C.text,fontWeight:"900" }}>CLOSE ✕</Text></Pressable>
+        </View>
+        <ScrollView style={{ flex:1 }} contentContainerStyle={{ padding:10,paddingBottom:24 }}>
+          <View style={{ flexDirection:"row",flexWrap:"wrap",gap:6,marginBottom:10 }}>
+            {TIMEFRAMES.map(tf=><Chip key={tf} label={tf} selected={timeframe===tf} onPress={()=>setTimeframe(tf)}/>)}
+          </View>
+          {candles.length ? <CandlestickChart candles={candles} dailyCandles={dailyCandles} weeklyCandles={weeklyCandles} monthlyCandles={monthlyCandles} height={640} levels={[
+            ...(quote ? [{ label:"BID",price:quote.bid,color:"#fb7185" },{ label:"ASK",price:quote.ask,color:"#38bdf8" }] : []),
+            ...(selectedSignal?.symbol===symbol&&selectedSignal?.timeframe===timeframe ? [{ label:"ENTRY",price:Number(selectedSignal.entry_price),color:"#a78bfa" },{ label:"STOP",price:Number(selectedSignal.stop_loss),color:"#fb7185" },{ label:"TARGET",price:Number(selectedSignal.take_profit),color:"#34d399" }] : []),
+          ]}/> : <Text style={s.muted}>Waiting for Exness candle history.</Text>}
+          <Text style={s.tiny}>Scroll horizontally through the available candle history. Use + / − to zoom and RESET to restore the default spacing.</Text>
+        </ScrollView>
+      </SafeAreaView>
+    </Modal>
+
     <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>NATIVE MARKET INTELLIGENCE</Text></View><Pill color={C.green}>ONLINE</Pill></View>
     <View style={{ flex: 1 }}>{screens[tab]()}</View>
     {!!notice && <Pressable onPress={() => setNotice('')} style={s.noticeBar}><Text style={s.notice}>{notice}</Text><Text style={s.noticeDismiss}>×</Text></Pressable>}
