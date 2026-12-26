@@ -2,7 +2,7 @@ import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react'
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { useSharedValue, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import Animated, { useSharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 export type ChartCandle = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
@@ -83,7 +83,6 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const dragX = useSharedValue(0);
   const pinchScale = useSharedValue(1);
   const panStart = useSharedValue(0);
-  const zoomStart = useSharedValue(1);
   const chartHeight = Math.max(340, height);
   const left = 8, right = 76, top = 22, bottom = 36, volumeHeight = visible.volume ? 44 : 0;
   const plotWidth = Math.max(180, viewportWidth - left - right);
@@ -127,7 +126,6 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     .onUpdate(e => { dragX.set(e.translationX); })
     .onEnd(e => { scheduleOnRN(commitPan, e.translationX); });
   const pinch = Gesture.Pinch()
-    .onBegin(() => { zoomStart.set(1); })
     .onUpdate(e => { pinchScale.set(clamp(e.scale, 0.55, 2.4)); })
     .onEnd(e => { scheduleOnRN(commitPinch, e.scale); });
   const hold = Gesture.LongPress().minDuration(260).onStart(e => { scheduleOnRN(updateCrosshair, e.x, e.y); });
@@ -188,7 +186,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     {!!selected && <View style={{ flexDirection:'row',flexWrap:'wrap',gap:10,padding:9,backgroundColor:'#0b1b2c',borderRadius:8,marginBottom:7 }}>
       <Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>{new Date(selected.timestamp*1000).toLocaleString()}</Text>
       <Text style={{ color:C.up,fontSize:10 }}>O {formatPrice(selected.open)}</Text><Text style={{ color:C.up,fontSize:10 }}>H {formatPrice(selected.high)}</Text><Text style={{ color:C.down,fontSize:10 }}>L {formatPrice(selected.low)}</Text><Text style={{ color:C.text,fontSize:10 }}>C {formatPrice(selected.close)}</Text>
-      <Pressable onPress={() => setCrosshairIndex(null)}><Text style={{ color:'#7dd3fc',fontSize:10 }}>CLOSE ×</Text></Pressable>
+      <Pressable onPress={() => setCrosshair(null)}><Text style={{ color:'#7dd3fc',fontSize:10 }}>CLOSE ×</Text></Pressable>
     </View>}
     <View style={{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
       <GestureDetector gesture={chartGestures}>
