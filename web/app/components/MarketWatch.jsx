@@ -75,7 +75,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
     for (const item of snapshot?.quotes || []) map.set(String(item.symbol || "").toUpperCase(), item);
     return map;
   },[snapshot]);
-  const rows = useMemo(() => (catalogue?.instruments || []).map(item => {
+  const rows = useMemo(() => (catalogue?.instruments || []).filter(item => item.tradable === true).map(item => {
     const symbol = String(item.symbol || "");
     const quote = quoteMap.get(symbol.toUpperCase()) || null;
     return {...item,category:categoryFor(symbol),quote};
@@ -83,17 +83,17 @@ export default function MarketWatch({api,token,onOpenChart}) {
   const filtered = rows.filter(item => (category === "All" || item.category === category) &&
     (item.symbol.toLowerCase().includes(search.trim().toLowerCase()) || item.category.toLowerCase().includes(search.trim().toLowerCase())));
   const grouped = CATEGORIES.slice(1).map(name => ({name,items:filtered.filter(item => item.category === name)})).filter(group => group.items.length);
-  const tradableCount = catalogue?.tradable_count ?? rows.filter(item => item.tradable).length;
+  const tradableCount = rows.length;
   const hasCatalogue = Boolean(catalogue);
   return <section style={{display:"grid",gap:14}}>
     <div style={card}>
       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>All instrument names returned for your connected Exness account, including instruments that may currently be disabled. Original broker symbols and suffixes are preserved.</p></div>
+        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>Only instruments currently marked tradable by your connected Exness account are shown. Original broker symbols and suffixes are preserved.</p></div>
         <div style={{border:"1px solid "+(snapshot?.connected?"#24543b":"#854d0e"),borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Price feed</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase():"WAITING"}</b></div>
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?catalogue.count: "—"} account instruments</span>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount:"—"} currently tradable</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount: "—"} tradable instruments</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount:"—"} shown</span>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Prices refresh · 15 seconds</span>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Catalogue refresh · 5 minutes</span>
       </div>
@@ -110,7 +110,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
       {catalogueLoading && !hasCatalogue ? <p style={muted}>Loading your Exness account instruments…</p> : filtered.length ? <div style={{display:"grid",gap:8}}>
         {grouped.map(group=><div key={group.name}><h3 style={{fontSize:13,color:"#7dd3fc",margin:"12px 0 8px"}}>{group.name} · {group.items.length}</h3><div style={{display:"grid",gap:7}}>
           {group.items.map(item=>{const quote=item.quote;const bid=Number(quote?.bid),ask=Number(quote?.ask);const fresh=Boolean(quote?.fresh_within_120_seconds);return <div key={item.symbol} style={{display:"grid",gridTemplateColumns:"minmax(90px,1fr) repeat(2,minmax(75px,1fr)) auto",gap:8,alignItems:"center",padding:11,border:"1px solid #26384d",borderRadius:11,background:"#0b1524"}}>
-            <div><b style={{fontSize:14}}>{item.symbol}</b><div style={{...muted,fontSize:10}}>{item.tradable?"Tradable":"Trading disabled / restricted"}</div></div>
+            <div><b style={{fontSize:14}}>{item.symbol}</b><div style={{...muted,fontSize:10}}>Tradable</div></div>
             <div><div style={{...muted,fontSize:10}}>BID</div><b style={{color:bid>0?"#fb7185":"#64748b",fontVariantNumeric:"tabular-nums"}}>{bid>0?bid.toFixed(precision(item.symbol)):"—"}</b></div>
             <div><div style={{...muted,fontSize:10}}>ASK</div><b style={{color:ask>=bid&&ask>0?"#34d399":"#64748b",fontVariantNumeric:"tabular-nums"}}>{ask>=bid&&ask>0?ask.toFixed(precision(item.symbol)):"—"}</b></div>
             <div style={{textAlign:"right"}}><span style={{fontSize:10,color:fresh?"#86efac":"#fbbf24"}}>{fresh?"LIVE":quote?"STALE":"NO QUOTE"}</span><button type="button" onClick={()=>onOpenChart?.(item.symbol)} style={{display:"block",marginTop:5,border:"1px solid #25627e",borderRadius:8,padding:"6px 9px",background:"#10263a",color:"#bae6fd",fontSize:11,fontWeight:750}}>Chart</button></div>
@@ -120,7 +120,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
     </div>
     <div style={{...card,borderColor:"#34465d"}}>
       <b style={{fontSize:13}}>Instrument coverage and prices</b>
-      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes directly from your Exness account instrument endpoint, not a generic symbol list. Bid/Ask appears only when an actual Exness quote has been received; otherwise the price cells stay blank. The Exness Trading API currently restricts stock instruments, so stocks shown only in the Exness app may not be returned by this API. Instruments marked disabled or restricted remain visible because the full catalogue can include them.</p>
+      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes directly from your Exness account instrument endpoint and includes only instruments currently marked tradable for this account. Bid/Ask appears only when an actual Exness quote has been received; otherwise the price cells stay blank. The Exness Trading API currently restricts stock instruments, so stocks shown only in the Exness app may not be returned by this API.</p>
     </div>
   </section>;
 }
