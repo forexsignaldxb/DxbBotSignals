@@ -1,0 +1,392 @@
+"""Read-only Exness Trading API market-data adapter.
+
+Secrets are read only from server environment variables. No order/trading methods
+are implemented in this module.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import logging
+import os
+import re
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+try:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+except ImportError:  # pragma: no cover - dependency is installed by requirements
+    serialization = None
+    Ed25519PrivateKey = None
+
+try:
+    import websocket
+except ImportError:  # pragma: no cover - dependency is installed by requirements
+    websocket = None
+
+
+class ExnessAPIError(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+
+def _base_url(value: str) -> str:
+    parsed = urllib.parse.urlsplit(value.strip())
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password
+            or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise ValueError("Expected an HTTPS base URL without credentials, path, query or fragment")
+    return "https://" + parsed.netloc
+
+
+def _load_signing_key(value: str):
+    if Ed25519PrivateKey is None or serialization is None:
+        raise RuntimeError("Exness signing dependency is unavailable")
+    text = value.strip()
+    if text.startswith("-----BEGIN PRIVATE KEY-----"):
+        key = serialization.load_pem_private_key(text.encode("utf-8"), password=None)
+        if not isinstance(key, Ed25519PrivateKey):
+            raise ValueError("Expected an Ed25519 private key")
+        return key
+    if not re.fullmatch(r"[0-9a-fA-F]{128}", text):
+        raise ValueError("Expected 128 hexadecimal characters or an unencrypted PKCS#8 PEM key")
+    raw = bytes.fromhex(text)
+    key = Ed25519PrivateKey.from_private_bytes(raw[:32])
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    if public != raw[32:]:
+        raise ValueError("Private key public half does not match its seed")
+    return key
+
+
+def _signed_get_headers(api_key: str, private_key: Any, path: str) -> dict[str, str]:
+    timestamp = int(time.time() * 1000)
+    payload = json.dumps({
+        "api_key": api_key,
+        "idempotency_key": "",
+        "timestamp": timestamp,
+        "sign_version": 1,
+        "method": "GET",
+        "path": path,
+        "body_hash": _b64url(hashlib.sha256(b"").digest()),
+    }, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    return {
+        "EXN-API-KEY": api_key,
+        "EXN-IDEMPOTENCY-KEY": "",
+        "EXN-TIMESTAMP": str(timestamp),
+        "EXN-SIGN-VERSION": "1",
+        "EXN-DATA": _b64url(payload),
+        "EXN-SIGN": _b64url(private_key.sign(payload)),
+        "Accept": "application/json",
+        "User-Agent": "DXB-BOT-SIGNALS/1.0",
+    }
+
+
+class ExnessMarketFeed:
+    TIMEFRAMES = {
+        "M1": 60, "M3": 180, "M5": 300, "M10": 600, "M15": 900,
+        "M30": 1800, "H1": 3600, "H2": 7200, "H4": 14400,
+        "D1": 86400, "W1": 604800, "MN": 2592000,
+        "S1": 1, "S5": 5, "S15": 15,
+    }
+    CRYPTO_BASES = {
+        "BTC", "XBT", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC",
+        "BCH", "DOT", "AVAX", "LINK", "XLM", "TRX", "BNB", "TON",
+        "SHIB", "ETC", "NEAR", "ATOM", "UNI", "APT", "FIL", "ICP", "SUI",
+    }
+    FIAT = {
+        "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
+        "CNY", "HKD", "SGD", "AED", "SAR", "INR", "MXN", "ZAR",
+        "TRY", "NOK", "SEK", "DKK", "PLN", "CZK", "HUF",
+    }
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._access_point: str | None = None
+        self._account_checked = False
+        self._last_error: str | None = None
+        self._ws_app = None
+        self._ws_thread: threading.Thread | None = None
+        self._subscribed: set[str] = set()
+        self._quotes: dict[str, dict[str, Any]] = {}
+        self._ws_state = "disconnected"
+
+    def _config(self) -> tuple[str, str, str, str, Any]:
+        api_key = os.getenv("EXN_API_KEY", "").strip()
+        private_text = os.getenv("EXN_PRIVATE_KEY", "").strip()
+        account_id = os.getenv("EXN_ACCOUNT_ID", "").strip()
+        gateway = os.getenv("EXN_DISCOVERY_BASE_URL", "").strip()
+        if not all((api_key, private_text, account_id, gateway)):
+            missing = [name for name, value in (
+                ("EXN_API_KEY", api_key), ("EXN_PRIVATE_KEY", private_text),
+                ("EXN_ACCOUNT_ID", account_id), ("EXN_DISCOVERY_BASE_URL", gateway)
+            ) if not value]
+            raise ExnessAPIError(503, "Missing server configuration: " + ", ".join(missing))
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", account_id) or int(account_id) > 2**64 - 1:
+            raise ExnessAPIError(503, "EXN_ACCOUNT_ID must be a positive unsigned 64-bit decimal string")
+        try:
+            return api_key, private_text, account_id, _base_url(gateway), _load_signing_key(private_text)
+        except Exception as exc:
+            raise ExnessAPIError(503, "Exness signing configuration is invalid: " + str(exc))
+
+    def _get_json(self, host: str, path: str, api_key: str, private_key: Any) -> dict[str, Any]:
+        request = urllib.request.Request(
+            host + path,
+            headers=_signed_get_headers(api_key, private_key, path),
+            method="GET",
+        )
+        opener = urllib.request.build_opener(
+            urllib.request.HTTPHandler(),
+            urllib.request.HTTPSHandler(),
+            _NoRedirect(),
+        )
+        try:
+            with opener.open(request, timeout=15) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise ExnessAPIError(502, "Exness returned an unexpected response")
+                return payload
+        except urllib.error.HTTPError as exc:
+            # Never return upstream response bodies; they can contain sensitive diagnostic data.
+            if exc.code in (401, 403):
+                raise ExnessAPIError(exc.code, "Exness rejected the Trading API request. Check the Trading Read-only scope, authorised account, key and signing configuration.")
+            if exc.code == 429:
+                raise ExnessAPIError(429, "Exness rate limit reached. Retry later.")
+            raise ExnessAPIError(502, "Exness API request failed with HTTP " + str(exc.code))
+        except ExnessAPIError:
+            raise
+        except Exception as exc:
+            logging.warning("Exness API transport error: %s", type(exc).__name__)
+            raise ExnessAPIError(502, "Could not connect to the Exness API")
+
+    def ensure_ready(self) -> str:
+        with self._lock:
+            if self._access_point and self._account_checked:
+                return self._access_point
+        api_key, _, account_id, gateway, private_key = self._config()
+        configured_access_point = os.getenv("EXN_API_BASE_URL", "").strip()
+        if configured_access_point:
+            try:
+                access_point = _base_url(configured_access_point)
+            except ValueError as exc:
+                raise ExnessAPIError(503, str(exc))
+        else:
+            discovery_path = "/v1/trading/access-point?" + urllib.parse.urlencode({"account_id": account_id})
+            discovery = self._get_json(gateway, discovery_path, api_key, private_key)
+            value = discovery.get("access_point")
+            if not isinstance(value, str) or not value:
+                raise ExnessAPIError(502, "Exness discovery response did not contain an account access point")
+            try:
+                access_point = _base_url(value)
+            except ValueError:
+                raise ExnessAPIError(502, "Exness returned an invalid account access point")
+        # A read-only account request verifies the discovered host, key, signature and account scope.
+        self._get_json(
+            access_point,
+            "/v1/configuration/accounts/" + account_id + "/account",
+            api_key,
+            private_key,
+        )
+        with self._lock:
+            self._access_point = access_point
+            self._account_checked = True
+            self._last_error = None
+        return access_point
+
+    @classmethod
+    def supported_symbol(cls, value: str) -> bool:
+        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        if symbol in ("XAUUSD", "XAGUSD"):
+            return True
+        if len(symbol) == 6 and symbol[:3] in cls.FIAT and symbol[3:] in cls.FIAT and symbol[:3] != symbol[3:]:
+            return True
+        for quote in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
+            if symbol.endswith(quote):
+                base = symbol[:-len(quote)]
+                if base in cls.CRYPTO_BASES:
+                    return True
+        return False
+
+    def status(self) -> dict[str, Any]:
+        configured = all(os.getenv(name, "").strip() for name in (
+            "EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL"
+        ))
+        if not configured:
+            missing = [name for name in (
+                "EXN_API_KEY", "EXN_PRIVATE_KEY", "EXN_ACCOUNT_ID", "EXN_DISCOVERY_BASE_URL"
+            ) if not os.getenv(name, "").strip()]
+            return {"provider": "Exness", "configured": False, "connected": False,
+                    "status": "missing_configuration", "missing": missing,
+                    "note": "Add the missing values to the Render service environment. Never send credentials in chat."}
+        try:
+            self.ensure_ready()
+        except ExnessAPIError as exc:
+            with self._lock:
+                self._last_error = exc.detail
+            return {"provider": "Exness", "configured": True, "connected": False,
+                    "status": "authentication_or_scope_error" if exc.status_code in (401, 403) else "connection_error",
+                    "http_status": exc.status_code, "message": exc.detail,
+                    "note": "The current Partnership Read-only key is not authorised for Trading API market data." if exc.status_code == 403 else None}
+        with self._lock:
+            return {"provider": "Exness", "configured": True, "connected": True,
+                    "status": "account_verified", "websocket": self._ws_state,
+                    "cached_quotes": len(self._quotes),
+                    "note": "Trading account access verified. Live ticks start when a supported quote is requested."}
+
+    def _start_stream(self, symbol: str):
+        if websocket is None:
+            raise ExnessAPIError(503, "WebSocket dependency is unavailable")
+        access_point = self.ensure_ready()
+        api_key, _, account_id, _, private_key = self._config()
+        path = "/v1/server-events/accounts/" + account_id + "/ws/ticks"
+        headers = _signed_get_headers(api_key, private_key, path)
+        headers.pop("Accept", None)
+        ws_url = "wss://" + urllib.parse.urlsplit(access_point).netloc + path
+        with self._lock:
+            self._subscribed.add(symbol)
+            if self._ws_thread and self._ws_thread.is_alive():
+                app = self._ws_app
+                if app:
+                    try:
+                        app.send(json.dumps({
+                            "id": "dxb-" + str(int(time.time() * 1000)),
+                            "subscribe": {"event": "ticks", "instruments": [symbol],
+                                          "send-last-ticks-on-subscribe": True}
+                        }))
+                    except Exception:
+                        pass
+                return
+            self._ws_state = "connecting"
+
+        def on_open(app):
+            with self._lock:
+                self._ws_state = "connected"
+                instruments = sorted(self._subscribed)
+            if instruments:
+                app.send(json.dumps({
+                    "id": "dxb-initial-" + str(int(time.time() * 1000)),
+                    "subscribe": {"event": "ticks", "instruments": instruments,
+                                  "send-last-ticks-on-subscribe": True}
+                }))
+
+        def on_message(app, message):
+            try:
+                payload = json.loads(message)
+                rows = payload if isinstance(payload, list) else [payload]
+                for row in rows:
+                    if not isinstance(row, dict):
+                        continue
+                    instrument = str(row.get("instrument") or "").upper()
+                    bid, ask = float(row.get("bid")), float(row.get("ask"))
+                    stamp = row.get("timestamp")
+                    if not instrument or bid <= 0 or ask < bid:
+                        continue
+                    with self._lock:
+                        self._quotes[instrument] = {
+                            "symbol": instrument, "bid": bid, "ask": ask,
+                            "price": (bid + ask) / 2, "spread": ask - bid,
+                            "provider": "Exness", "updated_at": stamp or datetime.now(timezone.utc).isoformat(),
+                            "price_basis": "Exness account Bid/Ask quote",
+                        }
+            except (ValueError, TypeError, json.JSONDecodeError):
+                logging.warning("Ignored malformed Exness tick message")
+
+        def on_error(app, error):
+            logging.warning("Exness WebSocket error: %s", type(error).__name__)
+            with self._lock:
+                self._ws_state = "error"
+
+        def on_close(app, status_code, message):
+            with self._lock:
+                self._ws_state = "disconnected"
+
+        def run():
+            delay = 2
+            while True:
+                try:
+                    app = websocket.WebSocketApp(
+                        ws_url, header=headers, on_open=on_open,
+                        on_message=on_message, on_error=on_error, on_close=on_close,
+                    )
+                    with self._lock:
+                        self._ws_app = app
+                    app.run_forever(ping_interval=20, ping_timeout=10)
+                except Exception as exc:
+                    logging.warning("Exness WebSocket reconnect: %s", type(exc).__name__)
+                with self._lock:
+                    self._ws_state = "reconnecting"
+                time.sleep(delay)
+                delay = min(delay * 2, 30)
+
+        thread = threading.Thread(target=run, name="exness-market-feed", daemon=True)
+        with self._lock:
+            self._ws_thread = thread
+        thread.start()
+
+    def quote(self, symbol: str) -> dict[str, Any]:
+        requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
+        if not self.supported_symbol(requested):
+            raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        self._start_stream(requested)
+        with self._lock:
+            quote = self._quotes.get(requested)
+            state = self._ws_state
+        if not quote:
+            raise ExnessAPIError(503, "Exness live tick stream is " + state + "; waiting for the first quote.")
+        return dict(quote)
+
+    def candles(self, symbol: str, timeframe: str, limit: int) -> dict[str, Any]:
+        requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
+        tf = (timeframe or "").upper()
+        if not self.supported_symbol(requested):
+            raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        if tf not in self.TIMEFRAMES:
+            raise ExnessAPIError(400, "Unsupported Exness candle timeframe.")
+        access_point = self.ensure_ready()
+        api_key, _, account_id, _, private_key = self._config()
+        start = datetime.now(timezone.utc) - timedelta(seconds=self.TIMEFRAMES[tf] * limit)
+        query = urllib.parse.urlencode({
+            "instrument": requested, "timeframe": tf, "from": start.isoformat(timespec="seconds"),
+            "count": str(limit), "price_type": "bid",
+        })
+        path = "/v1/market-data/accounts/" + account_id + "/candles?" + query
+        payload = self._get_json(access_point, path, api_key, private_key)
+        candles = []
+        for row in payload.get("candles", []):
+            try:
+                stamp = datetime.fromisoformat(str(row["time"]).replace("Z", "+00:00"))
+                candles.append({
+                    "timestamp": int(stamp.timestamp() * 1000),
+                    "open": float(row["open"]), "high": float(row["high"]),
+                    "low": float(row["low"]), "close": float(row["close"]),
+                    "volume": float(row.get("volume") or 0),
+                })
+            except (KeyError, TypeError, ValueError):
+                continue
+        return {
+            "symbol": requested, "timeframe": tf, "provider": "Exness",
+            "candles": candles, "count": len(candles),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "price_basis": "Exness broker bid candles",
+        }
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+exness_feed = ExnessMarketFeed()
