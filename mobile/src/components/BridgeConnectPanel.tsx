@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
-import { apiGet, API_URL } from '../lib/api';
+import { apiGet } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
 const colors = { card: '#101d2e', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
