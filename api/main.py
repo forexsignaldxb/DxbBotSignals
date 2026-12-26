@@ -1429,6 +1429,18 @@ def exness_market_status(authorization: str | None = Header(default=None)):
     require_admin(authorization)
     return exness_feed.status()
 
+@app.get("/v1/market/exness/instruments")
+def exness_market_instruments(
+    authorization: str | None = Header(default=None),
+    refresh: bool = Query(default=False)
+):
+    """Owner-only full account instrument catalogue from Exness Trading API."""
+    require_admin(authorization)
+    try:
+        return exness_feed.instrument_catalogue(force_refresh=refresh)
+    except ExnessAPIError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
+
 
 @app.get("/v1/market/exness/quote")
 def exness_market_quote(
