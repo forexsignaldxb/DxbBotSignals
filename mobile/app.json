@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "DXB BOT SIGNALS",
+    "slug": "dxb-bot-signals",
+    "scheme": "dxbbotsignals",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "android": {
+      "package": "com.dxbbotsignals.mobile",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#07111F"
+      },
+      "edgeToEdgeEnabled": true
+    },
+    "plugins": [],
+    "extra": {
+      "eas": {
+        "projectId": "REPLACE_WITH_EXPO_PROJECT_ID"
+      }
+    }
+  }
+}
