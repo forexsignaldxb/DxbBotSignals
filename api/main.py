@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from indicators import analyse, atr
 from exness_market import exness_feed, ExnessAPIError
 from exness_signals import exness_signal_engine
+from backtest_admin import create_backtest_admin_router
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -1691,3 +1692,8 @@ def update_strategy_validation(payload: StrategyValidationControlUpdate,
     })
     return {"settings": _strategy_validation_response(rows[0]), "evidence_reset": changed}
 
+def _backtest_symbol_supported(symbol: str) -> bool:
+    return any(canonical_market_symbol(symbol, category) for category in ("Forex", "Metals", "Crypto"))
+
+
+app.include_router(create_backtest_admin_router(require_admin, exness_feed, _backtest_symbol_supported))

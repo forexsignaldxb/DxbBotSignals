@@ -84,3 +84,35 @@ independent retest remains mandatory and cannot be switched off. Test results
 and owner approval remain false until a future integration records genuine
 backtest/retest reports; this dashboard control does not fabricate test
 evidence or activate live signal delivery.
+
+
+## Owner dashboard historical replay (PR #18)
+
+The owner-only Admin panel can run and persist a historical replay using the
+Exness candle adapter. Select an instrument, M5/M15/H1/H4 timeframe, test
+stage (initial backtest or independent retest), timezone-local start/end and
+an explicit constant spread in the instrument's price units. The browser sends
+UTC ISO timestamps. The API uses completed Bid candles only, requires 52
+warm-up candles, and limits each test to three days and the latest 1,000
+provider candles available from the adapter.
+
+Reports are stored privately in public.strategy_backtest_reports; the table
+has RLS enabled and direct anon/authenticated grants revoked. Only the
+server-side API service role reads and writes reports. The saved JSON report
+contains the trade ledger and metrics: closed trades, wins/losses/breakeven,
+win rate, gross profit/loss in R, profit factor, expectancy in R, net closed R,
+net R including open-position mark-to-market, and maximum drawdown in R.
+
+A retest requires a saved initial backtest and a non-overlapping historical
+period. Saving either report does not mark evidence as passed. Strategy
+acceptance thresholds have not yet been defined; owner review and approval
+remain separate, and the final validation stage only allows signal review.
+This feature does not activate the scanner, publish live signals, or place
+broker orders.
+
+Data limitations remain: Exness currently provides Bid OHLC candles rather
+than historical Ask candles or variable historical spread. The spread is a
+user-entered constant assumption. A three-day request can also fail if the
+provider's latest 1,000 candles do not contain the selected period or the
+required warm-up. This dashboard replays only experimental baseline-v0.1
+(SMA20/50 plus Supertrend ATR20/factor2.0), not the complete intended strategy.

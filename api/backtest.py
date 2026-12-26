@@ -210,8 +210,14 @@ def run_backtest(
             break
 
     closed = [t for t in trades if t["outcome"] in ("TP", "SL")]
-    wins = sum(1 for t in closed if t["pnl_price"] > 0)
-    losses = len(closed) - wins
+    wins = sum(1 for t in closed if t["r_multiple"] > 0)
+    losses = sum(1 for t in closed if t["r_multiple"] < 0)
+    breakeven = sum(1 for t in closed if t["r_multiple"] == 0)
+    gross_profit_r = sum(t["r_multiple"] for t in closed if t["r_multiple"] > 0)
+    gross_loss_r = abs(sum(t["r_multiple"] for t in closed if t["r_multiple"] < 0))
+    net_closed_r = sum(t["r_multiple"] for t in closed)
+    profit_factor = round(gross_profit_r / gross_loss_r, 4) if gross_loss_r > 0 else None
+    expectancy_r = round(net_closed_r / len(closed), 4) if closed else None
     total_r = sum(t["r_multiple"] for t in trades)
     equity = 0.0
     peak = 0.0
@@ -231,8 +237,13 @@ def run_backtest(
         "candles_loaded": len(normalized),
         "signals_executed": len(trades),
         "closed_trades": len(closed),
-        "wins": wins, "losses": losses,
+        "wins": wins, "losses": losses, "breakeven": breakeven,
         "win_rate_percent": round(wins / len(closed) * 100, 2) if closed else None,
+        "gross_profit_r": round(gross_profit_r, 4),
+        "gross_loss_r": round(gross_loss_r, 4),
+        "profit_factor": profit_factor,
+        "expectancy_r": expectancy_r,
+        "net_closed_r_multiple": round(net_closed_r, 4),
         "net_r_multiple_including_open_mark_to_market": round(total_r, 4),
         "max_drawdown_r": round(max_drawdown_r, 4),
         "open_at_data_end": sum(1 for t in trades if t["outcome"] == "OPEN_AT_DATA_END"),
