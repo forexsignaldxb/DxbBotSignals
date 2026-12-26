@@ -53,6 +53,8 @@ export default function App() {
   const [symbol, setSymbol] = useState('EURUSD');
   const [timeframe, setTimeframe] = useState('M15');
   const [candles, setCandles] = useState<Candle[]>([]);
+  const [chartSource, setChartSource] = useState<'MT5' | 'SiftingIO'>('SiftingIO');
+  const [bridgeConnected, setBridgeConnected] = useState(false);
   const [positions, setPositions] = useState<any>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -92,10 +94,40 @@ export default function App() {
   }, []);
 
   const loadCandles = useCallback(async (active: Session, pair: string, tf: string) => {
+    let isBridgeConnected = false;
+    try {
+      const status = await apiGet<{ connected: boolean }>('/v1/bridge/status', active.access_token);
+      isBridgeConnected = Boolean(status.connected);
+    } catch {
+      isBridgeConnected = false;
+    }
+    setBridgeConnected(isBridgeConnected);
+
+    if (isBridgeConnected) {
+      try {
+        const brokerData = await apiGet<{ candles: Candle[] }>(
+          '/v1/market/personal-candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(tf),
+          active.access_token
+        );
+        if (brokerData.candles?.length) {
+          setCandles(brokerData.candles);
+          setChartSource('MT5');
+          return;
+        }
+      } catch {
+        // Keep the chart available through SiftingIO until personal MT5 history arrives.
+      }
+    }
+
     try {
       const data = await apiGet<{ candles: Candle[] }>('/v1/market/siftingio/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + tf + '&limit=100', active.access_token);
       setCandles(data.candles || []);
-    } catch (e: any) { setNotice(e.message || 'Chart data unavailable'); setCandles([]); }
+      setChartSource('SiftingIO');
+    } catch (e: any) {
+      setNotice(e.message || 'Chart data unavailable');
+      setCandles([]);
+      setChartSource('SiftingIO');
+    }
   }, []);
 
   const loadPositions = useCallback(async (active: Session) => {
@@ -117,7 +149,7 @@ export default function App() {
   useEffect(() => {
     if (!session || tab !== 'Charts') return;
     loadCandles(session, symbol, timeframe);
-    const timer = setInterval(() => loadCandles(session, symbol, timeframe), 30_000);
+    const timer = setInterval(() => loadCandles(session, symbol, timeframe), 5_000);
     return () => clearInterval(timer);
   }, [session, tab, symbol, timeframe, loadCandles]);
   useEffect(() => {
@@ -220,7 +252,8 @@ export default function App() {
   </View>;
 
   const renderCharts = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
-    <Text style={s.heading}>Live Charts</Text><Text style={s.muted}>SiftingIO independent market data · MT5 bridge not required for charts.</Text>
+    <Text style={s.heading}>Live Charts</Text><View style={s.rowBetween}><Text style={s.muted}>Automatic MT5 / SiftingIO source switching.</Text><Text style={{ color: chartSource === 'MT5' ? C.green : C.blue, fontSize: 10, fontWeight: '900' }}>{chartSource === 'MT5' ? '● MT5 BROKER LIVE' : '● SIFTINGIO FALLBACK'}</Text></View>
+    {bridgeConnected && chartSource !== 'MT5' && <Text style={s.warning}>MT5 bridge is connected. Waiting for broker candle history for {symbol} {timeframe}; showing SiftingIO temporarily.</Text>}
     <Panel><Text style={s.label}>INSTRUMENT</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{instruments.map((item) => <Pressable key={item.symbol} onPress={() => setSymbol(item.symbol)} style={[s.filter, symbol === item.symbol && s.filterActive]}><Text style={{ color: symbol === item.symbol ? C.blue : C.muted, fontWeight: '700' }}>{item.symbol}</Text></Pressable>)}</ScrollView>
     <Text style={[s.label, { marginTop: 14 }]}>TIMEFRAME</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{TF.map((tf) => <Pressable key={tf} onPress={() => setTimeframe(tf)} style={[s.filter, timeframe === tf && s.filterActive]}><Text style={{ color: timeframe === tf ? C.blue : C.muted, fontWeight: '700' }}>{tf}</Text></Pressable>)}</ScrollView></Panel>
     {renderQuote(symbol)}
