@@ -1,0 +1,309 @@
+"""Persistent Exness-only signal generation and lifecycle management.
+
+All broker calls and privileged Supabase writes happen server-side. This module
+never submits orders; it only creates analytical signal records and updates
+their status from Exness Bid/Ask quotes.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any
+
+from indicators import analyse, atr
+from exness_market import ExnessAPIError
+
+
+DEFAULT_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD")
+DEFAULT_TIMEFRAMES = ("M15", "H1")
+ALLOWED_TIMEFRAMES = {"M5", "M15", "M30", "H1", "H4", "D1"}
+ALLOWED_STATUSES = {"ACTIVE", "TP_HIT", "SL_HIT", "CLOSED", "CANCELLED", "EXPIRED"}
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _parse_quote_time(value: Any) -> float | None:
+    if isinstance(value, (int, float)):
+        stamp = float(value)
+        return stamp / 1000 if stamp > 10_000_000_000 else stamp
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            try:
+                stamp = float(value)
+                return stamp / 1000 if stamp > 10_000_000_000 else stamp
+            except ValueError:
+                return None
+    return None
+
+
+class ExnessSignalEngine:
+    def __init__(self) -> None:
+        self._scan_lock = __import__("threading").Lock()
+
+    def _config(self) -> tuple[str, str]:
+        base = os.getenv("SUPABASE_URL", "").rstrip("/")
+        key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+        if not base or not key:
+            raise RuntimeError("Signal storage is not configured on the API server.")
+        return base, key
+
+    def _request(self, path: str, method: str = "GET", payload: Any = None,
+                 prefer: str | None = None) -> Any:
+        base, key = self._config()
+        body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        headers = {
+            "apikey": key,
+            "Authorization": "Bearer " + key,
+            "Accept": "application/json",
+        }
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if prefer:
+            headers["Prefer"] = prefer
+        request = urllib.request.Request(base + path, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                raw = response.read().decode("utf-8")
+                return json.loads(raw) if raw else None
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")[:300]
+            if exc.code == 409:
+                return None
+            logging.warning("Exness signal storage HTTP %s: %s", exc.code, detail)
+            raise RuntimeError("Signal storage request failed (HTTP " + str(exc.code) + ").")
+        except Exception as exc:
+            logging.warning("Exness signal storage transport error: %s", type(exc).__name__)
+            raise RuntimeError("Signal storage is temporarily unavailable.")
+
+    def list_signals(self, status: str | None = None, limit: int = 50,
+                     offset: int = 0) -> list[dict[str, Any]]:
+        filters: dict[str, str] = {
+            "select": "id,symbol,market_category,direction,timeframe,entry_price,stop_loss,take_profit,status,source,source_candle_time,ruleset,created_at,updated_at,closed_at",
+            "order": "created_at.desc",
+            "limit": str(limit),
+            "offset": str(offset),
+        }
+        if status:
+            if status not in ALLOWED_STATUSES:
+                raise ValueError("Unsupported signal status.")
+            filters["status"] = "eq." + status
+        path = "/rest/v1/trading_signals?" + urllib.parse.urlencode(filters, safe="(),.*")
+        result = self._request(path)
+        return result if isinstance(result, list) else []
+
+    def get_signal(self, signal_id: str) -> dict[str, Any] | None:
+        path = "/rest/v1/trading_signals?" + urllib.parse.urlencode({
+            "select": "*", "id": "eq." + signal_id, "limit": "1"
+        }, safe="(),.*")
+        result = self._request(path)
+        return result[0] if isinstance(result, list) and result else None
+
+    def _active_for(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
+        path = "/rest/v1/trading_signals?" + urllib.parse.urlencode({
+            "select": "id,direction,entry_price,stop_loss,take_profit,status",
+            "symbol": "eq." + symbol,
+            "timeframe": "eq." + timeframe,
+            "status": "eq.ACTIVE",
+            "order": "created_at.desc",
+            "limit": "10",
+        }, safe="(),.*")
+        result = self._request(path)
+        return result if isinstance(result, list) else []
+
+    def _update_status(self, signal: dict[str, Any], quote: dict[str, Any]) -> str | None:
+        direction = signal.get("direction")
+        bid, ask = float(quote["bid"]), float(quote["ask"])
+        # Long exits execute against Bid; short exits execute against Ask.
+        exit_price = bid if direction == "BUY" else ask
+        stop = float(signal["stop_loss"])
+        target = float(signal["take_profit"])
+        next_status = None
+        # If a quote gaps across both levels, conservatively record the stop first.
+        if (direction == "BUY" and exit_price <= stop) or (direction == "SELL" and exit_price >= stop):
+            next_status = "SL_HIT"
+        elif (direction == "BUY" and exit_price >= target) or (direction == "SELL" and exit_price <= target):
+            next_status = "TP_HIT"
+        if not next_status:
+            return None
+        stamp = _now()
+        self._request(
+            "/rest/v1/trading_signals?id=eq." + urllib.parse.quote(str(signal["id"]), safe=""),
+            method="PATCH",
+            payload={"status": next_status, "updated_at": stamp, "closed_at": stamp},
+            prefer="return=minimal",
+        )
+        return next_status
+
+    def _market_category(self, symbol: str) -> str:
+        if symbol in ("XAUUSD", "XAGUSD"):
+            return "Precious Metals"
+        if symbol.endswith(("USD", "USDT", "EUR", "GBP", "BTC", "ETH")) and symbol[:-3] in {
+            "BTC", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC", "BCH", "DOT",
+            "AVAX", "LINK", "XLM", "TRX", "BNB", "TON", "SHIB", "ETC",
+            "NEAR", "ATOM", "UNI", "APT", "FIL", "ICP", "SUI"
+        }:
+            return "Crypto"
+        return "Forex"
+
+    def _scan_pair(self, feed: Any, symbol: str, timeframe: str) -> dict[str, Any]:
+        quote = feed.quote(symbol)
+        quote_stamp = _parse_quote_time(quote.get("updated_at"))
+        if quote_stamp is None or time.time() - quote_stamp > 120 or quote_stamp - time.time() > 30:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "skipped", "reason": "stale_or_unverifiable_quote"}
+
+        active = self._active_for(symbol, timeframe)
+        transitioned = []
+        for signal in active:
+            new_status = self._update_status(signal, quote)
+            if new_status:
+                transitioned.append({"id": signal["id"], "status": new_status})
+
+        market = feed.candles(symbol, timeframe, 120)
+        raw_candles = market.get("candles", [])
+        # Exclude the newest, potentially still-forming candle. Signals are based
+        # only on completed bars to avoid intrabar repainting.
+        completed = raw_candles[:-1]
+        if len(completed) < 50:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "insufficient_candles",
+                    "status_updates": transitioned}
+        candles = []
+        for row in completed:
+            candles.append({
+                "time": int(int(row["timestamp"]) / 1000),
+                "open": float(row["open"]), "high": float(row["high"]),
+                "low": float(row["low"]), "close": float(row["close"]),
+                "tick_volume": float(row.get("volume", 0) or 0),
+            })
+        latest_closed = int(completed[-1]["timestamp"])
+        daily = []
+        if timeframe != "D1":
+            try:
+                daily_market = feed.candles(symbol, "D1", 4)
+                for row in daily_market.get("candles", [])[:-1]:
+                    daily.append({
+                        "time": int(int(row["timestamp"]) / 1000),
+                        "open": float(row["open"]), "high": float(row["high"]),
+                        "low": float(row["low"]), "close": float(row["close"]),
+                        "tick_volume": float(row.get("volume", 0) or 0),
+                    })
+            except ExnessAPIError:
+                daily = []
+
+        analysis = analyse(candles, daily)
+        atr_value = atr(candles, 14)
+        candidate = analysis.get("signal")
+        if candidate not in ("BUY_CANDIDATE", "SELL_CANDIDATE") or not atr_value or atr_value <= 0:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "no_candidate",
+                    "analysis_signal": candidate, "status_updates": transitioned}
+
+        # One active signal per instrument/timeframe. Do not stack new calls
+        # while a previous setup remains active.
+        still_active = self._active_for(symbol, timeframe)
+        if still_active:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "active_signal_exists",
+                    "status_updates": transitioned}
+
+        direction = "BUY" if candidate == "BUY_CANDIDATE" else "SELL"
+        bid, ask = float(quote["bid"]), float(quote["ask"])
+        entry = ask if direction == "BUY" else bid
+        stop = entry - 1.5 * atr_value if direction == "BUY" else entry + 1.5 * atr_value
+        target = entry + 3.0 * atr_value if direction == "BUY" else entry - 3.0 * atr_value
+        if min(entry, stop, target) <= 0:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "invalid_price_levels"}
+        precision = 8 if self._market_category(symbol) == "Crypto" else 6
+        record = {
+            "symbol": symbol,
+            "market_category": self._market_category(symbol),
+            "direction": direction,
+            "timeframe": timeframe,
+            "entry_price": round(entry, precision),
+            "stop_loss": round(stop, precision),
+            "take_profit": round(target, precision),
+            "status": "ACTIVE",
+            "source": "Exness",
+            "source_candle_time": latest_closed,
+            "ruleset": "baseline-v0.1",
+            "analysis": {
+                "trend": analysis.get("trend"),
+                "supertrend": analysis.get("supertrend"),
+                "atr_14": atr_value,
+                "risk_reward": 2.0,
+                "entry_price_basis": "Exness Ask for BUY; Exness Bid for SELL",
+                "exit_price_basis": "Exness Bid for BUY; Exness Ask for SELL",
+                "signal_warning": "Analytical candidate only; baseline rules are not a validated trading strategy.",
+            },
+        }
+        try:
+            inserted = self._request(
+                "/rest/v1/trading_signals",
+                method="POST",
+                payload=record,
+                prefer="return=representation",
+            )
+        except RuntimeError:
+            raise
+        if isinstance(inserted, list) and inserted:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "created",
+                    "signal": inserted[0], "status_updates": transitioned}
+        return {"symbol": symbol, "timeframe": timeframe, "result": "duplicate_or_not_created",
+                "status_updates": transitioned}
+
+    def scan(self, feed: Any) -> dict[str, Any]:
+        if not self._scan_lock.acquire(blocking=False):
+            return {"status": "already_running", "results": []}
+        try:
+            symbols = tuple(x.strip().upper() for x in os.getenv(
+                "DXB_SIGNAL_SYMBOLS", ",".join(DEFAULT_SYMBOLS)
+            ).split(",") if x.strip())
+            timeframes = tuple(x.strip().upper() for x in os.getenv(
+                "DXB_SIGNAL_TIMEFRAMES", ",".join(DEFAULT_TIMEFRAMES)
+            ).split(",") if x.strip())
+            if not symbols or not timeframes or any(tf not in ALLOWED_TIMEFRAMES for tf in timeframes):
+                raise RuntimeError("Signal scanner symbols or timeframes are invalid.")
+            results = []
+            quotes: dict[str, dict[str, Any]] = {}
+            for symbol in symbols:
+                try:
+                    if not feed.supported_symbol(symbol):
+                        results.append({"symbol": symbol, "result": "unsupported_symbol"})
+                        continue
+                    quotes[symbol] = feed.quote(symbol)
+                except ExnessAPIError as exc:
+                    results.append({"symbol": symbol, "result": "quote_unavailable",
+                                    "reason": exc.detail})
+            for symbol in symbols:
+                if symbol not in quotes:
+                    continue
+                for timeframe in timeframes:
+                    try:
+                        # Use the already-cached live quote for this symbol so a
+                        # single WebSocket tick subscription is shared per scan.
+                        class CachedFeed:
+                            def quote(self, requested: str) -> dict[str, Any]:
+                                return quotes[requested]
+                            def candles(self, requested: str, tf: str, limit: int) -> dict[str, Any]:
+                                return feed.candles(requested, tf, limit)
+                        results.append(self._scan_pair(CachedFeed(), symbol, timeframe))
+                    except ExnessAPIError as exc:
+                        results.append({"symbol": symbol, "timeframe": timeframe,
+                                        "result": "market_data_unavailable", "reason": exc.detail})
+                    except Exception as exc:
+                        logging.exception("Signal scan failed for %s %s", symbol, timeframe)
+                        results.append({"symbol": symbol, "timeframe": timeframe,
+                                        "result": "error", "reason": str(exc)[:160]})
+            return {"status": "completed", "results": results, "scanned_at": _now()}
+        finally:
+            self._scan_lock.release()
+
+
+exness_signal_engine = ExnessSignalEngine()
