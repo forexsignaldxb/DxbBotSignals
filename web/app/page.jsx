@@ -256,7 +256,7 @@ export default function Home() {
     finally{setValidationSaving(false);}
   };
   const load=useCallback(async(s)=>{
-    if(!db||!s?.user){setAccountLoading(false);return;}
+    if(!db||!s?.user){setAccountLoading(false);return false;}
     setAccountLoading(true);
     try{
       const {data,error}=await db.from("profiles").select("*").eq("id",s.user.id).maybeSingle();
@@ -268,7 +268,8 @@ export default function Home() {
       }
       setProfile(data);
       setError("");
-    }catch(e){setProfile(null);bad(e);}
+      return true;
+    }catch(e){setProfile(null);bad(e);return false;}
     finally{setAccountLoading(false);}
   },[]);
   useEffect(()=>{
@@ -418,7 +419,8 @@ export default function Home() {
       if(error)throw error;
       if(!data.user)throw new Error("No authenticated account was returned.");
       setSession(data.session);
-      await load(data.session);
+      const authorized=await load(data.session);
+      if(!authorized)throw new Error("This account is not authorized for the private owner workspace.");
       say("Private owner workspace sign-in completed.");
     }catch(e){bad(e);}finally{setBusy(false);}
   }
