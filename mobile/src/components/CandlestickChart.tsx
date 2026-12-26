@@ -175,8 +175,8 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8 }}>
       <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag · Pinch · Hold for crosshair</Text></View>
       <View style={{ flexDirection:'row',gap:6 }}>
-        <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
-        <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
+        <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
+        <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
         <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setCrosshair(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
       </View>
     </View>
