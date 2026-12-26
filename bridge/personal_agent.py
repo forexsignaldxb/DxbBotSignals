@@ -18,6 +18,18 @@ TOKEN = os.getenv("DXB_BRIDGE_TOKEN", "").strip()
 SYMBOLS = [s.strip() for s in os.getenv("SYMBOLS", "EURUSD,GOLD,SILVER,BTCUSD").split(",") if s.strip()]
 ACCOUNT_TYPE = os.getenv("MT5_ACCOUNT_TYPE", "Standard").strip().title()
 POLL_SECONDS = max(5, int(os.getenv("POLL_SECONDS", "10")))
+CANDLE_PUBLISH_SECONDS = max(5, int(os.getenv("CANDLE_PUBLISH_SECONDS", "10")))
+CANDLE_BARS = max(60, min(1000, int(os.getenv("CANDLE_BARS", "300"))))
+CANDLE_TIMEFRAMES = [s.strip().upper() for s in os.getenv(
+    "CANDLE_TIMEFRAMES", "M1,M5,M15,M30,H1,H4,D1,W1,MN1"
+).split(",") if s.strip()]
+TF_MAP = {
+    "M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5,
+    "M15": mt5.TIMEFRAME_M15, "M30": mt5.TIMEFRAME_M30,
+    "H1": mt5.TIMEFRAME_H1, "H4": mt5.TIMEFRAME_H4,
+    "D1": mt5.TIMEFRAME_D1, "W1": mt5.TIMEFRAME_W1,
+    "MN1": mt5.TIMEFRAME_MN1,
+}
 
 def api_post(session, path, payload):
     response = session.post(
@@ -104,6 +116,36 @@ def send_symbol_specs(session, symbol, broker_name):
     }
     api_post(session, "/v1/market/specs", payload)
 
+def send_market_candles(session, symbol, timeframe_name):
+    timeframe = TF_MAP.get(timeframe_name)
+    if timeframe is None:
+        return False
+    rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, CANDLE_BARS)
+    if rates is None or len(rates) < 60:
+        logging.debug("Waiting for MT5 candle history: %s %s", symbol, timeframe_name)
+        return False
+    daily_rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_D1, 0, 10)
+    if daily_rates is None or len(daily_rates) < 2:
+        logging.debug("Waiting for daily MT5 history: %s", symbol)
+        return False
+    candles = [{
+        "time": int(row["time"]), "open": float(row["open"]),
+        "high": float(row["high"]), "low": float(row["low"]),
+        "close": float(row["close"]), "tick_volume": float(row["tick_volume"])
+    } for row in rates]
+    daily_candles = [{
+        "time": int(row["time"]), "open": float(row["open"]),
+        "high": float(row["high"]), "low": float(row["low"]),
+        "close": float(row["close"]), "tick_volume": float(row["tick_volume"])
+    } for row in daily_rates]
+    result = api_post(session, "/v1/market/update", {
+        "symbol": symbol, "timeframe": timeframe_name,
+        "candles": candles, "daily_candles": daily_candles
+    })
+    logging.debug("Published personal MT5 candles: %s %s (%s bars)", symbol, timeframe_name, len(candles))
+    return bool(result.get("accepted"))
+
+
 def main():
     if not BASE or not TOKEN:
         raise SystemExit("Set API_BASE_URL and DXB_BRIDGE_TOKEN in bridge/.env.personal")
@@ -111,7 +153,8 @@ def main():
         raise SystemExit("MT5_ACCOUNT_TYPE must be Standard or Micro")
 
     session = requests.Session()
-    logging.info("Starting PERSONAL DXB bridge. This version sends account data only; it cannot place trades.")
+    last_candle_publish = {}
+    logging.info("Starting PERSONAL DXB bridge. It sends private account snapshots and broker MT5 candles; it cannot place trades.")
 
     while True:
         terminal = mt5.terminal_info()
@@ -147,6 +190,19 @@ def main():
                     logging.warning("API rejected symbol data for %s: %s", symbol, exc)
                 except Exception:
                     logging.exception("Could not publish symbol data for %s", symbol)
+
+                for timeframe_name in CANDLE_TIMEFRAMES:
+                    publish_key = (symbol, timeframe_name)
+                    last_sent = last_candle_publish.get(publish_key, 0)
+                    if time.time() - last_sent < CANDLE_PUBLISH_SECONDS:
+                        continue
+                    try:
+                        if send_market_candles(session, symbol, timeframe_name):
+                            last_candle_publish[publish_key] = time.time()
+                    except requests.RequestException as exc:
+                        logging.warning("Could not publish MT5 candles for %s %s: %s", symbol, timeframe_name, exc)
+                    except Exception:
+                        logging.exception("Unexpected candle publishing error for %s %s", symbol, timeframe_name)
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else "unknown"
             logging.error("DXB API returned HTTP %s. Check token and account access.", status)
