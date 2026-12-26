@@ -1,0 +1,67 @@
+import base64
+import json
+import unittest
+
+from exness_market import (
+    ExnessMarketFeed,
+    _base_url,
+    _load_signing_key,
+    _signed_get_headers,
+)
+
+
+RFC8032_PRIVATE_KEY = (
+    "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+)
+
+
+class ExnessSigningTests(unittest.TestCase):
+    def test_rfc8032_private_key_loads(self):
+        key = _load_signing_key(RFC8032_PRIVATE_KEY)
+        self.assertEqual(key.__class__.__name__, "Ed25519PrivateKey")
+
+    def test_signed_get_headers_match_exact_path(self):
+        key = _load_signing_key(RFC8032_PRIVATE_KEY)
+        path = "/v1/trading/access-point?account_id=123456"
+        headers = _signed_get_headers("test-api-key", key, path)
+        payload = json.loads(base64.urlsafe_b64decode(
+            headers["EXN-DATA"] + "=" * (-len(headers["EXN-DATA"]) % 4)
+        ))
+        signature = base64.urlsafe_b64decode(
+            headers["EXN-SIGN"] + "=" * (-len(headers["EXN-SIGN"]) % 4)
+        )
+        self.assertEqual(payload["path"], path)
+        self.assertEqual(payload["method"], "GET")
+        self.assertEqual(payload["idempotency_key"], "")
+        key.public_key().verify(signature, json.dumps(
+            payload, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8"))
+        self.assertEqual(headers["EXN-IDEMPOTENCY-KEY"], "")
+
+    def test_gateway_requires_clean_https_base_url(self):
+        self.assertEqual(_base_url("https://api.exness.com"), "https://api.exness.com")
+        with self.assertRaises(ValueError):
+            _base_url("http://api.exness.com")
+        with self.assertRaises(ValueError):
+            _base_url("https://user:pass@api.exness.com/path")
+
+
+class ExnessScopeTests(unittest.TestCase):
+    def test_only_supported_dxbscope_instruments_are_allowed(self):
+        self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("XAUUSD"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("XAGUSD"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("BTCUSD"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("ETHUSDT"))
+        self.assertFalse(ExnessMarketFeed.supported_symbol("US500"))
+        self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
+        self.assertFalse(ExnessMarketFeed.supported_symbol("WTI"))
+
+    def test_timeframe_map_contains_supported_chart_periods(self):
+        for timeframe in ("M1", "M5", "M15", "H1", "H4", "D1"):
+            self.assertIn(timeframe, ExnessMarketFeed.TIMEFRAMES)
+
+
+if __name__ == "__main__":
+    unittest.main()
