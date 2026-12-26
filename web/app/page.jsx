@@ -539,7 +539,7 @@ export default function Home() {
           </>:<p style={muted}>Validation settings are unavailable. Check the API and Supabase migration.</p>}
         </section>
         <section style={panel}><BacktestReportsPanel api={API} token={session.access_token}/></section>
-        </div>    </>}
+        </div>}
     <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not centralized traded volume · Live signal publication and automatic trade execution remain disabled.</p>
   </main>;
 }
