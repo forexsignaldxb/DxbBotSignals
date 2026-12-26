@@ -102,10 +102,11 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
             "EXN_ACCOUNT_ID": "123456", "EXN_DISCOVERY_BASE_URL": "https://example.test"
-        }), patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "123456", None, object())), \\
-             patch.object(feed, "_get_json", side_effect=fake_get_json):
-            result = feed.instrument_catalogue()
+        }):
+            with patch.object(feed, "ensure_ready", return_value="https://example.test"):
+                with patch.object(feed, "_config", return_value=("key", None, "123456", None, object())):
+                    with patch.object(feed, "_get_json", side_effect=fake_get_json):
+                        result = feed.instrument_catalogue()
 
         self.assertEqual(result["count"], 4)
         self.assertEqual(result["tradable_count"], 2)
@@ -123,13 +124,14 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
             "EXN_ACCOUNT_ID": "123456", "EXN_DISCOVERY_BASE_URL": "https://example.test"
-        }), patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "123456", None, object())), \\
-             patch.object(feed, "_get_json", side_effect=[
-                 {"instruments": ["EURUSD"]}, {"instruments": ["EURUSD"]}
-             ]) as request:
-            first = feed.instrument_catalogue()
-            second = feed.instrument_catalogue()
+        }):
+            with patch.object(feed, "ensure_ready", return_value="https://example.test"):
+                with patch.object(feed, "_config", return_value=("key", None, "123456", None, object())):
+                    with patch.object(feed, "_get_json", side_effect=[
+                        {"instruments": ["EURUSD"]}, {"instruments": ["EURUSD"]}
+                    ]) as request:
+                        first = feed.instrument_catalogue()
+                        second = feed.instrument_catalogue()
 
         self.assertFalse(first["cached"])
         self.assertTrue(second["cached"])
