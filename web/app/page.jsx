@@ -25,7 +25,7 @@ const panel = {background:"linear-gradient(145deg,rgba(17,27,43,.98),rgba(10,17,
 const input = {width:"100%",boxSizing:"border-box",background:"#08111f",border:"1px solid #34465d",borderRadius:11,padding:13,color:"#e5e7eb",marginTop:7,outline:"none"};
 const button = {background:"linear-gradient(135deg,#38bdf8,#0ea5e9)",color:"#04111d",border:0,borderRadius:11,padding:"12px 17px",fontWeight:850,cursor:"pointer",boxShadow:"0 6px 18px rgba(14,165,233,.16)"};
 const muted = {color:"#94a3b8",fontSize:13};
-const timeframes = ["M1","M5","M15","M30","H1","H4","D1","W1","MN1"];
+const timeframes = ["M1","M3","M5","M10","M15","M30","H1","H2","H4","D1","W1","MN1"];
 
 const instrumentCategories = ["All","Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"];
 const majorForexPairs = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD","NZDUSD"]);
