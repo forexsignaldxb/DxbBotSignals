@@ -1540,13 +1540,13 @@ def _exness_scanner_status_payload() -> dict[str, Any]:
             result_by_symbol.setdefault(str(row["symbol"]).upper(), []).append(row)
     items = []
     for symbol in symbols:
-        session = _exness_market_session(symbol, now)
+        session = exness_feed.market_session(symbol, now) if hasattr(exness_feed, "market_session") else _exness_market_session(symbol, now)
         rows = result_by_symbol.get(symbol, [])
         if any(row.get("result") == "created" for row in rows):
             state = "SIGNAL_CREATED"
         elif any(row.get("result") in ("no_candidate", "active_signal_exists") for row in rows):
             state = "SCANNING"
-        elif session == "CLOSED_WEEKEND":
+        elif session == "CLOSED_WEEKEND" or any(row.get("result") == "market_closed" for row in rows):
             state = "MARKET_CLOSED"
         elif any(row.get("result") in ("quote_unavailable", "skipped") for row in rows):
             state = "WAITING_FOR_LIVE_QUOTE"
@@ -1555,6 +1555,8 @@ def _exness_scanner_status_payload() -> dict[str, Any]:
         else:
             state = "WAITING_FOR_LIVE_QUOTE" if not rows else "SCANNING"
         items.append({"symbol": symbol, "status": state, "session": session,
+                      "accessible": state != "MARKET_CLOSED",
+                      "quote_available": state not in ("MARKET_CLOSED", "WAITING_FOR_LIVE_QUOTE"),
                       "timeframes": [str(row.get("timeframe")) for row in rows if row.get("timeframe")]})
     return {"items": items, "last_scan_at": report.get("scanned_at"),
             "scanner_status": report.get("status", "waiting"),
