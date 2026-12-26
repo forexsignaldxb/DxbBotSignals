@@ -352,6 +352,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       instance.timeScale().fitContent();
     }
   },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,previewOnly,chartReady]);
+  useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
