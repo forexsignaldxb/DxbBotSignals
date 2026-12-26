@@ -462,11 +462,11 @@ export default function Home() {
     }catch(e){bad(e);}finally{setBusy(false);}
   }
   const nav=[["dashboard","Dashboard"],["charts","Live charts"],["calculator","P/L calculator"],["signals","Signals"],["pairs","Find Pairs"],["prices","Bid / Ask Prices"],["bridge","My MT5 Bridge"],["central","Central MT5 Feed"],["exness","Exness connection"],["admin","Strategy & Backtesting"]];
-  const title={fontSize:20,margin:"0 0 14px"};  const title={fontSize:20,margin:"0 0 14px"};
+  const title={fontSize:20,margin:"0 0 14px"};
   return <main style={{maxWidth:1440,minHeight:"100vh",margin:"0 auto",padding:"22px clamp(12px,2.4vw,32px) 64px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(14,165,233,.09),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.06),transparent 28%)"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
       <div><div style={{display:"flex",alignItems:"center",gap:9}}><span style={{display:"inline-grid",placeItems:"center",width:34,height:34,borderRadius:11,background:"linear-gradient(135deg,#38bdf8,#0f766e)",color:"#04111d",fontWeight:950}}>DX</span><div style={{color:"#7dd3fc",fontSize:11,letterSpacing:2.5,fontWeight:900}}>DXB BOT SIGNALS</div></div><h1 style={{fontSize:"clamp(22px,3vw,30px)",margin:"8px 0 4px",letterSpacing:"-.7px"}}>Personal trading workspace</h1><div style={muted}>Private owner access · Market charts · MT5 bridge · Strategy research</div></div>
-      {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>MEMBERSHIP ACCESS</span>}
+      {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>PRIVATE ACCESS</span>}
     </header>
     {message&&<div style={{...panel,borderColor:"#166534",color:"#86efac",marginBottom:14}}>{message}</div>}
     {error&&<div style={{...panel,borderColor:"#9f1239",color:"#fda4af",marginBottom:14}}>{error}</div>}
@@ -540,6 +540,6 @@ export default function Home() {
         </section>
         <section style={panel}><BacktestReportsPanel api={API} token={session.access_token}/></section>
         </div>    </>}
-    <p style={{...muted,marginTop:24}}>Tick volume is broker-provided activity, not centralized traded volume. Signals are analytical candidates, not guaranteed profit. Automatic trade execution is disabled.</p>
+    <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not centralized traded volume · Live signal publication and automatic trade execution remain disabled.</p>
   </main>;
 }
