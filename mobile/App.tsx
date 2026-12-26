@@ -4,7 +4,7 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
-import { apiGet, API_URL } from './src/lib/api';
+import { apiGet } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import CandlestickChart from './src/components/CandlestickChart';
 
