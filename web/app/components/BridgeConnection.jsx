@@ -85,7 +85,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
       if(!statusRow?.active)throw new Error("Token was created but its active status could not be confirmed. Refresh the bridge panel before using it.");
       setTokenActive(true);
       setExpiresAt(statusRow.expires_at ? new Date(statusRow.expires_at).getTime() : null);
-      onMessage?.("Personal MT5 bridge token generated. It expires in 10 minutes; copy it now and keep it private.");
+      onMessage?.("Permanent personal MT5 bridge token generated. Copy it now and keep it private.");
     }catch(error){onError?.(error.message||String(error));}
     finally{setBusy(false);}
   }
@@ -114,7 +114,7 @@ export default function BridgeConnection({db,session,api,onMessage,onError}) {
     try{
       await navigator.clipboard.writeText(env);
       setCopied(true);
-      onMessage?.("Personal bridge configuration copied. Paste it into your .env file.");
+      onMessage?.("Personal bridge configuration copied. Paste it into your .env.personal file.");
     }catch(error){onError?.("Clipboard access was blocked. Select and copy the configuration manually.");}
   }
 
