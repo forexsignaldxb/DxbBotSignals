@@ -121,18 +121,16 @@ def run_backtest(
         raise ValueError("Candle timestamps must be strictly increasing.")
 
     trades: list[dict[str, Any]] = []
-    active: dict[str, Any] | None = None
     skipped_open = 0
+    i = 50
 
-    # i is the just-closed signal candle. The next candle is the earliest
-    # executable entry, preventing same-candle look-ahead.
-    for i in range(50, len(normalized) - 1):
+    # Evaluate a new setup only after the prior position has fully exited.
+    # The next bar after an exit is the earliest eligible new signal bar.
+    while i < len(normalized) - 1:
         signal_bar = normalized[i]
         next_bar = normalized[i + 1]
-        if active is not None:
-            skipped_open += 1
-            continue
         if not _in_window(signal_bar["time"], start_ts, end_ts):
+            i += 1
             continue
         history = normalized[: i + 1]
         analysis = analyse(history, [])
@@ -141,13 +139,14 @@ def run_backtest(
         )
         atr_value = atr(history, 14)
         if direction is None or not atr_value or atr_value <= 0:
+            i += 1
             continue
 
         entry = next_bar["open"] + spread if direction == "BUY" else next_bar["open"]
         risk = 1.5 * atr_value
         stop = entry - risk if direction == "BUY" else entry + risk
         target = entry + 3.0 * atr_value if direction == "BUY" else entry - 3.0 * atr_value
-        active = {
+        trade = {
             "symbol": symbol.upper(), "timeframe": timeframe.upper(), "direction": direction,
             "signal_time": signal_bar["time"], "entry_time": next_bar["time"],
             "entry": entry, "stop_loss": stop, "take_profit": target,
@@ -155,6 +154,7 @@ def run_backtest(
         }
         # Process the entry bar too; conservative stop-first if both levels
         # are touched within one OHLC candle because tick order is unavailable.
+        exited = False
         for j in range(i + 1, len(normalized)):
             bar = normalized[j]
             if direction == "BUY":
@@ -167,6 +167,7 @@ def run_backtest(
                     exit_price = target
                     outcome = "TP"
                 else:
+                    skipped_open += 1
                     continue
                 pnl = exit_price - entry
             else:
@@ -180,31 +181,33 @@ def run_backtest(
                     exit_price = target
                     outcome = "TP"
                 else:
+                    skipped_open += 1
                     continue
                 pnl = entry - exit_price
             trades.append({
-                **active, "exit_time": bar["time"], "exit": exit_price,
+                **trade, "exit_time": bar["time"], "exit": exit_price,
                 "outcome": outcome, "pnl_price": pnl,
                 "r_multiple": pnl / risk if risk else 0.0,
-                "bars_held": j - (i + 1) + 1,
+                "bars_held": j - i,
                 "same_bar_stop_target_ambiguity": bool(stop_hit and target_hit),
             })
-            active = None
+            i = j + 1
+            exited = True
             break
-        if active is not None:
+        if not exited:
             # Open trade is not silently counted as a win/loss. Mark to market
             # at the final available close using the conservative executable side.
             last = normalized[-1]
             exit_price = last["close"] if direction == "BUY" else last["close"] + spread
             pnl = exit_price - entry if direction == "BUY" else entry - exit_price
             trades.append({
-                **active, "exit_time": last["time"], "exit": exit_price,
+                **trade, "exit_time": last["time"], "exit": exit_price,
                 "outcome": "OPEN_AT_DATA_END", "pnl_price": pnl,
                 "r_multiple": pnl / risk if risk else 0.0,
-                "bars_held": len(normalized) - (i + 1),
+                "bars_held": len(normalized) - 1 - i,
                 "same_bar_stop_target_ambiguity": False,
             })
-            active = None
+            break
 
     closed = [t for t in trades if t["outcome"] in ("TP", "SL")]
     wins = sum(1 for t in closed if t["pnl_price"] > 0)
