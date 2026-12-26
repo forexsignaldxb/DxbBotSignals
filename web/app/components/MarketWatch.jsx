@@ -2,32 +2,44 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-const CRYPTO_BASES = ["BTC","XBT","ETH","XRP","SOL","ADA","DOGE","LTC","BCH","DOT","AVAX","LINK","XLM","TRX","BNB","TON","SHIB","ETC","NEAR","ATOM","UNI","APT","FIL","ICP","SUI"];
-const FIAT = new Set(["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD","CNY","HKD","SGD","AED","SAR","INR","MXN","ZAR","TRY","NOK","SEK","DKK","PLN","CZK","HUF"]);
-const categories = ["All","Forex","Commodities","Metals","Crypto","Stocks"];
+const CATEGORIES = ["All", "Forex", "Metals", "Energies", "Indices", "Crypto", "Other"];
+const FIAT = new Set(["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD","CNY","CNH","HKD","SGD","AED","SAR","QAR","INR","MXN","ZAR","TRY","NOK","SEK","DKK","PLN","CZK","HUF","RUB","ILS","THB","KRW","TWD","BRL","CLP","COP","PEN","IDR","MYR","PHP","VND"]);
+const CRYPTO = ["BTC","XBT","ETH","XRP","SOL","ADA","DOGE","LTC","BCH","DOT","AVAX","LINK","XLM","TRX","BNB","TON","SHIB","ETC","NEAR","ATOM","UNI","APT","FIL","ICP","SUI"];
+const INDEX_PREFIXES = ["US30","US500","USTEC","NAS100","SPX500","UK100","DE30","DE40","GER40","FRA40","FR40","JP225","HK50","AUS200","EU50","STOXX50","CH20","ES35","IT40","SA40","DXY"];
 const card = {background:"linear-gradient(145deg,rgba(17,27,43,.98),rgba(10,17,29,.98))",border:"1px solid #26384d",borderRadius:16,padding:16};
 const muted = {color:"#94a3b8",fontSize:12};
-function categoryFor(symbol) {
-  if (symbol === "XAUUSD" || symbol === "XAGUSD") return "Metals";
-  if (CRYPTO_BASES.some(base => ["USD","USDT","EUR","GBP","BTC","ETH"].some(quote => symbol === base + quote))) return "Crypto";
-  if (symbol.length === 6 && FIAT.has(symbol.slice(0,3)) && FIAT.has(symbol.slice(3))) return "Forex";
-  return "Unclassified";
+function categoryFor(value) {
+  const symbol = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (/^(XAU|XAG)(USD|EUR|GBP|AUD|CHF|JPY|CAD|NZD)/.test(symbol) || /^(GOLD|SILVER)/.test(symbol)) return "Metals";
+  if (CRYPTO.some(base => ["USDT","USD","EUR","GBP","BTC","ETH"].some(quote => symbol.startsWith(base + quote)))) return "Crypto";
+  if (/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(symbol)) return "Energies";
+  if (INDEX_PREFIXES.some(prefix => symbol.startsWith(prefix))) return "Indices";
+  for (const base of FIAT) {
+    for (const quote of FIAT) {
+      if (base !== quote && symbol.startsWith(base + quote)) return "Forex";
+    }
+  }
+  return "Other";
 }
 function precision(symbol) {
-  if (symbol.includes("JPY")) return 3;
-  if (symbol === "XAUUSD" || symbol === "XAGUSD" || /BTC|ETH/.test(symbol)) return 2;
+  const clean = String(symbol || "").toUpperCase();
+  if (clean.includes("JPY")) return 3;
+  if (/XAU|XAG|BTC|ETH/.test(clean)) return 2;
   return 5;
 }
 export default function MarketWatch({api,token,onOpenChart}) {
   const [snapshot,setSnapshot] = useState(null);
+  const [catalogue,setCatalogue] = useState(null);
   const [loading,setLoading] = useState(false);
+  const [catalogueLoading,setCatalogueLoading] = useState(false);
   const [error,setError] = useState("");
+  const [catalogueError,setCatalogueError] = useState("");
   const [category,setCategory] = useState("All");
   const [search,setSearch] = useState("");
   useEffect(() => {
     if (!api || !token) return;
     let active = true;
-    async function load() {
+    async function loadStatus() {
       setLoading(true);
       try {
         const response = await fetch(api + "/v1/market/exness/status", {headers:{Authorization:"Bearer " + token,Accept:"application/json"},cache:"no-store"});
@@ -37,48 +49,78 @@ export default function MarketWatch({api,token,onOpenChart}) {
       } catch (e) { if (active) setError(e.message || "Market feed unavailable."); }
       finally { if (active) setLoading(false); }
     }
-    load();
-    const timer = setInterval(load, 15000);
+    loadStatus();
+    const timer = setInterval(loadStatus, 15000);
     return () => { active = false; clearInterval(timer); };
   },[api,token]);
-  const rows = useMemo(() => (snapshot?.quotes || []).map(item => ({...item,category:categoryFor(item.symbol)})),[snapshot]);
-  const filtered = rows.filter(item => (category === "All" || item.category === category) && item.symbol.toLowerCase().includes(search.trim().toLowerCase()));
-  const grouped = categories.slice(1).map(name => ({name,items:filtered.filter(item => item.category === name)})).filter(group => group.items.length);
-  const supportedCount = rows.length;
+  useEffect(() => {
+    if (!api || !token) return;
+    let active = true;
+    async function loadCatalogue() {
+      setCatalogueLoading(true);
+      try {
+        const response = await fetch(api + "/v1/market/exness/instruments", {headers:{Authorization:"Bearer " + token,Accept:"application/json"},cache:"no-store"});
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || "Could not load your Exness account instrument list.");
+        if (active) { setCatalogue(body); setCatalogueError(""); }
+      } catch (e) { if (active) setCatalogueError(e.message || "Account instrument catalogue unavailable."); }
+      finally { if (active) setCatalogueLoading(false); }
+    }
+    loadCatalogue();
+    const timer = setInterval(loadCatalogue, 5 * 60 * 1000);
+    return () => { active = false; clearInterval(timer); };
+  },[api,token]);
+  const quoteMap = useMemo(() => {
+    const map = new Map();
+    for (const item of snapshot?.quotes || []) map.set(String(item.symbol || "").toUpperCase(), item);
+    return map;
+  },[snapshot]);
+  const rows = useMemo(() => (catalogue?.instruments || []).map(item => {
+    const symbol = String(item.symbol || "");
+    const quote = quoteMap.get(symbol.toUpperCase()) || null;
+    return {...item,category:categoryFor(symbol),quote};
+  }),[catalogue,quoteMap]);
+  const filtered = rows.filter(item => (category === "All" || item.category === category) &&
+    (item.symbol.toLowerCase().includes(search.trim().toLowerCase()) || item.category.toLowerCase().includes(search.trim().toLowerCase())));
+  const grouped = CATEGORIES.slice(1).map(name => ({name,items:filtered.filter(item => item.category === name)})).filter(group => group.items.length);
+  const tradableCount = catalogue?.tradable_count ?? rows.filter(item => item.tradable).length;
+  const hasCatalogue = Boolean(catalogue);
   return <section style={{display:"grid",gap:14}}>
     <div style={card}>
       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · READ-ONLY FEED</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>Live instruments currently subscribed by the Exness market feed. This is not yet a complete account instrument catalogue.</p></div>
-        <div style={{border:"1px solid #24543b",borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Feed status</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase():"WAITING"}</b></div>
+        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>All instrument names returned for your connected Exness account, including instruments that may currently be disabled. Original broker symbols and suffixes are preserved.</p></div>
+        <div style={{border:"1px solid "+(snapshot?.connected?"#24543b":"#854d0e"),borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Price feed</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase():"WAITING"}</b></div>
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{supportedCount} subscribed symbols</span>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Refresh · 15 seconds</span>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Owner only · No orders</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?catalogue.count: "—"} account instruments</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount:"—"} currently tradable</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Prices refresh · 15 seconds</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Catalogue refresh · 5 minutes</span>
       </div>
     </div>
     {error && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>{error}</div>}
-    {snapshot && !snapshot.connected && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Exness is not connected: {snapshot.message || snapshot.status || "Waiting for account access."} Open Settings → Exness connection for diagnostics.</div>}
+    {catalogueError && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Account catalogue: {catalogueError}</div>}
+    {snapshot && !snapshot.connected && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Exness price feed is not connected: {snapshot.message || snapshot.status || "Waiting for account access."} The account instrument list may still be available.</div>}
     <div style={card}>
       <div style={{display:"grid",gridTemplateColumns:"minmax(0,1fr) auto",gap:10,marginBottom:12}}>
-        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search subscribed symbols" aria-label="Search subscribed symbols" style={{width:"100%",minWidth:0,background:"#08111f",border:"1px solid #34465d",borderRadius:10,padding:12,color:"#e5e7eb"}}/>
-        <button type="button" onClick={()=>setCategory("All")} style={{border:"1px solid #34465d",background:"#172538",color:"#dbeafe",borderRadius:10,padding:"0 12px"}}>Clear</button>
+        <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search any account instrument" aria-label="Search account instruments" style={{width:"100%",minWidth:0,background:"#08111f",border:"1px solid #34465d",borderRadius:10,padding:12,color:"#e5e7eb"}}/>
+        <button type="button" onClick={()=>{setCategory("All");setSearch("");}} style={{border:"1px solid #34465d",background:"#172538",color:"#dbeafe",borderRadius:10,padding:"0 12px"}}>Clear</button>
       </div>
-      <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}}>{categories.map(name=><button key={name} type="button" onClick={()=>setCategory(name)} aria-pressed={category===name} style={{border:"1px solid "+(category===name?"#0ea5e9":"#34465d"),background:category===name?"rgba(14,165,233,.18)":"#0b1727",color:category===name?"#bae6fd":"#aab8c9",borderRadius:20,padding:"8px 12px",fontSize:12,fontWeight:750}}>{name}</button>)}</div>
-      {loading && !snapshot ? <p style={muted}>Loading Exness subscriptions…</p> : filtered.length ? <div style={{display:"grid",gap:8}}>
+      <div style={{display:"flex",gap:7,flexWrap:"wrap",marginBottom:14}}>{CATEGORIES.map(name=><button key={name} type="button" onClick={()=>setCategory(name)} aria-pressed={category===name} style={{border:"1px solid "+(category===name?"#0ea5e9":"#34465d"),background:category===name?"rgba(14,165,233,.18)":"#0b1727",color:category===name?"#bae6fd":"#aab8c9",borderRadius:20,padding:"8px 12px",fontSize:12,fontWeight:750}}>{name}</button>)}</div>
+      {catalogueLoading && !hasCatalogue ? <p style={muted}>Loading your Exness account instruments…</p> : filtered.length ? <div style={{display:"grid",gap:8}}>
         {grouped.map(group=><div key={group.name}><h3 style={{fontSize:13,color:"#7dd3fc",margin:"12px 0 8px"}}>{group.name} · {group.items.length}</h3><div style={{display:"grid",gap:7}}>
-          {group.items.map(item=>{const fresh=item.fresh_within_120_seconds;const bid=Number(item.bid),ask=Number(item.ask);return <div key={item.symbol} style={{display:"grid",gridTemplateColumns:"minmax(90px,1fr) repeat(2,minmax(90px,1fr)) auto",gap:8,alignItems:"center",padding:11,border:"1px solid #26384d",borderRadius:11,background:"#0b1524"}}>
-            <div><b style={{fontSize:14}}>{item.symbol}</b><div style={{...muted,fontSize:10}}>{item.subscribed?"Subscribed":"Cached quote"}</div></div>
-            <div><div style={{...muted,fontSize:10}}>BID</div><b style={{color:"#fb7185",fontVariantNumeric:"tabular-nums"}}>{bid>0?bid.toFixed(precision(item.symbol)):"—"}</b></div>
-            <div><div style={{...muted,fontSize:10}}>ASK</div><b style={{color:"#34d399",fontVariantNumeric:"tabular-nums"}}>{ask>=bid&&ask>0?ask.toFixed(precision(item.symbol)):"—"}</b></div>
-            <div style={{textAlign:"right"}}><span style={{fontSize:10,color:fresh?"#86efac":"#fbbf24"}}>{fresh?"LIVE":"STALE"}</span><button type="button" onClick={()=>onOpenChart?.(item.symbol)} style={{display:"block",marginTop:5,border:"1px solid #25627e",borderRadius:8,padding:"6px 9px",background:"#10263a",color:"#bae6fd",fontSize:11,fontWeight:750}}>Chart</button></div>
+          {group.items.map(item=>{const quote=item.quote;const bid=Number(quote?.bid),ask=Number(quote?.ask);const fresh=Boolean(quote?.fresh_within_120_seconds);return <div key={item.symbol} style={{display:"grid",gridTemplateColumns:"minmax(90px,1fr) repeat(2,minmax(75px,1fr)) auto",gap:8,alignItems:"center",padding:11,border:"1px solid #26384d",borderRadius:11,background:"#0b1524"}}>
+            <div><b style={{fontSize:14}}>{item.symbol}</b><div style={{...muted,fontSize:10}}>{item.tradable?"Tradable":"Trading disabled / restricted"}</div></div>
+            <div><div style={{...muted,fontSize:10}}>BID</div><b style={{color:bid>0?"#fb7185":"#64748b",fontVariantNumeric:"tabular-nums"}}>{bid>0?bid.toFixed(precision(item.symbol)):"—"}</b></div>
+            <div><div style={{...muted,fontSize:10}}>ASK</div><b style={{color:ask>=bid&&ask>0?"#34d399":"#64748b",fontVariantNumeric:"tabular-nums"}}>{ask>=bid&&ask>0?ask.toFixed(precision(item.symbol)):"—"}</b></div>
+            <div style={{textAlign:"right"}}><span style={{fontSize:10,color:fresh?"#86efac":"#fbbf24"}}>{fresh?"LIVE":quote?"STALE":"NO QUOTE"}</span><button type="button" onClick={()=>onOpenChart?.(item.symbol)} style={{display:"block",marginTop:5,border:"1px solid #25627e",borderRadius:8,padding:"6px 9px",background:"#10263a",color:"#bae6fd",fontSize:11,fontWeight:750}}>Chart</button></div>
           </div>;})}
         </div></div>)}
-      </div> : <p style={muted}>{snapshot?.connected?"No subscribed Exness instruments match this filter.":"No live Exness subscriptions are currently available."}</p>}
+      </div> : <p style={muted}>{hasCatalogue?"No account instruments match this filter.":catalogueLoading?"Loading account instruments…":"No verified Exness account catalogue is available yet. Check the Trading API connection and read-only permissions."}</p>}
     </div>
     <div style={{...card,borderColor:"#34465d"}}>
-      <b style={{fontSize:13}}>Instrument coverage</b>
-      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>Forex, metals and crypto are displayed only when present in the current Exness subscription snapshot. Commodities and stocks will appear here only after a verified Exness account catalogue or separately configured data source is available. No symbols or prices are invented.</p>
+      <b style={{fontSize:13}}>Instrument coverage and prices</b>
+      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes directly from your Exness account instrument endpoint, not a generic symbol list. Bid/Ask appears only when an actual Exness quote has been received; otherwise the price cells stay blank. The Exness Trading API currently restricts stock instruments, so stocks shown only in the Exness app may not be returned by this API. Instruments marked disabled or restricted remain visible because the full catalogue can include them.</p>
     </div>
   </section>;
 }
