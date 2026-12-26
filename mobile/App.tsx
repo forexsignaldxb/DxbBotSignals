@@ -21,7 +21,7 @@ type Signal = {
 };
 const C = { bg: '#07111f', card: '#101d2e', card2: '#0b1727', line: '#24364b', text: '#edf5ff', muted: '#91a5bb', blue: '#38bdf8', green: '#34d399', red: '#fb7185', amber: '#fbbf24' };
 const SYMBOLS = ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'XAUUSD', 'XAGUSD', 'BTCUSD', 'ETHUSD', 'SOLUSD'];
-const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1'];
+const TIMEFRAMES = ['M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1', 'MN1'];
 const API_SIGNALS_PATH = '/v1/signals/exness';
 
 function fmt(value: unknown, digits = 5) {
@@ -90,7 +90,8 @@ export default function App() {
   }, []);
 
   const loadCandles = useCallback(async (active: Session, pair: string, tf: string) => {
-    const data = await apiGet<{ candles?: Candle[] }>('/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(tf) + '&limit=300', active.access_token);
+    const apiTimeframe = tf === 'MN1' ? 'MN' : tf;
+    const data = await apiGet<{ candles?: Candle[] }>('/v1/market/exness/candles?symbol=' + encodeURIComponent(pair) + '&timeframe=' + encodeURIComponent(apiTimeframe) + '&limit=300', active.access_token);
     // The Exness API returns millisecond timestamps; the native chart accepts seconds.
     setCandles((data.candles || []).map((candle) => ({
       ...candle, timestamp: Math.floor(Number(candle.timestamp) / 1000),
