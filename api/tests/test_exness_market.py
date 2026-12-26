@@ -60,7 +60,7 @@ class ExnessDiagnosticsTests(unittest.TestCase):
             "received_at": received,
         }
         feed._ws_state = "connected"
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"):
+        with patch.dict("os.environ", {"EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test", "EXN_ACCOUNT_ID": "test", "EXN_DISCOVERY_BASE_URL": "https://example.test"}), patch.object(feed, "ensure_ready", return_value="https://example.test"):
             result = feed.status()
 
         self.assertEqual(result["websocket"], "connected")
@@ -79,7 +79,7 @@ class ExnessDiagnosticsTests(unittest.TestCase):
     def test_status_reports_missing_quote_for_subscribed_symbol(self):
         feed = ExnessMarketFeed()
         feed._subscribed.add("ETHUSD")
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"):
+        with patch.dict("os.environ", {"EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test", "EXN_ACCOUNT_ID": "test", "EXN_DISCOVERY_BASE_URL": "https://example.test"}), patch.object(feed, "ensure_ready", return_value="https://example.test"):
             result = feed.status()
 
         quote = result["quotes"][0]
