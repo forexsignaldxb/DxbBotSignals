@@ -65,7 +65,7 @@ export default function ExnessSignalFeed({ api, token }) {
                 <b style={{ fontSize: 13 }}>{row.symbol}</b>
                 <span style={{ color, fontSize: 10, fontWeight: 850, textAlign: "right" }}>{row.status.replaceAll("_", " ")}</span>
               </div>
-              <div style={{ ...muted, marginTop: 5 }}>{row.session === "CLOSED_WEEKEND" ? "Weekend session" : row.session === "OPEN_24_7" ? "24/7 market" : "Expected trading session"}</div>
+              <div style={{ ...muted, marginTop: 5 }}>{row.session === "OPEN_24_7" ? "24/7 market · accessible" : row.status === "MARKET_CLOSED" ? "Closed · quotes and candles paused" : row.accessible ? "Market open · accessible" : "Waiting for live quote"}</div>
             </div>;
           })}
         </div>

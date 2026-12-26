@@ -310,6 +310,11 @@ class ExnessSignalEngine:
             quotes: dict[str, dict[str, Any]] = {}
             for symbol in symbols:
                 try:
+                    session = feed.market_session(symbol) if hasattr(feed, "market_session") else "EXPECTED_OPEN"
+                    if session == "CLOSED_WEEKEND":
+                        results.append({"symbol": symbol, "result": "market_closed",
+                                        "reason": "Weekend trading session is closed; bid/ask and signal scanning are paused."})
+                        continue
                     if not feed.supported_symbol(symbol):
                         results.append({"symbol": symbol, "result": "unsupported_symbol"})
                         continue

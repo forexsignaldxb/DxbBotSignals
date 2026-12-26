@@ -60,6 +60,20 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("WTI"))
 
+    def test_crypto_is_open_24_7_including_weekends(self):
+        saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+        for symbol in ("BTCUSD", "ETHUSD", "BTCUSDT"):
+            self.assertEqual(ExnessMarketFeed.market_session(symbol, saturday), "OPEN_24_7")
+
+    def test_forex_and_metals_are_closed_during_weekend(self):
+        saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+        for symbol in ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD"):
+            self.assertEqual(ExnessMarketFeed.market_session(symbol, saturday), "CLOSED_WEEKEND")
+
+    def test_forex_weekday_is_expected_open(self):
+        monday = datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)
+        self.assertEqual(ExnessMarketFeed.market_session("EURUSD", monday), "EXPECTED_OPEN")
+
     def test_timeframe_map_contains_supported_chart_periods(self):
         for timeframe in ("M1", "M5", "M15", "H1", "H4", "D1"):
             self.assertIn(timeframe, ExnessMarketFeed.TIMEFRAMES)

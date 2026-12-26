@@ -208,6 +208,34 @@ class ExnessMarketFeed:
         return access_point
 
     @classmethod
+    def is_crypto_symbol(cls, value: str) -> bool:
+        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        for quote in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
+            if symbol.endswith(quote) and symbol[:-len(quote)] in cls.CRYPTO_BASES:
+                return True
+        return False
+
+    @classmethod
+    def market_session(cls, value: str, now: datetime | None = None) -> str:
+        """Return OPEN_24_7, EXPECTED_OPEN or CLOSED_WEEKEND (UTC, conservative)."""
+        if cls.is_crypto_symbol(value):
+            return "OPEN_24_7"
+        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        if not cls.supported_symbol(symbol):
+            return "UNKNOWN"
+        current = now or datetime.now(timezone.utc)
+        if current.tzinfo is None:
+            current = current.replace(tzinfo=timezone.utc)
+        current = current.astimezone(timezone.utc)
+        weekday = current.weekday()  # Monday=0, Sunday=6
+        minute = current.hour * 60 + current.minute
+        # Conservative weekend window: Friday 22:00 UTC through Sunday 21:00 UTC.
+        # This avoids falsely blocking the earlier seasonal Sunday open.
+        if weekday == 5 or (weekday == 4 and minute >= 22 * 60) or (weekday == 6 and minute < 21 * 60):
+            return "CLOSED_WEEKEND"
+        return "EXPECTED_OPEN"
+
+    @classmethod
     def supported_symbol(cls, value: str) -> bool:
         symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
         if symbol in ("XAUUSD", "XAGUSD"):
@@ -346,6 +374,8 @@ class ExnessMarketFeed:
         requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
         if not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        if self.market_session(requested) == "CLOSED_WEEKEND":
+            raise ExnessAPIError(423, "MARKET_CLOSED: This forex or precious-metals market is closed for the weekend. Bid/Ask quotes are unavailable until trading reopens.")
         self._start_stream(requested)
         with self._lock:
             quote = self._quotes.get(requested)
@@ -362,6 +392,8 @@ class ExnessMarketFeed:
         tf = (timeframe or "").upper()
         if not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        if start is None and end is None and self.market_session(requested) == "CLOSED_WEEKEND":
+            raise ExnessAPIError(423, "MARKET_CLOSED: Live candles are unavailable while this forex or precious-metals market is closed for the weekend.")
         if tf not in self.TIMEFRAMES:
             raise ExnessAPIError(400, "Unsupported Exness candle timeframe.")
         if (start is None) != (end is None):
