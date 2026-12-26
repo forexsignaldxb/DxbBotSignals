@@ -22,7 +22,7 @@ export default function ExnessSignalFeed({ api, token }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.detail || "Could not load live signals.");
       setItems(Array.isArray(body.items) ? body.items : []);
-      const statusResponse = await fetch(api + "/v1/signals/exness/scanner-status", {
+      const statusResponse = await fetch(api + "/v1/signals/exness-scanner-status", {
         headers: { Authorization: "Bearer " + token, Accept: "application/json" },
         cache: "no-store"
       });
