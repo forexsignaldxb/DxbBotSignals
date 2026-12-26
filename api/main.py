@@ -667,7 +667,7 @@ def siftingio_member_quote(symbol: str = Query(min_length=1, max_length=40),
     key = market + ":" + requested
     now = time.time()
     cached = SIFTINGIO_QUOTE_CACHE.get(key)
-    if cached and now - cached[0] < 5:
+    if cached and now - cached[0] < 1800:
         return {**cached[1], "cached": True}
     payload = siftingio_request(f"/v1/last/quote/{market}/{urllib.parse.quote(requested, safe='')}")
     try:
