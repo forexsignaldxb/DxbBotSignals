@@ -28,8 +28,9 @@ function registerCustomIndicators(registerIndicator) {
 }
 
 const PERIODS = {
-  M1:{span:1,type:"minute"}, M5:{span:5,type:"minute"}, M15:{span:15,type:"minute"},
-  M30:{span:30,type:"minute"}, H1:{span:1,type:"hour"}, H4:{span:4,type:"hour"},
+  M1:{span:1,type:"minute"}, M3:{span:3,type:"minute"}, M5:{span:5,type:"minute"},
+  M10:{span:10,type:"minute"}, M15:{span:15,type:"minute"}, M30:{span:30,type:"minute"},
+  H1:{span:1,type:"hour"}, H2:{span:2,type:"hour"}, H4:{span:4,type:"hour"},
   D1:{span:1,type:"day"}, W1:{span:1,type:"week"}, MN1:{span:1,type:"month"}
 };
 
