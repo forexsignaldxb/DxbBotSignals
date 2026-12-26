@@ -3,14 +3,12 @@
     "name": "DXB BOT SIGNALS",
     "slug": "dxb-bot-signals",
     "scheme": "dxbbotsignals",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
-    "newArchEnabled": true,
     "android": {
       "package": "com.dxbbotsignals.mobile",
-      "versionCode": 1,
-      "edgeToEdgeEnabled": true
+      "versionCode": 2
     }
   }
 }
