@@ -98,6 +98,7 @@ function BidAskPrices({api,token,instruments=[]}) {
   const [search,setSearch]=useState("");
   const [category,setCategory]=useState("All");
   const [refreshCycle,setRefreshCycle]=useState(0);
+  const [manageInstruments,setManageInstruments]=useState(false);
   const selectedKey=selected.join(",");
   const refreshQuotes=async(symbols)=>{
     if(!api||!token||!symbols.length)return;
@@ -148,6 +149,15 @@ function BidAskPrices({api,token,instruments=[]}) {
       <p style={{fontSize:11,color:"#94a3b8",lineHeight:1.5,margin:"12px 0 0"}}>To protect the SiftingIO free monthly request allowance, selected quotes refresh every 30 minutes. The backend shares a 30-minute quote cache. Prices are aggregated reference quotes, not executable broker prices.</p>
     </div>
     <div style={card}>
+      {selected.length>=5&&!manageInstruments&&<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+        <div><b style={{color:"#e5edf7"}}>Your 5 monitored instruments</b><div style={{fontSize:11,color:"#8294a9",marginTop:4}}>The full instrument directory is hidden. Open management to replace a pair.</div></div>
+        <button type="button" onClick={()=>setManageInstruments(true)} style={{padding:"11px 15px",borderRadius:10,border:"1px solid #0ea5e9",background:"rgba(14,165,233,.14)",color:"#bae6fd",fontWeight:800,cursor:"pointer"}}>Manage / Replace pairs</button>
+      </div>}
+      {(selected.length<5||manageInstruments)&&<>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:10}}>
+        <b style={{color:"#e5edf7"}}>{selected.length>=5?"Replace monitored instruments":"Choose instruments"}</b>
+        {selected.length>=5&&<button type="button" onClick={()=>setManageInstruments(false)} style={{padding:"8px 12px",borderRadius:9,border:"1px solid #40536b",background:"#172538",color:"#cbd5e1",fontWeight:700,cursor:"pointer"}}>Hide instrument list</button>}
+      </div>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:10,marginBottom:12}}>
         <label style={{fontSize:12,color:"#aab8c9"}}>Search instruments<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="e.g. EURUSD" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:9,border:"1px solid #33465c",background:"#081321",color:"#e5edf7"}}/></label>
         <label style={{fontSize:12,color:"#aab8c9"}}>Category<select value={category} onChange={e=>setCategory(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:9,border:"1px solid #33465c",background:"#081321",color:"#e5edf7"}}>{["All","Forex","Crypto","Precious Metals"].map(x=><option key={x}>{x}</option>)}</select></label>
@@ -168,7 +178,8 @@ function BidAskPrices({api,token,instruments=[]}) {
           })}</tbody>
         </table>
       </div>
-      <p style={{fontSize:11,color:"#8294a9",marginBottom:0}}>Select or deselect any instrument. A maximum of five can be monitored automatically at once.</p>
+      <p style={{fontSize:11,color:"#8294a9",marginBottom:0}}>Select up to five. To replace a pair, uncheck one selected instrument and choose another, then hide this list.</p>
+      </>}
     </div>
     {selected.length>0&&<div style={card}><b style={{fontSize:14}}>Selected quote details</b><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginTop:12}}>{selected.map(code=><div key={code} style={{padding:12,border:"1px solid #2b4057",borderRadius:11}}><b>{code}</b><div style={{color:"#fb7185",fontSize:12,marginTop:8}}>BID {price(code,"bid")}</div><div style={{color:"#34d399",fontSize:12,marginTop:4}}>ASK {price(code,"ask")}</div><div style={{color:"#facc15",fontSize:12,marginTop:4}}>SPREAD {quotes[code]?(Number(quotes[code].ask)-Number(quotes[code].bid)).toFixed(precision(code)):"—"}</div><div style={{color:"#8294a9",fontSize:10,marginTop:7}}>{quotes[code]?.updated_at?new Date(quotes[code].updated_at).toLocaleString():errors[code]||"Waiting for quote"}</div></div>)}</div></div>}
   </section>;
