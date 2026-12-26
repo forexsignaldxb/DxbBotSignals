@@ -8,6 +8,7 @@ import re
 import urllib.error
 import urllib.request
 import urllib.parse
+from datetime import datetime, timezone
 from typing import Any
 
 DEFAULT_PREFERENCES = {
@@ -79,7 +80,7 @@ def update_preferences(user_id: str, preferences: dict[str, bool]) -> dict[str, 
     current = get_preferences(user_id)
     current.update({k: bool(v) for k, v in preferences.items()})
     query = urllib.parse.urlencode({"user_id": "eq." + user_id})
-    _rest("/rest/v1/dxb_push_devices?" + query, "PATCH", {"preferences": current, "updated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()})
+    _rest("/rest/v1/dxb_push_devices?" + query, "PATCH", {"preferences": current, "updated_at": datetime.now(timezone.utc).isoformat()})
     return current
 
 
