@@ -89,6 +89,53 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         self.assertFalse(quote["fresh_within_120_seconds"])
 
 
+    def test_account_instrument_catalogue_fetches_full_and_tradable_lists(self):
+        feed = ExnessMarketFeed()
+        calls = []
+
+        def fake_get_json(host, path, api_key, private_key):
+            calls.append(path)
+            if "tradable_only=true" in path:
+                return {"instruments": ["EURUSD", "XAUUSD"]}
+            return {"instruments": ["EURUSD", "XAUUSD", "US500", "AAPL", "EURUSD"]}
+
+        with patch.dict("os.environ", {
+            "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
+            "EXN_ACCOUNT_ID": "123456", "EXN_DISCOVERY_BASE_URL": "https://example.test"
+        }), patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "123456", None, object())), \\
+             patch.object(feed, "_get_json", side_effect=fake_get_json):
+            result = feed.instrument_catalogue()
+
+        self.assertEqual(result["count"], 4)
+        self.assertEqual(result["tradable_count"], 2)
+        self.assertEqual(
+            [(item["symbol"], item["tradable"]) for item in result["instruments"]],
+            [("AAPL", False), ("EURUSD", True), ("US500", False), ("XAUUSD", True)]
+        )
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(any("tradable_only=false" in path for path in calls))
+        self.assertTrue(any("tradable_only=true" in path for path in calls))
+        self.assertTrue(result["stocks_api_restricted"])
+
+    def test_account_instrument_catalogue_uses_five_minute_cache(self):
+        feed = ExnessMarketFeed()
+        with patch.dict("os.environ", {
+            "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
+            "EXN_ACCOUNT_ID": "123456", "EXN_DISCOVERY_BASE_URL": "https://example.test"
+        }), patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "123456", None, object())), \\
+             patch.object(feed, "_get_json", side_effect=[
+                 {"instruments": ["EURUSD"]}, {"instruments": ["EURUSD"]}
+             ]) as request:
+            first = feed.instrument_catalogue()
+            second = feed.instrument_catalogue()
+
+        self.assertFalse(first["cached"])
+        self.assertTrue(second["cached"])
+        self.assertEqual(request.call_count, 2)
+
+
 class ExnessScopeTests(unittest.TestCase):
     def test_only_supported_dxbscope_instruments_are_allowed(self):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD"))
