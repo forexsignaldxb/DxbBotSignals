@@ -147,13 +147,16 @@ export default function App() {
   }, [session, profile?.role]);
 
   useEffect(() => {
-    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data as { signalId?: string; screen?: string };
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as { signalId?: string; screen?: string; eventType?: string };
       setTab('Signals');
       if (data?.eventType === 'tp1_reached' || data?.eventType === 'sl_reached') setSignalFilter('HISTORY');
       else setSignalFilter('ACTIVE');
       if (data?.signalId) setHighlightedSignalId(String(data.signalId));
-    });
+    };
+    Notifications.getLastNotificationResponseAsync().then(handleNotificationResponse).catch(() => {});
+    const subscription = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
     return () => subscription.remove();
   }, []);
 
