@@ -147,12 +147,14 @@ class ExnessSignalEngine:
     def _market_category(self, symbol: str) -> str:
         if symbol in ("XAUUSD", "XAGUSD"):
             return "Precious Metals"
-        if symbol.endswith(("USD", "USDT", "EUR", "GBP", "BTC", "ETH")) and symbol[:-3] in {
+        crypto_bases = {
             "BTC", "ETH", "XRP", "SOL", "ADA", "DOGE", "LTC", "BCH", "DOT",
             "AVAX", "LINK", "XLM", "TRX", "BNB", "TON", "SHIB", "ETC",
             "NEAR", "ATOM", "UNI", "APT", "FIL", "ICP", "SUI"
-        }:
-            return "Crypto"
+        }
+        for quote in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
+            if symbol.endswith(quote) and symbol[:-len(quote)] in crypto_bases:
+                return "Crypto"
         return "Forex"
 
     def _scan_pair(self, feed: Any, symbol: str, timeframe: str) -> dict[str, Any]:
@@ -169,7 +171,10 @@ class ExnessSignalEngine:
                 transitioned.append({"id": signal["id"], "status": new_status})
 
         market = feed.candles(symbol, timeframe, 120)
-        raw_candles = market.get("candles", [])
+        raw_candles = sorted(
+            market.get("candles", []),
+            key=lambda row: int(row.get("timestamp", 0))
+        )
         # Exclude the newest, potentially still-forming candle. Signals are based
         # only on completed bars to avoid intrabar repainting.
         completed = raw_candles[:-1]
