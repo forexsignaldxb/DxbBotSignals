@@ -18,6 +18,7 @@ from typing import Any
 
 from indicators import analyse, atr
 from exness_market import ExnessAPIError
+from push_notifications import send_signal_event
 
 
 DEFAULT_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD")
@@ -133,7 +134,17 @@ class ExnessSignalEngine:
             next_status = "SL_HIT"
         elif (direction == "BUY" and exit_price >= target) or (direction == "SELL" and exit_price <= target):
             next_status = "TP_HIT"
+        signal_id = str(signal.get("id") or "")
         if not next_status:
+            entry = float(signal.get("entry_price") or 0)
+            entry_reached = (direction == "BUY" and ask >= entry) or (direction == "SELL" and bid <= entry)
+            if entry_reached and signal_id:
+                send_signal_event(
+                    "entry_reached", signal_id + ":entry_reached",
+                    "DXB BOT SIGNALS — Entry reached",
+                    f"{signal.get('symbol', '')} {direction} entry level has been reached.",
+                    signal_id=signal_id,
+                )
             return None
         stamp = _now()
         self._request(
@@ -142,6 +153,15 @@ class ExnessSignalEngine:
             payload={"status": next_status, "updated_at": stamp, "closed_at": stamp},
             prefer="return=minimal",
         )
+        if signal_id:
+            event_type = "sl_reached" if next_status == "SL_HIT" else "tp1_reached"
+            event_label = "Stop-loss reached" if next_status == "SL_HIT" else "Take-profit 1 reached"
+            send_signal_event(
+                event_type, signal_id + ":" + event_type,
+                "DXB BOT SIGNALS — " + event_label,
+                f"{signal.get('symbol', '')} {direction}: {event_label.lower()}.",
+                signal_id=signal_id,
+            )
         return next_status
 
     def _market_category(self, symbol: str) -> str:
@@ -259,8 +279,15 @@ class ExnessSignalEngine:
         except RuntimeError:
             raise
         if isinstance(inserted, list) and inserted:
+            created_signal = inserted[0]
+            send_signal_event(
+                "new_signal", str(created_signal.get("id")) + ":new_signal",
+                "DXB BOT SIGNALS — New " + direction + " signal",
+                f"{symbol} {direction} signal created on {timeframe}. Open DXB BOT SIGNALS to review entry, stop-loss and target.",
+                signal_id=str(created_signal.get("id")),
+            )
             return {"symbol": symbol, "timeframe": timeframe, "result": "created",
-                    "signal": inserted[0], "status_updates": transitioned}
+                    "signal": created_signal, "status_updates": transitioned}
         return {"symbol": symbol, "timeframe": timeframe, "result": "duplicate_or_not_created",
                 "status_updates": transitioned}
 

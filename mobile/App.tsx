@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Modal, Pressable, RefreshControl, SafeAreaView,
+  ActivityIndicator, Alert, Modal, Pressable, RefreshControl, SafeAreaView, Switch,
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { apiGet } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import CandlestickChart from './src/components/CandlestickChart';
+import * as Notifications from 'expo-notifications';
+import { loadPushPreferences, registerPushDevice, savePushPreferences, sendPushTest, type PushPreferences } from './src/lib/push';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
+});
 
 type Tab = 'Dashboard' | 'Signals' | 'Charts' | 'Account';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
@@ -67,6 +73,10 @@ export default function App() {
   const [signalUnavailable, setSignalUnavailable] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [chartExpanded, setChartExpanded] = useState(false);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [highlightedSignalId, setHighlightedSignalId] = useState<string | null>(null);
+  const [pushPreferences, setPushPreferences] = useState<PushPreferences>({ new_signal: true, entry_reached: true, tp1_reached: true, sl_reached: true });
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session)).finally(() => setAuthReady(true));
@@ -128,6 +138,68 @@ export default function App() {
     if (!session) { setProfile(null); setSubscription(null); setSignals([]); return; }
     loadProfile(session).catch((e) => setNotice(e.message));
   }, [session, loadProfile]);
+
+  useEffect(() => {
+    if (!session || profile?.role !== 'admin') return;
+    loadPushPreferences(session.access_token)
+      .then(setPushPreferences)
+      .catch((error) => setNotice(error.message || 'Could not load notification settings.'));
+  }, [session, profile?.role]);
+
+  useEffect(() => {
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const data = response.notification.request.content.data as { signalId?: string; screen?: string; eventType?: string };
+      setTab('Signals');
+      if (data?.eventType === 'tp1_reached' || data?.eventType === 'sl_reached') setSignalFilter('HISTORY');
+      else setSignalFilter('ACTIVE');
+      if (data?.signalId) setHighlightedSignalId(String(data.signalId));
+    };
+    Notifications.getLastNotificationResponseAsync().then(handleNotificationResponse).catch(() => {});
+    const subscription = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse);
+    return () => subscription.remove();
+  }, []);
+
+  const enablePush = async () => {
+    if (!session) return;
+    setPushBusy(true);
+    try {
+      await registerPushDevice(session.access_token);
+      const preferences = await loadPushPreferences(session.access_token);
+      setPushPreferences(preferences);
+      setPushEnabled(true);
+      setNotice('Push notifications are enabled on this device.');
+    } catch (error: any) {
+      setNotice(error.message || 'Could not enable push notifications.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const changePushPreference = async (key: keyof PushPreferences, value: boolean) => {
+    const next = { ...pushPreferences, [key]: value };
+    setPushPreferences(next);
+    if (!session || !pushEnabled) return;
+    try {
+      setPushPreferences(await savePushPreferences(session.access_token, next));
+    } catch (error: any) {
+      setPushPreferences(pushPreferences);
+      setNotice(error.message || 'Could not save notification settings.');
+    }
+  };
+
+  const sendTestPush = async () => {
+    if (!session) return;
+    setPushBusy(true);
+    try {
+      await sendPushTest(session.access_token);
+      setNotice('Test notification accepted for delivery. Check your Android notification tray.');
+    } catch (error: any) {
+      setNotice(error.message || 'Test notification could not be sent.');
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!session) return;
@@ -223,7 +295,7 @@ export default function App() {
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text><Text style={s.tiny}>Rule-based analytical alerts only. They are not guaranteed results and do not place trades.</Text></View>
     <View style={s.chipWrap}><Chip label="ACTIVE" selected={signalFilter === 'ACTIVE'} onPress={() => setSignalFilter('ACTIVE')}/><Chip label="HISTORY" selected={signalFilter === 'HISTORY'} onPress={() => setSignalFilter('HISTORY')}/></View>
-    {visibleSignals.length ? visibleSignals.map((item) => <Pressable key={item.id} onPress={() => chooseSignal(item)}><Panel>
+    {visibleSignals.length ? visibleSignals.map((item) => <Pressable key={item.id} onPress={() => { setHighlightedSignalId(null); chooseSignal(item); }}><Panel style={item.id === highlightedSignalId ? { borderColor: C.blue, borderWidth: 2 } : undefined}>
       <View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.timeframe} · {new Date(item.created_at).toLocaleString()}</Text></View><Pill color={item.direction === 'BUY' ? C.green : C.red}>{item.direction}</Pill></View>
       <View style={s.signalGrid}><View><Text style={s.label}>ENTRY</Text><Text style={s.quote}>{fmt(item.entry_price)}</Text></View><View><Text style={s.label}>STOP LOSS</Text><Text style={[s.quote, { color: C.red }]}>{fmt(item.stop_loss)}</Text></View><View><Text style={s.label}>TAKE PROFIT</Text><Text style={[s.quote, { color: C.green }]}>{fmt(item.take_profit)}</Text></View></View>
       <View style={s.rowBetween}><Pill color={item.status === 'ACTIVE' ? C.green : C.muted}>{item.status.replace('_', ' ')}</Pill><Text style={s.link}>Open chart →</Text></View>
@@ -259,6 +331,21 @@ export default function App() {
     <Text style={s.heading}>Account</Text>
     <Panel><Text style={s.label}>SIGNED IN AS</Text><Text style={s.symbol}>{session.user.email}</Text><Text style={s.muted}>Role: {profile?.role || 'Member'} · Account: {profile?.account_status || 'Checking'}</Text></Panel>
     <Panel><Text style={s.label}>SUBSCRIPTION</Text><Text style={[s.bigValue, { color: active ? C.green : C.amber }]}>{subscription ? 'ACTIVE' : profile?.role === 'admin' ? 'ADMIN' : 'NO ACTIVE PLAN'}</Text><Text style={s.muted}>{subscription ? (subscription.plans?.name || 'Plan') + ' · expires ' + new Date(subscription.expires_at).toLocaleString() : 'Manage plans and payments using the DXB BOT SIGNALS account portal.'}</Text></Panel>
+    <Panel>
+      <View style={s.rowBetween}><View style={{ flex: 1 }}><Text style={s.sectionTitle}>PUSH NOTIFICATIONS</Text><Text style={s.muted}>Receive signal alerts when DXB BOT SIGNALS is in the background or closed.</Text></View><Pill color={pushEnabled ? C.green : C.amber}>{pushEnabled ? 'ENABLED' : 'NOT ENABLED'}</Pill></View>
+      <Button label={pushBusy ? 'PLEASE WAIT…' : pushEnabled ? 'REFRESH DEVICE REGISTRATION' : 'ENABLE NOTIFICATIONS'} onPress={enablePush} disabled={pushBusy}/>
+      {([
+        ['new_signal', 'New LONG / SHORT signals'],
+        ['entry_reached', 'Entry level reached'],
+        ['tp1_reached', 'Take-profit 1 reached'],
+        ['sl_reached', 'Stop-loss reached'],
+      ] as [keyof PushPreferences, string][]).map(([key, label]) => <View key={key} style={s.rowBetween}>
+        <Text style={[s.muted, { flex: 1 }]}>{label}</Text>
+        <Switch value={pushPreferences[key]} onValueChange={(value) => changePushPreference(key, value)} disabled={!pushEnabled || pushBusy} trackColor={{ false: C.line, true: '#1673a5' }} thumbColor={pushPreferences[key] ? C.blue : '#91a5bb'}/>
+      </View>)}
+      <Button label={pushBusy ? 'SENDING…' : 'SEND TEST NOTIFICATION'} secondary onPress={sendTestPush} disabled={!pushEnabled || pushBusy}/>
+      <Text style={s.tiny}>Test alerts are simulated and never place trades. Android permission and internet access are required.</Text>
+    </Panel>
     <Panel><Text style={s.sectionTitle}>MARKET CONNECTION</Text><Text style={s.muted}>Market quotes and candles are requested from the secure DXB API using Exness. Provider credentials remain on the server.</Text></Panel>
     <Button label="SIGN OUT" secondary onPress={() => Alert.alert('Sign out?', 'You can sign in again with the same account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut({ scope: 'local' }) }])}/>
   </ScrollView>;

@@ -69,6 +69,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const [visibleCount, setVisibleCount] = useState(64);
   const [startIndex, setStartIndex] = useState(Math.max(0, candles.length - 64));
   const [yZoom, setYZoom] = useState(1);
+  const [priceOffset, setPriceOffset] = useState(0);
   const [crosshair, setCrosshair] = useState<{ index: number; price: number } | null>(null);
   const previousLength = useRef(candles.length);
   const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, st: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
@@ -81,6 +82,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     previousLength.current = candles.length;
   }, [candles.length, visibleCount]);
   const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
   const pinchScale = useSharedValue(1);
   const panStart = useSharedValue(0);
   const chartHeight = Math.max(340, height);
@@ -104,12 +106,19 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     return { e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), st: supertrend(candles), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
   }, [candles, allCloses, dailyCandles, weeklyCandles, monthlyCandles]);
 
-  const commitPan = useCallback((translation: number) => {
+  const commitPan = useCallback((translationX: number, translationY: number) => {
     const slot = plotWidth / safeCount;
-    const shift = Math.round(translation / Math.max(slot, 1));
+    const shift = Math.round(translationX / Math.max(slot, 1));
     setStartIndex(current => clamp(current - shift, 0, Math.max(0, candles.length - safeCount)));
+    const visibleRows = candles.slice(clamp(startIndex, 0, Math.max(0, candles.length - safeCount)), clamp(startIndex, 0, Math.max(0, candles.length - safeCount)) + safeCount);
+    const hi = visibleRows.length ? Math.max(...visibleRows.map(c => c.high)) : 1;
+    const lo = visibleRows.length ? Math.min(...visibleRows.map(c => c.low)) : 0;
+    const center = (hi + lo) / 2;
+    const span = Math.max((hi - lo) / yZoom, Math.abs(center) * 0.00001, 0.000001);
+    setPriceOffset(current => current + (translationY / Math.max(1, plotHeight)) * span * 1.12);
     dragX.set(0);
-  }, [plotWidth, safeCount, candles.length, dragX]);
+    dragY.set(0);
+  }, [plotWidth, plotHeight, safeCount, candles, startIndex, yZoom, dragX, dragY]);
   const commitPinch = useCallback((scale: number) => {
     const next = clamp(Math.round(safeCount / scale), 20, Math.max(20, Math.min(180, candles.length)));
     const center = safeStart + Math.floor(safeCount / 2);
@@ -117,14 +126,22 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     setStartIndex(clamp(center - Math.floor(next / 2), 0, Math.max(0, candles.length - next)));
     pinchScale.set(1);
   }, [safeCount, safeStart, candles.length, pinchScale]);
+  const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
+  const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
+  const centerPrice = (minRaw + maxRaw) / 2;
+  const baseRange = Math.max(maxRaw - minRaw, Math.abs(centerPrice) * 0.00001, 0.000001);
+  const range = baseRange / yZoom;
+  const min = centerPrice + priceOffset - range / 2, max = centerPrice + priceOffset + range / 2;
+  const pad = range * 0.06;
+  const y = (value: number) => top + ((max + pad - value) / (range + pad * 2)) * plotHeight;
   const updateCrosshair = useCallback((x: number, touchY: number) => {
     const local = clamp(Math.floor((x / Math.max(1, plotWidth)) * safeCount), 0, safeCount - 1);
     const price = max + pad - ((touchY - top) / Math.max(1, plotHeight)) * (range + pad * 2);
     setCrosshair({ index: safeStart + local, price });
   }, [plotWidth, safeCount, safeStart, max, pad, top, plotHeight, range]);
-  const pan = Gesture.Pan().maxPointers(1).minDistance(4)
-    .onUpdate(e => { dragX.set(e.translationX); })
-    .onEnd(e => { scheduleOnRN(commitPan, e.translationX); });
+  const pan = Gesture.Pan().maxPointers(1).minDistance(3)
+    .onUpdate(e => { dragX.set(e.translationX); dragY.set(e.translationY); })
+    .onEnd(e => { scheduleOnRN(commitPan, e.translationX, e.translationY); });
   const pinch = Gesture.Pinch()
     .onUpdate(e => { pinchScale.set(clamp(e.scale, 0.55, 2.4)); })
     .onEnd(e => { scheduleOnRN(commitPinch, e.scale); });
@@ -134,19 +151,11 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     scheduleOnRN(setVisibleCount, 64);
     scheduleOnRN(setStartIndex, Math.max(0, candles.length - 64));
     scheduleOnRN(setYZoom, 1);
+    scheduleOnRN(setPriceOffset, 0);
     scheduleOnRN(setCrosshair, null);
   });
   const chartGestures = Gesture.Simultaneous(pan, pinch, hold, Gesture.Exclusive(doubleTap, clearCrosshair));
-  const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { scaleX: pinchScale.get() }] }));
-  const axisPan = Gesture.Pan().onEnd(e => { scheduleOnRN(setYZoom, clamp(yZoom * (e.translationY < 0 ? 1.18 : 0.85), 0.45, 3.5)); });
-  const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
-  const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
-  const centerPrice = (minRaw + maxRaw) / 2;
-  const baseRange = Math.max(maxRaw - minRaw, Math.abs(centerPrice) * 0.00001, 0.000001);
-  const range = baseRange / yZoom;
-  const min = centerPrice - range / 2, max = centerPrice + range / 2;
-  const pad = range * 0.06;
-  const y = (value: number) => top + ((max + pad - value) / (range + pad * 2)) * plotHeight;
+  const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { translateY: dragY.get() }, { scaleX: pinchScale.get() }] }));
   const slot = plotWidth / safeCount;
   const body = Math.max(2, Math.min(12, slot * 0.62));
   const decimals = Math.min(7, Math.max(2, Math.ceil(-Math.log10((range + pad * 2) / 5)) + 1));
@@ -173,11 +182,11 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
 
   return <GestureHandlerRootView style={{ width:'100%' }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
     <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8 }}>
-      <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag · Pinch · Hold for crosshair</Text></View>
+      <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag anywhere X/Y · Pinch zoom · Hold crosshair</Text></View>
       <View style={{ flexDirection:'row',gap:6 }}>
         <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
         <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
-        <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setCrosshair(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
+        <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setPriceOffset(0);setCrosshair(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
       </View>
     </View>
     <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:8 }}>
@@ -188,9 +197,9 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
       <Text style={{ color:C.up,fontSize:10 }}>O {formatPrice(selected.open)}</Text><Text style={{ color:C.up,fontSize:10 }}>H {formatPrice(selected.high)}</Text><Text style={{ color:C.down,fontSize:10 }}>L {formatPrice(selected.low)}</Text><Text style={{ color:C.text,fontSize:10 }}>C {formatPrice(selected.close)}</Text>
       <Pressable onPress={() => setCrosshair(null)}><Text style={{ color:'#7dd3fc',fontSize:10 }}>CLOSE ×</Text></Pressable>
     </View>}
-    <View style={{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
-      <GestureDetector gesture={chartGestures}>
-        <Animated.View style={[{ width:plotWidth+left,height:chartHeight },motionStyle]}>
+    <GestureDetector gesture={chartGestures}>
+      <Animated.View style={[{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 },motionStyle]} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
+        <View style={{ width:plotWidth+left,height:chartHeight }}>
           <Svg width={plotWidth+left} height={chartHeight}>
             {Array.from({length:6},(_,i)=>{ const value=max+pad-(range+pad*2)*i/5, yy=y(value);return <React.Fragment key={'g'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={C.grid} strokeDasharray="3 5"/><SvgText x={left+3} y={yy-3} fill={C.text} fontSize="7">{''}</SvgText></React.Fragment>; })}
             {visible.fvg && indicators.fvg.map((z,i)=>{ if(z.start<safeStart||z.start>=safeStart+safeCount)return null;const x=left+slot*(z.start-safeStart);return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={Math.max(2,left+plotWidth-x)} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.14} stroke={z.bullish?C.up:C.down}/>; })}
@@ -200,15 +209,13 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
             {crosshair!==null&&crosshair.index>=safeStart&&crosshair.index<safeStart+safeCount&&(()=>{const i=crosshair.index-safeStart,x=left+slot*i+slot/2,yy=y(crosshair.price);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
             {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
           </Svg>
-        </Animated.View>
-      </GestureDetector>
-      <GestureDetector gesture={axisPan}>
+        </View>
         <View style={{ width:right,height:chartHeight,borderLeftWidth:1,borderColor:C.grid,justifyContent:'space-between',paddingVertical:top-2 }}>
           {Array.from({length:6},(_,i)=>{const value=max+pad-(range+pad*2)*i/5;return <Text key={'p'+i} style={{ color:C.text,fontSize:9,textAlign:'center' }}>{formatPrice(value)}</Text>;})}
-          <Text style={{ color:'#7dd3fc',fontSize:8,textAlign:'center' }}>DRAG SCALE</Text>
+          <Text style={{ color:'#7dd3fc',fontSize:8,textAlign:'center' }}>DRAG CHART</Text>
         </View>
-      </GestureDetector>
-    </View>
+      </Animated.View>
+    </GestureDetector>
     <View style={{ flexDirection:'row',justifyContent:'space-between',marginTop:7 }}>
       <Text style={{ color:C.text,fontSize:9 }}>Bars {safeStart+1}–{Math.min(candles.length,safeStart+safeCount)} of {candles.length}</Text>
       <Text style={{ color:C.text,fontSize:9 }}>Price scale {yZoom.toFixed(2)}× · Double-tap reset</Text>
