@@ -128,7 +128,7 @@ function LiquidityZones({bars,symbol}) {
   </div>;
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
@@ -430,7 +430,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:12,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:12}}>
-    <div style={{display:"flex",justifyContent:"flex-end",alignItems:"center",gap:8}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      {expanded&&<label style={{display:"flex",alignItems:"center",gap:8,color:"#cbd5e1",fontSize:12,fontWeight:700}}>TIMEFRAME<select aria-label="Chart timeframe" value={timeframe} onChange={e=>onTimeframeChange?.(e.target.value)} style={{background:"#111827",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 12px",fontSize:13,fontWeight:700}}>{Object.keys(PERIODS).map(period=><option key={period} value={period}>{period}</option>)}</select></label>}
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"9px 14px",fontSize:13,fontWeight:600,cursor:"pointer"}}>{expanded?"✕ Close expanded view":"⛶ Expand chart"}</button>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
