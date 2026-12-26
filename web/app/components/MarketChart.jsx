@@ -130,7 +130,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false);
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -347,12 +347,36 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
           const label=zone.swept?"GRABBED · "+zone.name:"PENDING · "+zone.name;
           addPrice(zone.price,label+" · "+zone.type,color,lineStyle,zone.swept?1:2,false);
         });
-        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"MANUAL "+p.side+" ENTRY",p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
+        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
+        const signalPlan=marketAnalysis?.signal_plan;
+        if(signalPlan){
+          addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2);
+          addPrice(Number(signalPlan.stop_loss_reference),"SIGNAL STOP","#fb7185",2,2);
+          addPrice(Number(signalPlan.take_profit_reference),"SIGNAL TARGET","#34d399",2,2);
+        }
       }
       instance.timeScale().fitContent();
     }
-  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,previewOnly,chartReady]);
+  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
+  useEffect(()=>{
+    const state=chart.current;
+    if(!state||!brokerQuote)return;
+    const {candles}=state;
+    liveQuotePriceLines.current.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
+    liveQuotePriceLines.current=[];
+    const addLiveLine=(price,title,color,style=0)=>{
+      if(!Number.isFinite(price)||price<=0)return;
+      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible:true}));
+    };
+    addLiveLine(Number(brokerQuote.bid),"LIVE BID","#fb7185",0);
+    addLiveLine(Number(brokerQuote.ask),"LIVE ASK","#34d399",0);
+    manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
+      const exitPrice=p.side==="LONG"?Number(brokerQuote.bid):Number(brokerQuote.ask);
+      addLiveLine(exitPrice,"LIVE EXIT · "+p.side,p.side==="LONG"?"#f97316":"#a78bfa",2);
+    });
+    return ()=>{};
+  },[brokerQuote,manualPositions,symbol,chartReady]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
@@ -423,7 +447,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,previ
       </div>}
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
-    <div style={{height:expanded?"min(62vh,720px)":440,minHeight:expanded?380:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
