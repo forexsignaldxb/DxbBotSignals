@@ -1453,6 +1453,63 @@ def exness_market_candles(
     except ExnessAPIError as exc:
         raise HTTPException(exc.status_code, exc.detail)
 
+@app.get("/v1/admin/backtest/exness/candles")
+def exness_backtest_candles(
+    symbol: str = Query(min_length=1, max_length=40),
+    timeframe: str = Query(default="M15", min_length=2, max_length=4),
+    start: str = Query(min_length=20, max_length=40),
+    end: str = Query(min_length=20, max_length=40),
+    authorization: str | None = Header(default=None),
+):
+    """Owner-only closed Exness Bid candles for an isolated historical replay."""
+    require_admin(authorization)
+    allowed_seconds = {"M5": 300, "M15": 900, "H1": 3600, "H4": 14400}
+    tf = timeframe.upper()
+    if tf not in allowed_seconds:
+        raise HTTPException(400, "Backtest timeframe must be M5, M15, H1 or H4.")
+    try:
+        start_dt = datetime.fromisoformat(start.replace("Z", "+00:00"))
+        end_dt = datetime.fromisoformat(end.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(400, "start and end must be ISO-8601 timestamps.")
+    if start_dt.tzinfo is None or end_dt.tzinfo is None:
+        raise HTTPException(400, "start and end must include a timezone offset.")
+    start_ts, end_ts = start_dt.timestamp(), end_dt.timestamp()
+    now_ts = datetime.now(timezone.utc).timestamp()
+    if end_ts <= start_ts or end_ts > now_ts or end_ts - start_ts > 3 * 86400:
+        raise HTTPException(400, "Backtest window must be positive, completed and no longer than 3 days.")
+    try:
+        market = exness_feed.candles(symbol, tf, 1000)
+    except ExnessAPIError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
+    seconds = allowed_seconds[tf]
+    # Require indicator warm-up before the requested window and exclude any
+    # candle that has not fully closed at request time.
+    warmup_start = start_ts - 52 * seconds
+    closed = [
+        row for row in market.get("candles", [])
+        if float(row.get("timestamp", 0)) / 1000 >= warmup_start
+        and float(row.get("timestamp", 0)) / 1000 + seconds <= now_ts
+        and float(row.get("timestamp", 0)) / 1000 < end_ts
+    ]
+    warmup = [row for row in closed if float(row.get("timestamp", 0)) / 1000 < start_ts]
+    period = [row for row in closed if float(row.get("timestamp", 0)) / 1000 >= start_ts]
+    if len(warmup) < 52:
+        raise HTTPException(422, "Exness returned fewer than 52 closed warm-up candles; this timeframe cannot be tested reliably for the requested window.")
+    return {
+        "symbol": market.get("symbol", symbol.upper()),
+        "timeframe": tf,
+        "provider": "Exness",
+        "price_basis": "Bid OHLC candles",
+        "period_start": start_dt.isoformat(),
+        "period_end_exclusive": end_dt.isoformat(),
+        "warmup_candle_count": len(warmup),
+        "period_candle_count": len(period),
+        "candles": warmup + period,
+        "spread_note": "Historical Ask candles and variable historical spread are not provided; apply and disclose a separate spread assumption in the replay.",
+        "closed_candles_only": True,
+    }
+
 # Persistent Exness-only signal feed. The legacy /v1/signals endpoint above
 # remains untouched for backward compatibility; the new clients use this route.
 @app.get("/v1/signals/exness")
