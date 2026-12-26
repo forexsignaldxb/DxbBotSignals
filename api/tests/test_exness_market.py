@@ -1,6 +1,8 @@
 import base64
 import json
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from exness_market import (
     ExnessMarketFeed,
@@ -61,6 +63,41 @@ class ExnessScopeTests(unittest.TestCase):
     def test_timeframe_map_contains_supported_chart_periods(self):
         for timeframe in ("M1", "M5", "M15", "H1", "H4", "D1"):
             self.assertIn(timeframe, ExnessMarketFeed.TIMEFRAMES)
+
+
+    def test_historical_candles_are_anchored_to_requested_period(self):
+        from urllib.parse import parse_qs, urlparse
+
+        feed = ExnessMarketFeed()
+        start = datetime(2024, 1, 10, tzinfo=timezone.utc)
+        end = start + timedelta(days=1)
+        captured = {}
+
+        def fake_get_json(access_point, path, api_key, private_key):
+            captured["path"] = path
+            return {"candles": []}
+
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
+             patch.object(feed, "_get_json", side_effect=fake_get_json):
+            feed.candles("EURUSD", "M15", 1000, start=start, end=end)
+
+        query = parse_qs(urlparse(captured["path"]).query)
+        expected_start = start - timedelta(minutes=15 * 52)
+        self.assertEqual(query["from"][0], expected_start.isoformat(timespec="seconds"))
+        self.assertEqual(query["to"][0], end.isoformat(timespec="seconds"))
+        self.assertEqual(int(query["count"][0]), 52 + 96 + 2)
+        self.assertEqual(query["price_type"][0], "bid")
+
+    def test_historical_candles_reject_ranges_over_provider_limit(self):
+        feed = ExnessMarketFeed()
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        end = start + timedelta(days=10)
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())):
+            with self.assertRaises(Exception):
+                feed.candles("EURUSD", "M5", 1000, start=start, end=end)
+
 
 
 if __name__ == "__main__":

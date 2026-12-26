@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import threading
@@ -349,20 +350,43 @@ class ExnessMarketFeed:
             raise ExnessAPIError(503, "Exness live tick stream is " + state + "; waiting for the first quote.")
         return dict(quote)
 
-    def candles(self, symbol: str, timeframe: str, limit: int) -> dict[str, Any]:
+    def candles(
+        self, symbol: str, timeframe: str, limit: int,
+        start: datetime | None = None, end: datetime | None = None,
+    ) -> dict[str, Any]:
         requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
         tf = (timeframe or "").upper()
         if not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
         if tf not in self.TIMEFRAMES:
             raise ExnessAPIError(400, "Unsupported Exness candle timeframe.")
+        if (start is None) != (end is None):
+            raise ExnessAPIError(400, "Historical candle requests require both start and end timestamps.")
         access_point = self.ensure_ready()
         api_key, _, account_id, _, private_key = self._config()
-        start = datetime.now(timezone.utc) - timedelta(seconds=self.TIMEFRAMES[tf] * limit)
-        query = urllib.parse.urlencode({
-            "instrument": requested, "timeframe": tf, "from": start.isoformat(timespec="seconds"),
-            "count": str(limit), "price_type": "bid",
-        })
+        seconds = self.TIMEFRAMES[tf]
+        if start is not None and end is not None:
+            if start.tzinfo is None or end.tzinfo is None or end <= start:
+                raise ExnessAPIError(400, "Historical candle range must use timezone-aware timestamps with end after start.")
+            # Include the required indicator warm-up before the selected test start.
+            fetch_start = start - timedelta(seconds=52 * seconds)
+            requested_count = math.ceil((end - fetch_start).total_seconds() / seconds) + 2
+            if requested_count > 1000:
+                raise ExnessAPIError(400, "The selected historical range exceeds the 1,000-candle provider limit.")
+            query_values = {
+                "instrument": requested, "timeframe": tf,
+                "from": fetch_start.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                "to": end.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                "count": str(requested_count), "price_type": "bid",
+            }
+        else:
+            fetch_start = datetime.now(timezone.utc) - timedelta(seconds=seconds * limit)
+            query_values = {
+                "instrument": requested, "timeframe": tf,
+                "from": fetch_start.isoformat(timespec="seconds"),
+                "count": str(limit), "price_type": "bid",
+            }
+        query = urllib.parse.urlencode(query_values)
         path = "/v1/market-data/accounts/" + account_id + "/candles?" + query
         payload = self._get_json(access_point, path, api_key, private_key)
         candles = []

@@ -137,7 +137,10 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
 
         allowed_seconds = {"M5": 300, "M15": 900, "H1": 3600, "H4": 14400}
         try:
-            market = exness_feed.candles(symbol, payload.timeframe, 1000)
+            market = exness_feed.candles(
+                symbol, payload.timeframe, 1000,
+                start=start_dt, end=end_dt,
+            )
         except Exception as exc:
             status = getattr(exc, "status_code", 503)
             detail = getattr(exc, "detail", "Exness historical candles are unavailable.")
