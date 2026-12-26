@@ -1561,13 +1561,15 @@ _SIGNAL_WORKER_STARTED = False
 
 def _run_exness_signal_worker():
     interval = max(180, min(1800, int(os.getenv("DXB_SIGNAL_SCAN_INTERVAL_SECONDS", "300"))))
+    logging.warning("Exness signal worker loop entered; scan interval seconds=%s", interval)
     last_scan = 0.0
     while True:
         now = time.time()
         if now - last_scan >= interval:
             try:
+                logging.warning("Exness signal scan starting")
                 report = exness_signal_engine.scan(exness_feed)
-                logging.info("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
+                logging.warning("Exness signal scan completed: %s", json.dumps(report, default=str)[:1200])
             except Exception:
                 logging.exception("Exness signal background scan failed")
             last_scan = time.time()
@@ -1583,16 +1585,19 @@ def _run_exness_signal_worker():
 @app.on_event("startup")
 def start_exness_signal_worker():
     global _SIGNAL_WORKER_STARTED
+    enabled_raw = os.getenv("DXB_SIGNAL_ENGINE_ENABLED", "false").strip().lower()
+    enabled = enabled_raw == "true"
+    logging.warning("Exness worker startup hook executed; enabled=%s", enabled)
     if _SIGNAL_WORKER_STARTED:
+        logging.warning("Exness worker startup skipped; worker already marked started")
         return
-    enabled = os.getenv("DXB_SIGNAL_ENGINE_ENABLED", "false").strip().lower() == "true"
     if not enabled:
-        logging.info("Exness signal engine background scan is disabled; admin scan endpoint remains available.")
+        logging.warning("Exness signal engine disabled; admin scan endpoint remains available")
         return
-    _SIGNAL_WORKER_STARTED = True
     thread = threading.Thread(target=_run_exness_signal_worker, name="dxb-exness-signal-worker", daemon=True)
     thread.start()
-    logging.info("Exness signal background worker started.")
+    _SIGNAL_WORKER_STARTED = True
+    logging.warning("Exness signal background worker thread launched")
 
 class StrategyValidationControlUpdate(BaseModel):
     backtest_enabled: bool
