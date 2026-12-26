@@ -10,6 +10,7 @@ export default function ExnessSignalFeed({ api, token }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [scanner, setScanner] = useState(null);
 
   const refresh = useCallback(async () => {
     if (!api || !token) { setError("The API connection is not configured."); setLoading(false); return; }
@@ -21,6 +22,12 @@ export default function ExnessSignalFeed({ api, token }) {
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.detail || "Could not load live signals.");
       setItems(Array.isArray(body.items) ? body.items : []);
+      const statusResponse = await fetch(api + "/v1/signals/exness-scanner-status", {
+        headers: { Authorization: "Bearer " + token, Accept: "application/json" },
+        cache: "no-store"
+      });
+      const statusBody = await statusResponse.json().catch(() => ({}));
+      if (statusResponse.ok) setScanner(statusBody);
       setError("");
     } catch (e) {
       setError(e?.message || "Live signals are temporarily unavailable.");
@@ -42,6 +49,28 @@ export default function ExnessSignalFeed({ api, token }) {
         <button type="button" onClick={refresh} style={{ background: "#0ea5e9", color: "#04111d", border: 0, borderRadius: 10, padding: "10px 14px", fontWeight: 800 }}>Refresh</button>
       </div>
       {error && <p style={{ color: "#fda4af", fontSize: 13, marginBottom: 0 }}>{error}</p>}
+      {scanner && <div style={{ marginTop: 14, borderTop: "1px solid #26384d", paddingTop: 12 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+          <strong style={{ fontSize: 13 }}>Market & scanner status</strong>
+          <span style={muted}>Last scan: {scanner.last_scan_at ? new Date(scanner.last_scan_at).toLocaleString() : "Not recorded yet"}</span>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 8 }}>
+          {(scanner.items || []).map(row => {
+            const closed = row.status === "MARKET_CLOSED";
+            const created = row.status === "SIGNAL_CREATED";
+            const waiting = row.status === "WAITING_FOR_LIVE_QUOTE" || row.status === "WAITING_FOR_CANDLES";
+            const color = closed ? "#94a3b8" : created ? "#34d399" : waiting ? "#fbbf24" : "#7dd3fc";
+            return <div key={row.symbol} style={{ padding: 10, border: "1px solid #26384d", borderRadius: 10, background: "#0a1422" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 6, alignItems: "center" }}>
+                <b style={{ fontSize: 13 }}>{row.symbol}</b>
+                <span style={{ color, fontSize: 10, fontWeight: 850, textAlign: "right" }}>{row.status.replaceAll("_", " ")}</span>
+              </div>
+              <div style={{ ...muted, marginTop: 5 }}>{row.session === "CLOSED_WEEKEND" ? "Weekend session" : row.session === "OPEN_24_7" ? "24/7 market" : "Expected trading session"}</div>
+            </div>;
+          })}
+        </div>
+        <p style={{ ...muted, margin: "10px 0 0" }}>Weekend closure is estimated from the normal weekly session. Weekday holidays or missing broker ticks remain a quote/feed waiting status.</p>
+      </div>}
     </div>
     {loading ? <div style={panel}>Loading signals…</div> : items.length ? items.map(item => <article key={item.id} style={{ ...panel, display: "grid", gap: 13 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
