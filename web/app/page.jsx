@@ -258,37 +258,19 @@ export default function Home() {
   const load=useCallback(async(s)=>{
     if(!db||!s?.user){setAccountLoading(false);return;}
     setAccountLoading(true);
-    try {
-      const id=s.user.id;
-      const accountQueries=Promise.all([
-        db.from("profiles").select("*").eq("id",id).maybeSingle(),
-        db.from("plans").select("*").eq("is_active",true).order("duration_days"),
-        db.from("bank_details").select("*").eq("is_active",true),
-        db.from("payments").select("*,plans(name,code)").order("created_at",{ascending:false}).limit(30),
-        db.from("subscriptions").select("*,plans(name,code)").eq("status","active").gt("expires_at",new Date().toISOString()).order("expires_at",{ascending:false}).limit(1)
-      ]);
-      const timeout=new Promise((_,reject)=>setTimeout(()=>reject(new Error("Account data request timed out. Check your connection and tap Retry again.")),12000));
-      const [pr,pl,ba,pa,su]=await Promise.race([accountQueries,timeout]);
-      const failed=[pr,pl,ba,pa,su].find(x=>x.error);
-      if(failed) throw failed.error;
-      if(!pr.data) throw new Error("Your account profile could not be found. Please sign out and sign in again, or contact the administrator.");
-      setProfile(pr.data);setPlans(pl.data||[]);setBanks(ba.data||[]);setPayments(pa.data||[]);setSubscription(su.data?.[0]||null);
-      if(pl.data?.length&&!selectedPlan){setSelectedPlan(pl.data[0].id);setAmount(String(pl.data[0].price));}
-      if(pr.data.role==="admin"){
-        const [ap,all]=await Promise.all([
-          db.from("payments").select("*,payer:profiles!payments_user_id_fkey(email,full_name),plans(name,duration_days,price)").eq("status","pending").order("created_at"),
-          db.from("plans").select("*").order("duration_days")
-        ]);
-        if(ap.error)throw ap.error;if(all.error)throw all.error;setPending(ap.data||[]);setPlans(all.data||[]);
+    try{
+      const {data,error}=await db.from("profiles").select("*").eq("id",s.user.id).maybeSingle();
+      if(error)throw error;
+      if(!data||data.role!=="admin"){
+        await db.auth.signOut({scope:"local"});
+        setSession(null);
+        throw new Error("This is a private, single-owner workspace. This account is not authorized.");
       }
+      setProfile(data);
       setError("");
-    } catch(e) {
-      setProfile(null);
-      bad(e);
-    } finally {
-      setAccountLoading(false);
-    }
-  },[selectedPlan]);
+    }catch(e){setProfile(null);bad(e);}
+    finally{setAccountLoading(false);}
+  },[]);
   useEffect(()=>{
     if(!db){setError("Supabase is not configured. Add the two public Supabase settings to the Render website service.");setAccountLoading(false);return;}
     let active=true;
@@ -315,7 +297,7 @@ export default function Home() {
     if(profile?.role==="admin"&&session?.access_token)loadValidation();
     else setValidationState(null);
   },[profile?.role,session?.access_token,loadValidation]);
-  const allowed=profile?.role==="admin"||!!subscription;
+  const allowed=profile?.role==="admin";
   useEffect(()=>{
     if(!subscription||profile?.role==="admin"){setRemaining(0);return;}
     const checkExpiry=()=>{
@@ -431,14 +413,13 @@ export default function Home() {
   async function auth(e){
     e.preventDefault();setBusy(true);
     try{
-      if(mode==="register"){
-        const {data,error}=await db.auth.signUp({email:email.trim().toLowerCase(),password,options:{data:{full_name:fullName},emailRedirectTo:window.location.origin}});
-        if(error)throw error;
-        if(data.session){setSession(data.session);await load(data.session);}else say("Registration created. Check your email to verify your account, then sign in.");
-      }else{
-        const {data,error}=await db.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
-        if(error)throw error;setSession(data.session);await load(data.session);say("Signed in.");
-      }
+      if(!db)throw new Error("Supabase sign-in is not configured.");
+      const {data,error}=await db.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
+      if(error)throw error;
+      if(!data.user)throw new Error("No authenticated account was returned.");
+      setSession(data.session);
+      await load(data.session);
+      say("Private owner workspace sign-in completed.");
     }catch(e){bad(e);}finally{setBusy(false);}
   }
   async function logout(){
