@@ -26,12 +26,14 @@ Never put a Supabase service-role key, Exness API credentials/private signing ke
 
 - `GET /v1/market/exness/quote?symbol=EURUSD`
 - `GET /v1/market/exness/candles?symbol=EURUSD&timeframe=M15&limit=300`
+- `GET /v1/signals/exness`
+- `GET /v1/signals/exness/{signal_id}`
 
 The app sends the signed-in Supabase access token as a Bearer token. The API checks account and subscription permissions.
 
 ## Signal API dependency
 
-The dedicated Signals UI is in place, but the Exness-based signal history endpoint `GET /v1/signals/exness` still needs to be implemented and tested on the backend. Until then, the app shows an honest service-not-connected state rather than displaying old MT5 data or invented signals. The backend implementation must persist signal records and server-side status transitions (ACTIVE, TP_HIT, SL_HIT, CLOSED, CANCELLED, EXPIRED).
+The dedicated Signals UI uses the Exness-only `GET /v1/signals/exness` endpoint. The API persists signal records in `public.trading_signals`, generates candidates from completed Exness candles, and monitors active signal exits from live Exness Bid/Ask ticks. BUY exits are checked against Bid; SELL exits are checked against Ask. Supported lifecycle values are ACTIVE, TP_HIT, SL_HIT, CLOSED, CANCELLED, and EXPIRED. If the backend endpoint is unavailable, the app shows a service-not-connected message rather than falling back to legacy MT5 signals.
 
 ## Run on Android
 
