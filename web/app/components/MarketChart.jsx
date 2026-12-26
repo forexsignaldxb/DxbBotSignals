@@ -289,6 +289,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const state=chart.current;
     if(!state)return;
     const {instance,candles,volume,LineSeries}=state;
+    const visibleRange=instance.timeScale().getVisibleLogicalRange();
     volume.applyOptions({visible:overlays.volume});
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
@@ -353,8 +354,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           const label=zone.swept?"GRABBED · "+zone.name:"PENDING · "+zone.name;
           addPrice(zone.price,label+" · "+zone.type,color,lineStyle,zone.swept?1:2,false);
         });
-        if(overlays.tradeLevels)manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
-        const signalPlan=overlays.tradeLevels?marketAnalysis?.signal_plan:null;
+      }
+      if(!previewOnly && overlays.tradeLevels){
+        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
+        const signalPlan=marketAnalysis?.signal_plan;
         if(signalPlan){
           addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2);
           addPrice(Number(signalPlan.stop_loss_reference),"SIGNAL STOP","#fb7185",2,2);
@@ -390,7 +393,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       };
       if(overlays.weekly)addPeriodLevels("weekly",dailyBars);
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
-      instance.timeScale().fitContent();
+      if(visibleRange)instance.timeScale().setVisibleLogicalRange(visibleRange);else instance.timeScale().fitContent();
     }
   },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
