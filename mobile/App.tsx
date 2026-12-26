@@ -9,6 +9,7 @@ import { apiGet, API_URL, Instrument, Quote } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import MarketScreen from './src/screens/MarketScreen';
 import CandlestickChart from './src/components/CandlestickChart';
+import BridgeConnectPanel from './src/components/BridgeConnectPanel';
 
 type Tab = 'Home' | 'Watchlist' | 'Pairs' | 'Market' | 'Charts' | 'Account';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
@@ -232,6 +233,7 @@ export default function App() {
   const renderAccount = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <Text style={s.heading}>Account</Text><Panel><Text style={s.label}>SIGNED IN AS</Text><Text style={s.symbol}>{session.user.email}</Text><Text style={s.muted}>Role: {profile?.role || 'Member'} · Account: {profile?.account_status || 'Checking'}</Text></Panel>
     <Panel><Text style={s.label}>SUBSCRIPTION</Text><Text style={[s.bigValue, { color: active ? C.green : C.amber }]}>{subscription ? 'ACTIVE' : profile?.role === 'admin' ? 'ADMIN' : 'NO ACTIVE PLAN'}</Text><Text style={s.muted}>{subscription ? `${subscription.plans?.name || 'Plan'} · expires ${new Date(subscription.expires_at).toLocaleString()}` : 'Manage plans and payments on the DXB BOT SIGNALS website.'}</Text></Panel>
+    <BridgeConnectPanel session={session} onNotice={setNotice}/>
     <Panel><Text style={s.sectionTitle}>MT5 ACCOUNT</Text>{positions ? <><View style={s.metricGrid}><View><Text style={s.label}>BALANCE</Text><Text style={s.quote}>{money(positions.balance, 2)} {positions.currency}</Text></View><View><Text style={s.label}>EQUITY</Text><Text style={s.quote}>{money(positions.equity, 2)} {positions.currency}</Text></View><View><Text style={s.label}>FREE MARGIN</Text><Text style={s.quote}>{money(positions.free_margin, 2)}</Text></View><View><Text style={s.label}>OPEN POSITIONS</Text><Text style={s.quote}>{positions.positions?.length || 0}</Text></View></View>{(positions.positions || []).map((p: any) => <View key={String(p.ticket)} style={s.candleRow}><Text style={s.pairName}>{p.symbol} · {p.side}</Text><Text style={{ color: Number(p.profit) >= 0 ? C.green : C.red, fontWeight: '800' }}>{money(p.profit, 2)}</Text></View>)}</> : <Text style={s.muted}>No MT5 account snapshot received. Connect your personal bridge on your Windows PC. Your PC and MT5 terminal must remain running for live account updates.</Text>}</Panel>
     <Panel><Text style={s.sectionTitle}>MORE TOOLS</Text><Text style={s.muted}>The website currently provides the full subscription payment flow, admin portal, P/L calculator, and bridge setup. These native screens will be added in the next app milestones.</Text><Action label="SIGN OUT" secondary onPress={() => Alert.alert('Sign out?', 'You can sign in again with the same account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut({ scope: 'local' }) }])}/></Panel>
   </ScrollView>;
