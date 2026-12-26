@@ -260,8 +260,10 @@ def market_update(payload: MarketUpdate, x_user_bridge_token: str | None = Heade
     rows=[c.model_dump() for c in payload.candles]
     daily=[c.model_dump() for c in payload.daily_candles]
     analysis=analyse(rows,daily)
-    key=f"{payload.symbol}:{payload.timeframe}"
-    record={"symbol":payload.symbol,"timeframe":payload.timeframe,"received_at":datetime.now(timezone.utc).isoformat(),"last_price":rows[-1]["close"],"analysis":analysis,"candles":rows[-300:]}
+    symbol_key = payload.symbol.upper()
+    timeframe_key = payload.timeframe.upper()
+    key=f"{symbol_key}:{timeframe_key}"
+    record={"symbol":symbol_key,"timeframe":timeframe_key,"received_at":datetime.now(timezone.utc).isoformat(),"last_price":rows[-1]["close"],"analysis":analysis,"candles":rows[-300:]}
     LATEST.setdefault(uid, {})[key]=record
     return {"accepted":True,"key":key,"result":{k:v for k,v in record.items() if k!="candles"}}
 
@@ -834,6 +836,56 @@ def get_account_positions(authorization: str | None=Header(default=None)):
     return ACCOUNT_SNAPSHOT[uid]
 
 
+
+
+@app.get("/v1/market/personal-candles")
+def personal_market_candles(
+    symbol: str = Query(min_length=1, max_length=40),
+    timeframe: str = Query(min_length=1, max_length=12),
+    authorization: str | None = Header(default=None)
+):
+    """Return the signed-in user's own MT5 candle history, never another user's feed."""
+    uid = require_member(authorization)
+    requested_symbol = symbol.upper()
+    timeframe_key = timeframe.upper()
+    key = f"{requested_symbol}:{timeframe_key}"
+    record = LATEST.get(uid, {}).get(key)
+
+    # Resolve common broker aliases such as GOLD -> XAUUSD and SILVER -> XAGUSD
+    # using the specifications published by this same user's personal terminal.
+    if not record:
+        for broker_symbol, spec in BROKER_SPECS.get(uid, {}).items():
+            base = str(spec.get("currency_base") or "").upper()
+            quote = str(spec.get("currency_profit") or "").upper()
+            broker_name = broker_symbol.upper()
+            canonical = None
+            if base in ("XAU", "GOLD") or broker_name.startswith("GOLD"):
+                canonical = "XAU" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
+            elif base in ("XAG", "SILVER") or broker_name.startswith("SILVER"):
+                canonical = "XAG" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
+            elif len(base) == 3 and len(quote) == 3 and base.isalpha() and quote.isalpha():
+                canonical = base + quote
+            if canonical == requested_symbol:
+                record = LATEST.get(uid, {}).get(f"{broker_symbol.upper()}:{timeframe_key}")
+                if record:
+                    break
+
+    if not record:
+        return {"symbol": requested_symbol, "timeframe": timeframe_key,
+                "candles": [], "source": "Personal MT5 bridge"}
+    candles = [{
+        "timestamp": int(item["time"]),
+        "open": item["open"], "high": item["high"],
+        "low": item["low"], "close": item["close"],
+        "volume": item.get("tick_volume", 0)
+    } for item in record.get("candles", [])]
+    return {
+        "symbol": symbol.upper(), "timeframe": timeframe.upper(),
+        "candles": candles, "count": len(candles),
+        "received_at": record.get("received_at"),
+        "source": "Personal MT5 broker feed",
+        "price_basis": "Broker MT5 OHLC candles"
+    }
 
 
 @app.post("/v1/market/specs")
