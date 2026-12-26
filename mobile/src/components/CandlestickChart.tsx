@@ -11,7 +11,7 @@ export type ChartCandle = {
   volume?: number;
 };
 type ChartLevel = { label: string; price: number; color: string };
-type Props = { candles: ChartCandle[]; dailyCandles?: ChartCandle[]; height?: number; levels?: ChartLevel[] };
+type Props = { candles: ChartCandle[]; dailyCandles?: ChartCandle[]; weeklyCandles?: ChartCandle[]; monthlyCandles?: ChartCandle[]; height?: number; levels?: ChartLevel[] };
 type Point = { index: number; value: number };
 type Zone = { start: number; end: number; high: number; low: number; bullish: boolean };
 
@@ -83,6 +83,22 @@ function pivots(daily: ChartCandle[]): ChartLevel[] {
     { label: 'S2', price: pp - range, color: '#f97316' },
   ];
 }
+function periodLevels(daily: ChartCandle[], weekly: ChartCandle[], monthly: ChartCandle[]): ChartLevel[] {
+  const result: ChartLevel[] = [];
+  const add = (rows: ChartCandle[], prefix: string, color: string) => {
+    if (rows.length < 2) return;
+    const previous = rows[rows.length - 2];
+    result.push(
+      { label: prefix + 'H', price: previous.high, color },
+      { label: prefix + 'L', price: previous.low, color },
+      { label: prefix + 'C', price: previous.close, color },
+    );
+  };
+  add(daily, 'PD', '#60a5fa');
+  add(weekly, 'PW', '#c084fc');
+  add(monthly, 'PM', '#f472b6');
+  return result;
+}
 function swingLevels(candles: ChartCandle[]): ChartLevel[] {
   const points: ChartLevel[] = [];
   const start = Math.max(2, candles.length - 100);
@@ -97,11 +113,13 @@ function swingLevels(candles: ChartCandle[]): ChartLevel[] {
   return [...above, ...below];
 }
 
-export default function CandlestickChart({ candles, dailyCandles = [], height = 280, levels = [] }: Props) {
+export default function CandlestickChart({ candles, dailyCandles = [], weeklyCandles = [], monthlyCandles = [], height = 280, levels = [] }: Props) {
   const { width: screenWidth } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState(Math.max(260, screenWidth - 64));
-  const [visible, setVisible] = useState({ ema: true, st: true, fib: true, fvg: true, pivots: true, sr: true, volume: true });
-  const chartWidth = Math.max(containerWidth, candles.length * 12 + 52);
+  const [visible, setVisible] = useState({ ema: true, st: true, fib: true, fvg: true, pivots: true, sr: true, periods: true, volume: true });
+  const visibleCandles = candles.slice(-100);
+  const offset = candles.length - visibleCandles.length;
+  const chartWidth = Math.max(containerWidth, visibleCandles.length * 12 + 52);
   const chartHeight = height, left = 8, right = 94, top = 14, bottom = 56;
   const plotWidth = chartWidth - left - right, plotHeight = chartHeight - top - bottom;
   const close = useMemo(() => candles.map(c => Number(c.close)), [candles]);
@@ -115,38 +133,42 @@ export default function CandlestickChart({ candles, dailyCandles = [], height = 
       ema20: ema(close, 20), ema50: ema(close, 50), ema200: ema(close, 200),
       st: supertrend(candles), fib, fvg: fvgZones(candles),
       pivots: pivots(dailyCandles), sr: swingLevels(candles),
+      periods: periodLevels(dailyCandles, weeklyCandles, monthlyCandles),
     };
-  }, [candles, close, dailyCandles]);
+  }, [candles, close, dailyCandles, weeklyCandles, monthlyCandles]);
   const allLevels = [
     ...levels,
     ...(visible.fib ? overlays.fib : []),
     ...(visible.pivots ? overlays.pivots : []),
     ...(visible.sr ? overlays.sr : []),
+    ...(visible.periods ? overlays.periods : []),
   ].filter(item => Number.isFinite(Number(item.price)));
   const values = useMemo(() => {
     if (!candles.length) return { min: 0, max: 1, range: 1 };
-    const lows = candles.map(c => Number(c.low)).filter(Number.isFinite);
-    const highs = candles.map(c => Number(c.high)).filter(Number.isFinite);
+    const lows = visibleCandles.map(c => Number(c.low)).filter(Number.isFinite);
+    const highs = visibleCandles.map(c => Number(c.high)).filter(Number.isFinite);
     const overlayPrices = allLevels.map(item => Number(item.price)).filter(Number.isFinite);
     const min = Math.min(...lows, ...overlayPrices), max = Math.max(...highs, ...overlayPrices);
     const padding = Math.max((max - min) * 0.08, Math.abs(max) * 0.00001, 0.000001);
     return { min: min - padding, max: max + padding, range: max - min + padding * 2 };
-  }, [candles, allLevels]);
+  }, [visibleCandles, allLevels]);
   if (!candles.length) return <View style={{ height, alignItems: 'center', justifyContent: 'center' }}><Text style={{ color: COLORS.text }}>No candle data available for this instrument and timeframe.</Text></View>;
   const y = (price: number) => top + ((values.max - price) / values.range) * plotHeight;
-  const slot = plotWidth / candles.length, bodyWidth = Math.max(3, Math.min(9, slot * 0.62));
+  const slot = plotWidth / visibleCandles.length, bodyWidth = Math.max(3, Math.min(9, slot * 0.62));
   const decimals = Math.min(6, Math.max(2, Math.ceil(-Math.log10(values.range / 5)) + 1));
-  const maxVolume = Math.max(1, ...candles.map(c => Number(c.volume || 0)));
+  const maxVolume = Math.max(1, ...visibleCandles.map(c => Number(c.volume || 0)));
   const line = (points: Point[], color: string, key: string) => points.map((point, i) => {
     const previous = points[i - 1];
-    if (!previous || point.index !== previous.index + 1) return null;
-    return <Line key={key + i} x1={left + slot * previous.index + slot / 2} y1={y(previous.value)} x2={left + slot * point.index + slot / 2} y2={y(point.value)} stroke={color} strokeWidth={1.6} />;
+    if (!previous || point.index !== previous.index + 1 || point.index < offset || previous.index < offset) return null;
+    const x1 = left + slot * (previous.index - offset) + slot / 2;
+    const x2 = left + slot * (point.index - offset) + slot / 2;
+    return <Line key={key + i} x1={x1} y1={y(previous.value)} x2={x2} y2={y(point.value)} stroke={color} strokeWidth={1.6} />;
   });
   const toggle = (key: keyof typeof visible, label: string) => <Pressable key={key} onPress={() => setVisible(old => ({ ...old, [key]: !old[key] }))} style={{ paddingHorizontal: 8, paddingVertical: 6, borderRadius: 7, borderWidth: 1, borderColor: visible[key] ? '#267aa5' : '#24364b', backgroundColor: visible[key] ? '#102d43' : '#0b1727' }}><Text style={{ color: visible[key] ? '#38bdf8' : COLORS.text, fontSize: 9, fontWeight: '800' }}>{label}</Text></Pressable>;
   return (
     <View onLayout={event => setContainerWidth(Math.max(260, event.nativeEvent.layout.width))}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 9 }}>
-        {toggle('ema', 'EMA 20/50/200')}{toggle('st', 'SUPERTREND 20/2')}{toggle('fib', 'FIB')}{toggle('fvg', 'FVG')}{toggle('pivots', 'PIVOTS')}{toggle('sr', 'S/R')}{toggle('volume', 'VOLUME')}
+        {toggle('ema', 'EMA 20/50/200')}{toggle('st', 'SUPERTREND 20/2')}{toggle('fib', 'FIB')}{toggle('fvg', 'FVG')}{toggle('pivots', 'PIVOTS')}{toggle('sr', 'S/R')}{toggle('periods', 'D/W/M LEVELS')}{toggle('volume', 'VOLUME')}
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={{ minWidth: containerWidth }}>
         <Svg width={chartWidth} height={chartHeight} style={{ backgroundColor: COLORS.background }}>
@@ -155,7 +177,9 @@ export default function CandlestickChart({ candles, dailyCandles = [], height = 
             return <React.Fragment key={'grid-' + index}><Line x1={left} y1={yy} x2={chartWidth - right + 3} y2={yy} stroke={COLORS.grid} strokeDasharray="3 4" /><SvgText x={chartWidth - right + 7} y={yy + 4} fill={COLORS.text} fontSize="9">{price.toFixed(decimals)}</SvgText></React.Fragment>;
           })}
           {visible.fvg && overlays.fvg.map((zone, index) => {
-            const x = left + slot * zone.start, w = Math.max(3, slot * (zone.end - zone.start + 1));
+            if (zone.end < offset) return null;
+            const start = Math.max(0, zone.start - offset), end = zone.end - offset;
+            const x = left + slot * start, w = Math.max(3, slot * (end - start + 1));
             return <Rect key={'fvg-' + index} x={x} y={y(zone.high)} width={w} height={Math.max(2, y(zone.low) - y(zone.high))} fill={zone.bullish ? '#34d399' : '#fb7185'} opacity={0.16} stroke={zone.bullish ? '#34d399' : '#fb7185'} strokeWidth={0.8} />;
           })}
           {allLevels.map((item, index) => {
@@ -164,7 +188,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], height = 
           })}
           {visible.ema && <>{line(overlays.ema20, COLORS.ema20, 'ema20')}{line(overlays.ema50, COLORS.ema50, 'ema50')}{line(overlays.ema200, COLORS.ema200, 'ema200')}</>}
           {visible.st && line(overlays.st, COLORS.supertrend, 'st')}
-          {candles.map((candle, index) => {
+          {visibleCandles.map((candle, index) => {
             const x = left + slot * index + slot / 2, rising = candle.close >= candle.open, color = rising ? COLORS.up : COLORS.down;
             const bodyTop = Math.min(y(candle.open), y(candle.close)), bodyHeight = Math.max(1.5, Math.abs(y(candle.open) - y(candle.close)));
             const volumeHeight = (Number(candle.volume || 0) / maxVolume) * 18;
@@ -174,8 +198,8 @@ export default function CandlestickChart({ candles, dailyCandles = [], height = 
               {visible.volume && <Rect x={x - Math.max(1, bodyWidth / 2)} y={chartHeight - 28 - volumeHeight} width={Math.max(2, bodyWidth)} height={volumeHeight} fill={color} opacity={0.48} />}
             </React.Fragment>;
           })}
-          {[0, Math.floor(candles.length / 2), candles.length - 1].map(index => {
-            const candle = candles[index]; if (!candle) return null;
+          {[0, Math.floor(visibleCandles.length / 2), visibleCandles.length - 1].map(index => {
+            const candle = visibleCandles[index]; if (!candle) return null;
             const date = new Date(candle.timestamp * 1000);
             const label = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
             return <SvgText key={'time-' + index} x={left + slot * index + slot / 2} y={chartHeight - 6} fill={COLORS.text} fontSize="9" textAnchor="middle">{label}</SvgText>;
