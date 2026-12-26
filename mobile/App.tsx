@@ -8,6 +8,7 @@ import type { Session } from '@supabase/supabase-js';
 import { apiGet, API_URL, Instrument, Quote } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import MarketScreen from './src/screens/MarketScreen';
+import CandlestickChart from './src/components/CandlestickChart';
 
 type Tab = 'Home' | 'Watchlist' | 'Pairs' | 'Market' | 'Charts' | 'Account';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
@@ -223,7 +224,7 @@ export default function App() {
     <Text style={[s.label, { marginTop: 14 }]}>TIMEFRAME</Text><ScrollView horizontal showsHorizontalScrollIndicator={false}>{TF.map((tf) => <Pressable key={tf} onPress={() => setTimeframe(tf)} style={[s.filter, timeframe === tf && s.filterActive]}><Text style={{ color: timeframe === tf ? C.blue : C.muted, fontWeight: '700' }}>{tf}</Text></Pressable>)}</ScrollView></Panel>
     {renderQuote(symbol)}
     <Panel><View style={s.rowBetween}><Text style={s.sectionTitle}>{symbol} · {timeframe}</Text><Text style={s.tiny}>{candles.length} BARS</Text></View>
-      {candles.length ? candles.slice(-24).map((bar) => <View key={bar.timestamp} style={s.candleRow}><Text style={s.tiny}>{new Date(bar.timestamp * 1000).toLocaleTimeString()}</Text><Text style={{ color: bar.close >= bar.open ? C.green : C.red, fontWeight: '800' }}>{money(bar.close, 6)}</Text><Text style={s.tiny}>H {money(bar.high, 5)} · L {money(bar.low, 5)}</Text></View>) : <Text style={s.muted}>No candles loaded yet. Check membership access and SiftingIO feed availability.</Text>}
+      {candles.length ? <CandlestickChart candles={candles.slice(-80)} height={290}/> : <Text style={s.muted}>No candles loaded yet. Check membership access and SiftingIO feed availability.</Text>}
     </Panel>
     <Text style={s.tiny}>Chart data is aggregated reference data and may differ from your broker's execution prices.</Text>
   </ScrollView>;
