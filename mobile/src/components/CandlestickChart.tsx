@@ -148,7 +148,6 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   });
   const chartGestures = Gesture.Simultaneous(pan, pinch, hold, Gesture.Exclusive(doubleTap, clearCrosshair));
   const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.get() }, { translateY: dragY.get() }, { scaleX: pinchScale.get() }] }));
-  const axisPan = Gesture.Pan().onEnd(e => { scheduleOnRN(setYZoom, clamp(yZoom * (e.translationY < 0 ? 1.18 : 0.85), 0.45, 3.5)); });
   const minRaw = rows.length ? Math.min(...rows.map(c => c.low)) : 0;
   const maxRaw = rows.length ? Math.max(...rows.map(c => c.high)) : 1;
   const centerPrice = (minRaw + maxRaw) / 2;
@@ -183,7 +182,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
 
   return <GestureHandlerRootView style={{ width:'100%' }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
     <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:8 }}>
-      <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Free drag X/Y · Pinch zoom · Hold crosshair</Text></View>
+      <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag anywhere X/Y · Pinch zoom · Hold crosshair</Text></View>
       <View style={{ flexDirection:'row',gap:6 }}>
         <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
         <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
@@ -198,9 +197,9 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
       <Text style={{ color:C.up,fontSize:10 }}>O {formatPrice(selected.open)}</Text><Text style={{ color:C.up,fontSize:10 }}>H {formatPrice(selected.high)}</Text><Text style={{ color:C.down,fontSize:10 }}>L {formatPrice(selected.low)}</Text><Text style={{ color:C.text,fontSize:10 }}>C {formatPrice(selected.close)}</Text>
       <Pressable onPress={() => setCrosshair(null)}><Text style={{ color:'#7dd3fc',fontSize:10 }}>CLOSE ×</Text></Pressable>
     </View>}
-    <View style={{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 }} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
-      <GestureDetector gesture={chartGestures}>
-        <Animated.View style={[{ width:plotWidth+left,height:chartHeight },motionStyle]}>
+    <GestureDetector gesture={chartGestures}>
+      <Animated.View style={[{ flexDirection:'row',height:chartHeight,backgroundColor:C.bg,overflow:'hidden',borderRadius:8 },motionStyle]} onLayout={e => setViewportWidth(Math.max(280,e.nativeEvent.layout.width))}>
+        <View style={{ width:plotWidth+left,height:chartHeight }}>
           <Svg width={plotWidth+left} height={chartHeight}>
             {Array.from({length:6},(_,i)=>{ const value=max+pad-(range+pad*2)*i/5, yy=y(value);return <React.Fragment key={'g'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={C.grid} strokeDasharray="3 5"/><SvgText x={left+3} y={yy-3} fill={C.text} fontSize="7">{''}</SvgText></React.Fragment>; })}
             {visible.fvg && indicators.fvg.map((z,i)=>{ if(z.start<safeStart||z.start>=safeStart+safeCount)return null;const x=left+slot*(z.start-safeStart);return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={Math.max(2,left+plotWidth-x)} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.14} stroke={z.bullish?C.up:C.down}/>; })}
@@ -210,15 +209,13 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
             {crosshair!==null&&crosshair.index>=safeStart&&crosshair.index<safeStart+safeCount&&(()=>{const i=crosshair.index-safeStart,x=left+slot*i+slot/2,yy=y(crosshair.price);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
             {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
           </Svg>
-        </Animated.View>
-      </GestureDetector>
-      <GestureDetector gesture={axisPan}>
+        </View>
         <View style={{ width:right,height:chartHeight,borderLeftWidth:1,borderColor:C.grid,justifyContent:'space-between',paddingVertical:top-2 }}>
           {Array.from({length:6},(_,i)=>{const value=max+pad-(range+pad*2)*i/5;return <Text key={'p'+i} style={{ color:C.text,fontSize:9,textAlign:'center' }}>{formatPrice(value)}</Text>;})}
-          <Text style={{ color:'#7dd3fc',fontSize:8,textAlign:'center' }}>DRAG SCALE</Text>
+          <Text style={{ color:'#7dd3fc',fontSize:8,textAlign:'center' }}>DRAG CHART</Text>
         </View>
-      </GestureDetector>
-    </View>
+      </Animated.View>
+    </GestureDetector>
     <View style={{ flexDirection:'row',justifyContent:'space-between',marginTop:7 }}>
       <Text style={{ color:C.text,fontSize:9 }}>Bars {safeStart+1}–{Math.min(candles.length,safeStart+safeCount)} of {candles.length}</Text>
       <Text style={{ color:C.text,fontSize:9 }}>Price scale {yZoom.toFixed(2)}× · Double-tap reset</Text>
