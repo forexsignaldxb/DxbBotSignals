@@ -8,6 +8,7 @@ import CentralBridgeConnection from "./components/CentralBridgeConnection";
 import BridgeConnection from "./components/BridgeConnection";
 import BacktestReportsPanel from "./components/BacktestReportsPanel";
 import ExnessSignalFeed from "./components/ExnessSignalFeed";
+import MarketWatch from "./components/MarketWatch";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -24,11 +25,11 @@ const panel = {background:"linear-gradient(145deg,rgba(17,27,43,.98),rgba(10,17,
 const input = {width:"100%",boxSizing:"border-box",background:"#08111f",border:"1px solid #34465d",borderRadius:11,padding:13,color:"#e5e7eb",marginTop:7,outline:"none"};
 const button = {background:"linear-gradient(135deg,#38bdf8,#0ea5e9)",color:"#04111d",border:0,borderRadius:11,padding:"12px 17px",fontWeight:850,cursor:"pointer",boxShadow:"0 6px 18px rgba(14,165,233,.16)"};
 const muted = {color:"#94a3b8",fontSize:13};
-const timeframes = ["M1","M5","M15","M30","H1","H4","D1","W1","MN1"];
+const timeframes = ["M1","M3","M5","M10","M15","M30","H1","H2","H4","D1","W1","MN1"];
 
-const instrumentCategories = ["All","Forex","Precious Metals","Crypto"];
+const instrumentCategories = ["All","Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"];
 const majorForexPairs = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD","NZDUSD"]);
-const supportedInstrumentCategories = new Set(["Forex","Precious Metals","Crypto"]);
+const supportedInstrumentCategories = new Set(["Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"]);
 
 function canonicalInstrumentSymbol(value) {
   const raw=String(value||"").trim().toUpperCase().split(/[.#\s]/)[0].replace(/[\\/_-]/g,"");
@@ -197,7 +198,7 @@ export default function Home() {
   const [brokerInstruments,setBrokerInstruments]=useState([]),[catalogueInstruments,setCatalogueInstruments]=useState([]);
   const [siftingIOInstruments,setSiftingIOInstruments]=useState([]);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
-  const [tab,setTab]=useState("dashboard"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
+  const [tab,setTab]=useState("market-watch"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
   const [exnessStatus,setExnessStatus]=useState(null),[exnessLoading,setExnessLoading]=useState(false),[exnessQuote,setExnessQuote]=useState(null),[exnessQuoteLoading,setExnessQuoteLoading]=useState(false);
   const [validationState,setValidationState]=useState(null),[validationLoading,setValidationLoading]=useState(false),[validationSaving,setValidationSaving]=useState(false);
   const say=m=>{setMessage(m);setError("");}, bad=e=>{setError(e?.message||String(e));setMessage("");};
@@ -462,7 +463,7 @@ export default function Home() {
       await load(session);
     }catch(e){bad(e);}finally{setBusy(false);}
   }
-  const nav=[["dashboard","Dashboard"],["charts","Live charts"],["calculator","P/L calculator"],["signals","MT5 Analysis"],["live-signals","Live signals"],["pairs","Find Pairs"],["prices","Bid / Ask Prices"],["bridge","My MT5 Bridge"],["central","Central MT5 Feed"],["exness","Exness connection"],["admin","Strategy & Backtesting"]];
+  const nav=[["market-watch","Market Watch"],["charts","Charts"],["live-signals","Signals"],["settings","Settings"]];
   const title={fontSize:20,margin:"0 0 14px"};
   return <main style={{maxWidth:1440,minHeight:"100vh",margin:"0 auto",padding:"22px clamp(12px,2.4vw,32px) 64px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(14,165,233,.09),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.06),transparent 28%)"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
@@ -499,6 +500,8 @@ export default function Home() {
           .mobile-workspace-menu button[aria-current="page"]{border-color:#0ea5e9;background:#12304a;color:#bae6fd}
         }
       `}</style>
+      {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
+      {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["bridge","Personal MT5 bridge"],["central","Central MT5 feed"],["exness","Exness connection"],["admin","Strategy & backtesting"],["calculator","P/L calculator"],["pairs","Legacy instrument directory"],["signals","MT5 analysis"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
       {tab==="dashboard"&&<section style={{display:"grid",gap:14}}>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
           <div style={panel}><div style={muted}>WORKSPACE</div><b>Private · Owner only</b><div style={muted}>{profile.email}</div></div>
