@@ -27,7 +27,7 @@ class BacktestTests(unittest.TestCase):
             spread=0.0001,
         )
         self.assertEqual(report["ruleset"], "baseline-v0.1")
-        self.assertEqual(report["supertrend"], {"atr_period": 20, "multiplier": 2.0})
+        self.assertNotIn("supertrend", report)
         self.assertEqual(report["strategy_status"], "EXPERIMENTAL_BASELINE_NOT_FULL_APPROVED_STRATEGY")
         self.assertIn("trades", report)
         self.assertIn("profit_factor", report)

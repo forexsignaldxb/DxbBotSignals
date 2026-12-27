@@ -20,80 +20,6 @@ def atr(candles, period=10):
     return value
 
 
-def supertrend(candles, period=20, multiplier=2.0):
-    """Canonical ATR Supertrend using Wilder ATR and recursively trailed bands.
-
-    The returned value/direction represent the latest completed candle supplied
-    by the caller. Callers must exclude a still-forming candle when they need
-    non-repainting signals.
-    """
-    if period <= 0 or multiplier <= 0:
-        raise ValueError("Supertrend period and multiplier must be positive.")
-    if len(candles) < period:
-        return {
-            "value": None, "direction": "UNKNOWN",
-            "period": period, "multiplier": multiplier,
-        }
-
-    true_ranges = []
-    for i, candle in enumerate(candles):
-        high, low = float(candle["high"]), float(candle["low"])
-        previous_close = float(candles[i-1]["close"]) if i else float(candle["close"])
-        true_ranges.append(max(high-low, abs(high-previous_close), abs(low-previous_close)))
-
-    # Wilder's smoothed ATR, seeded with the first period's simple average.
-    atr_values = [None] * (period - 1)
-    current_atr = sum(true_ranges[:period]) / period
-    atr_values.append(current_atr)
-    for tr in true_ranges[period:]:
-        current_atr = ((current_atr * (period - 1)) + tr) / period
-        atr_values.append(current_atr)
-
-    final_upper = None
-    final_lower = None
-    direction = None
-    supertrend_value = None
-
-    for i in range(period - 1, len(candles)):
-        candle = candles[i]
-        high, low, close = float(candle["high"]), float(candle["low"]), float(candle["close"])
-        midpoint = (high + low) / 2.0
-        basic_upper = midpoint + multiplier * atr_values[i]
-        basic_lower = midpoint - multiplier * atr_values[i]
-
-        if final_upper is None:
-            final_upper = basic_upper
-            final_lower = basic_lower
-            direction = "BULLISH" if close >= midpoint else "BEARISH"
-        else:
-            previous_close = float(candles[i-1]["close"])
-            previous_upper = final_upper
-            previous_lower = final_lower
-            final_upper = (
-                basic_upper if basic_upper < previous_upper or previous_close > previous_upper
-                else previous_upper
-            )
-            final_lower = (
-                basic_lower if basic_lower > previous_lower or previous_close < previous_lower
-                else previous_lower
-            )
-
-            if direction == "BEARISH" and close > final_upper:
-                direction = "BULLISH"
-            elif direction == "BULLISH" and close < final_lower:
-                direction = "BEARISH"
-
-        supertrend_value = final_lower if direction == "BULLISH" else final_upper
-
-    return {
-        "value": round(supertrend_value, 8),
-        "direction": direction,
-        "period": period,
-        "multiplier": multiplier,
-        "atr": round(atr_values[-1], 8),
-    }
-
-
 def classic_daily_pivots(daily_candles):
     # Classic daily pivots use the previous completed D1 candle.
     if len(daily_candles) < 2:
@@ -130,7 +56,6 @@ def analyse(candles, daily_candles):
     closes = [float(c["close"]) for c in candles]
     volumes = [float(c.get("tick_volume", 0)) for c in candles]
     last = closes[-1]
-    st = supertrend(candles)
     fast, slow = sma(closes, 20), sma(closes, 50)
     if fast is None or slow is None:
         trend = "INSUFFICIENT_DATA"
@@ -145,13 +70,12 @@ def analyse(candles, daily_candles):
     pivots = classic_daily_pivots(daily_candles)
     fib = fibonacci_levels(candles)
     # Conservative, transparent candidate logic. No order is ever sent.
-    buy = trend == "UPTREND" and st["direction"] == "BULLISH"
-    sell = trend == "DOWNTREND" and st["direction"] == "BEARISH"
+    buy = trend == "UPTREND"
+    sell = trend == "DOWNTREND"
     signal = "BUY_CANDIDATE" if buy else "SELL_CANDIDATE" if sell else "HOLD"
     return {
         "signal": signal,
         "trend": trend,
-        "supertrend": st,
         "pivot_points_standard": pivots,
         "fibonacci_retracements": fib,
         "volume": {"last_tick_volume": volumes[-1], "average_20": round(avg_vol, 2),
