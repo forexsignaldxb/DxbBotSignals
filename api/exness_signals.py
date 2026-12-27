@@ -261,7 +261,6 @@ class ExnessSignalEngine:
             "ruleset": "baseline-v0.1",
             "analysis": {
                 "trend": analysis.get("trend"),
-                "supertrend": analysis.get("supertrend"),
                 "atr_14": atr_value,
                 "risk_reward": 2.0,
                 "entry_price_basis": "Exness Ask for BUY; Exness Bid for SELL",
