@@ -45,7 +45,7 @@ export default function ExnessSignalFeed({ api, token }) {
   return <section style={{ display: "grid", gap: 14 }}>
     <div style={panel}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <div><h2 style={{ margin: "0 0 5px", fontSize: 20 }}>Live trading signals</h2><p style={{ ...muted, margin: 0 }}>Exness market data · SMA 20/50 trend alignment</p></div>
+        <div><h2 style={{ margin: "0 0 5px", fontSize: 20 }}>Live trading signals</h2><p style={{ ...muted, margin: 0 }}>Exness market data · EMA 9 + SMA 9 alignment · ATR 14 (Wilder RMA)</p></div>
         <button type="button" onClick={refresh} style={{ background: "#0ea5e9", color: "#04111d", border: 0, borderRadius: 10, padding: "10px 14px", fontWeight: 800 }}>Refresh</button>
       </div>
       {error && <p style={{ color: "#fda4af", fontSize: 13, marginBottom: 0 }}>{error}</p>}
