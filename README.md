@@ -3,7 +3,7 @@
 This is a **signals-only** starter for an XM MT5-connected analysis platform.
 
 ## Architecture
-- `bridge/`: optional personal Windows MT5 agent sends only the signed-in owner's account snapshot and selected market data to the API. There is no central/shared MT5 bridge.
+- No MT5 bridge is included. Market charts and quotes use the configured SiftingIO and Exness providers.
 - `api/`: FastAPI service receives candles and calculates Pivot Points Standard, Supertrend, Fibonacci swing levels, tick-volume context and a basic trend label.
 - `web/`: Next.js dashboard starter. Connect it to the API URL after deployment.
 
@@ -19,7 +19,7 @@ No order-placement code is included. The signal engine produces educational/anal
 
 ## Local setup (Windows 10/11)
 1. Install Python 3.11 (64-bit), MetaTrader 5 desktop, and log into your XM demo account.
-2. Copy `bridge/.env.personal.example` to `bridge/.env.personal` and set your personal bridge token. Keep the token private.
+2. Configure the approved SiftingIO and Exness market-data integrations in Render. No MT5 terminal or bridge token is required.
 3. In PowerShell:
    ```powershell
    cd bridge
@@ -47,4 +47,4 @@ Set `NEXT_PUBLIC_API_URL` to the API URL. The current page is a small connectivi
 ## Security
 - Never put your XM password, MT5 credentials, or bridge API key in frontend code or GitHub.
 - Use a demo account while validating data and indicators.
-- The personal bridge reports only the signed-in owner's MT5 data; it does not place trades. No central MT5 market-feed bridge is included.
+- No MT5 bridge, account-balance reporting, or broker-position ingestion is part of this release.
