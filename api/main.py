@@ -1095,8 +1095,7 @@ def exness_scanner_status(authorization: str | None = Header(default=None)):
     require_member(authorization)
     return _exness_scanner_status_payload()
 
-# Persistent Exness-only signal feed. The legacy /v1/signals endpoint above
-# remains untouched for backward compatibility; the new clients use this route.
+# Persistent Exness-only signal feed.
 @app.get("/v1/signals/exness")
 def exness_signals_list(
     status: str | None = Query(default=None, max_length=16),
