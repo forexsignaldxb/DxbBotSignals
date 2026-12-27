@@ -30,6 +30,44 @@ function analyseLevels(bars) {
 }
 
 
+
+function detectSupportResistance(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) return {support:null,resistance:null};
+  const recent=bars.slice(-160), current=recent[recent.length-1].close;
+  if (!Number.isFinite(current)) return {support:null,resistance:null};
+  const ranges=recent.slice(1).map((bar,i)=>Math.max(
+    bar.high-bar.low,
+    Math.abs(bar.high-recent[i].close),
+    Math.abs(bar.low-recent[i].close)
+  ));
+  const atr=ranges.length?ranges.slice(-14).reduce((a,b)=>a+b,0)/Math.min(14,ranges.length):0;
+  const tolerance=Math.max(atr*0.25,current*0.00015);
+  const highs=[],lows=[];
+  for(let i=2;i<recent.length-2;i++){
+    const bar=recent[i],neighbors=recent.slice(i-2,i).concat(recent.slice(i+1,i+3));
+    if(neighbors.every(x=>bar.high>=x.high))highs.push(bar.high);
+    if(neighbors.every(x=>bar.low<=x.low))lows.push(bar.low);
+  }
+  const cluster=(values,side)=>{
+    const groups=[];
+    values.forEach(price=>{
+      let group=groups.find(g=>Math.abs(g.mean-price)<=tolerance);
+      if(!group)groups.push(group={prices:[],mean:price});
+      group.prices.push(price);
+      group.mean=group.prices.reduce((sum,x)=>sum+x,0)/group.prices.length;
+    });
+    return groups
+      .filter(g=>g.prices.length>=1 && (side==="support"?g.mean<current:g.mean>current))
+      .map(g=>({...g,distance:Math.abs(current-g.mean)}))
+      .sort((a,b)=>b.prices.length-a.prices.length || a.distance-b.distance);
+  };
+  const supports=cluster(lows,"support"),resistances=cluster(highs,"resistance");
+  return {
+    support:supports[0]?.mean??null,
+    resistance:resistances[0]?.mean??null
+  };
+}
+
 function detectLiquidityZones(bars) {
   if (!Array.isArray(bars) || bars.length < 20) return [];
   const current=bars[bars.length-1].close;
@@ -110,8 +148,9 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
   const levels=analyseLevels(bars);
+  const supportResistance=barsTimeframe===timeframe?detectSupportResistance(bars):{support:null,resistance:null};
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   useEffect(()=>{
@@ -213,6 +252,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           setPivot(previewOnly?null:(body.pivot_points||null));
           setMarketAnalysis(previewOnly?null:(body.analysis||null));
           setBars(current);
+          setBarsTimeframe(timeframe);
           setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live Exness chart · "+source):"No market candles returned yet");
         }
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
@@ -376,12 +416,15 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           shown++;
         }
       }
-      if(overlays.sr){
-        const recent=bars.slice(-100);
-        for(let i=2;i<recent.length-2;i++){
-          const k=recent[i],near=recent.slice(i-2,i).concat(recent.slice(i+1,i+3));
-          if(near.every(x=>k.high>=x.high))addPrice(k.high,"SWING RESISTANCE","#fb7185",2,1,false);
-          if(near.every(x=>k.low<=x.low))addPrice(k.low,"SWING SUPPORT","#34d399",2,1,false);
+      if(overlays.sr && barsTimeframe===timeframe){
+        const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+        if(Number.isFinite(supportResistance.support)){
+          const price=supportResistance.support.toFixed(precision);
+          addPrice(supportResistance.support,"SUPPORT · "+price,"#ef4444",0,2,true);
+        }
+        if(Number.isFinite(supportResistance.resistance)){
+          const price=supportResistance.resistance.toFixed(precision);
+          addPrice(supportResistance.resistance,"RESISTANCE · "+price,"#22c55e",0,2,true);
         }
       }
       const addPeriodLevels=(kind,rows)=>{
@@ -396,7 +439,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
       if(visibleRange)instance.timeScale().setVisibleLogicalRange(visibleRange);else instance.timeScale().fitContent();
     }
-  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
+  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
@@ -494,7 +537,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
     <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b><button type="button" onClick={()=>setOverlays({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{[["ema9","EMA 9"],["ma9","MA 9"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>EMA and SMA use TradingView default inputs: length 9, source Close, offset 0. ATR uses length 14 with Wilder RMA. Custom overlays retain their own logic and do not have universal TradingView defaults. Drag to pan, pinch to zoom, or use the mouse wheel.</small></div>
-    <div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{position:"relative",height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0}} ref={host}/>
+      {overlays.sr&&barsTimeframe===timeframe&&<div style={{position:"absolute",top:10,left:10,zIndex:2,display:"flex",gap:7,flexWrap:"wrap",pointerEvents:"none"}}>
+        {Number.isFinite(supportResistance.support)&&<span style={{background:"rgba(127,29,29,0.92)",border:"1px solid #ef4444",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>SUPPORT · {supportResistance.support.toFixed(pricePrecision)}</span>}
+        {Number.isFinite(supportResistance.resistance)&&<span style={{background:"rgba(20,83,45,0.92)",border:"1px solid #22c55e",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>RESISTANCE · {supportResistance.resistance.toFixed(pricePrecision)}</span>}
+      </div>}
+    </div>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
