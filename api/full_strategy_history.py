@@ -6,6 +6,7 @@ It does not import the production scanner, persist data, publish signals, or tra
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any, Callable
 
 from full_strategy_candles import CandleDataError, normalize_candles, normalize_timeframe
@@ -78,6 +79,16 @@ def retrieve_historical_candles(
     price_basis = str(response.get("price_basis") or "").strip()
     if not price_basis:
         raise HistoricalDataError("price_basis_missing")
+    expected_symbol = re.sub(r"[^A-Z0-9]", "", str(symbol).upper())
+    actual_symbol = re.sub(r"[^A-Z0-9]", "", str(response.get("symbol") or "").upper())
+    if actual_symbol != expected_symbol:
+        raise HistoricalDataError("symbol_identity_mismatch")
+    try:
+        actual_timeframe = normalize_timeframe(str(response.get("timeframe") or ""))
+    except CandleDataError:
+        raise HistoricalDataError("timeframe_identity_mismatch") from None
+    if actual_timeframe != tf:
+        raise HistoricalDataError("timeframe_identity_mismatch")
     rows = response.get("candles")
     if not isinstance(rows, list):
         raise HistoricalDataError("provider_candles_invalid")
@@ -88,8 +99,8 @@ def retrieve_historical_candles(
         normalized = normalize_candles(
             rows,
             provider=actual_provider,
-            symbol=str(response.get("symbol") or symbol),
-            timeframe=str(response.get("timeframe") or tf),
+            symbol=actual_symbol,
+            timeframe=actual_timeframe,
             price_basis=price_basis,
             as_of=now_utc,
         )
