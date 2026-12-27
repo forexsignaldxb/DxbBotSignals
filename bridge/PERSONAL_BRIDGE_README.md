@@ -14,7 +14,7 @@ The API scopes every personal bridge token to the signed-in DXB user. A member c
 - It does not transmit MT5 login credentials.
 - It does not place, modify or close orders.
 - It does not share member balances or positions with other members.
-- It does not replace the separate administrator central market-feed bridge.
+- It operates independently; no administrator central market-feed bridge is part of DXB BOT SIGNALS.
 
 ## Windows setup
 1. Install Windows 10/11, Python 3.11 64-bit and MetaTrader 5 desktop.
