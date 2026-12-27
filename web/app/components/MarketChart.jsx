@@ -272,7 +272,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         });
         const candles=instance.addSeries(library.CandlestickSeries,{
           upColor:"#22c55e",downColor:"#ef4444",borderUpColor:"#22c55e",borderDownColor:"#ef4444",
-          wickUpColor:"#22c55e",wickDownColor:"#ef4444",priceLineVisible:true
+          wickUpColor:"#22c55e",wickDownColor:"#ef4444",priceLineVisible:false,lastValueVisible:false
         });
         const volume=instance.addSeries(library.HistogramSeries,{
           priceFormat:{type:"volume"},priceScaleId:"volume",lastValueVisible:false,priceLineVisible:false
@@ -333,7 +333,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(overlays.ma9)addLine(sma(9),"#4cc9f0",2,2);
       if(overlays.pivots && pivot){
         const pivotColors={pp:"#f8f9fa",r1:"#ff9f1c",r2:"#f72585",r3:"#b5179e",s1:"#00b4d8",s2:"#4361ee",s3:"#2ec4b6"};
-        Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1));
+        Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1,false));
       }
       const daily=dailyBars.length?dailyBars[dailyBars.length-1]:null;
       if(overlays.daily && daily){
@@ -351,16 +351,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           const sideLabel=zone.type==="BSL"?"BUY-SIDE":"SELL-SIDE";
           const label="PENDING "+sideLabel+" · "+zone.name+" · "+priceLabel;
           // Only untouched liquidity remains on the chart, with its exact pending price.
-          addPrice(zone.price,label,color,3,2,true);
+          addPrice(zone.price,label,color,3,2,false);
         });
       }
       if(!previewOnly && overlays.tradeLevels){
-        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2));
+        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2,false));
         const signalPlan=marketAnalysis?.signal_plan;
         if(signalPlan){
-          addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2);
-          addPrice(Number(signalPlan.stop_loss_reference),"SIGNAL STOP","#fb7185",2,2);
-          addPrice(Number(signalPlan.take_profit_reference),"SIGNAL TARGET","#34d399",2,2);
+          addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2,false);
+          addPrice(Number(signalPlan.stop_loss_reference),"SIGNAL STOP","#fb7185",2,2,false);
+          addPrice(Number(signalPlan.take_profit_reference),"SIGNAL TARGET","#34d399",2,2,false);
         }
       }
       if(overlays.fib){
@@ -409,11 +409,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
         if(Number.isFinite(supportResistance.support)){
           const price=supportResistance.support.toFixed(precision);
-          addPrice(supportResistance.support,"SUPPORT · "+price,"#ef4444",0,2,true);
+          addPrice(supportResistance.support,"","#ef4444",0,2,false);
         }
         if(Number.isFinite(supportResistance.resistance)){
           const price=supportResistance.resistance.toFixed(precision);
-          addPrice(supportResistance.resistance,"RESISTANCE · "+price,"#22c55e",0,2,true);
+          addPrice(supportResistance.resistance,"","#22c55e",0,2,false);
         }
       }
       const addPeriodLevels=(kind,rows)=>{
@@ -437,14 +437,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     liveQuotePriceLines.current.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
     liveQuotePriceLines.current=[];
     if(!brokerQuote)return;
-    const addLiveLine=(price,title,color,style=0)=>{
+    const addLiveLine=(price,title,color,style=0,axisLabelVisible=false)=>{
       if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible:true}));
+      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible}));
     };
     const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
     addLiveLine(bid,"LIVE BID","#fb7185",0);
     addLiveLine(ask,"LIVE ASK","#34d399",0);
-    addLiveLine((bid+ask)/2,"LIVE PRICE","#facc15",2);
+    addLiveLine((bid+ask)/2,"LIVE PRICE","#facc15",2,true);
     manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
       const exitPrice=p.side==="LONG"?Number(brokerQuote.bid):Number(brokerQuote.ask);
       addLiveLine(exitPrice,"LIVE EXIT · "+p.side,p.side==="LONG"?"#f97316":"#a78bfa",2);
