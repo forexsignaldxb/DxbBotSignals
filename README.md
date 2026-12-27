@@ -1,50 +1,86 @@
-# Dirham Forex Signal Engine — starter
+# DXB BOT SIGNALS
 
-This is a **signals-only** starter for an XM MT5-connected analysis platform.
+DXB BOT SIGNALS is a read-only market-analysis and trading-signal workspace. It does not connect to an MT5 desktop terminal and does not place, modify, or close broker orders.
 
 ## Architecture
-- No MT5 bridge is included. Market charts and quotes use the configured SiftingIO and Exness providers.
-- `api/`: FastAPI service receives candles and calculates Pivot Points Standard, Supertrend, Fibonacci swing levels, tick-volume context and a basic trend label.
-- `web/`: Next.js dashboard starter. Connect it to the API URL after deployment.
 
-No order-placement code is included. The signal engine produces educational/analytical candidates, not guaranteed trading advice.
+- `web/`: Next.js website.
+- `api/`: FastAPI service for market data, Exness signal analysis, strategy validation, and owner-only administration.
+- `mobile/`: Expo / React Native application.
+- `supabase/migrations/`: database schema and security changes.
+- Market data is provided by the configured SiftingIO and Exness integrations.
+- No MT5 bridge, MT5 account balance reporting, open-position ingestion, or MT5 token management is included.
 
-## Important limitations
-1. MT5 Python integration runs on Windows and requires the MT5 desktop terminal installed and logged into your XM account.
-2. Symbols vary by XM account/entity. Configure the exact names shown in Market Watch (for example, `GOLD` may be used instead of `XAUUSD`).
-3. "All timeframes" means all MT5 timeframes supported by your terminal; availability and history depend on the broker.
-4. MT5 `tick_volume` is broker tick activity, not centralized exchange traded volume. This is especially important for OTC forex and CFD symbols.
-5. The included classic Pivot Points Standard uses the previous completed D1 candle supplied separately by the bridge, regardless of the chart timeframe.
-6. The included signal rules are a transparent baseline and must be backtested/demo-tested. They are not a promise of profitability.
+## Supported instruments
 
-## Local setup (Windows 10/11)
-1. Install Python 3.11 (64-bit), MetaTrader 5 desktop, and log into your XM demo account.
-2. Configure the approved SiftingIO and Exness market-data integrations in Render. No MT5 terminal or bridge token is required.
-3. In PowerShell:
-   ```powershell
-   cd bridge
-   py -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
-   python personal_agent.py
-   ```
-4. Confirm that the terminal is open and the configured symbols are visible in Market Watch.
+- Forex currency pairs.
+- Cryptocurrency pairs.
+- Precious metals: gold and silver only.
 
-## Deploy API to Render
-- Create a new Render **Web Service** from this repository.
+Other commodities, indices, and stocks are outside the intended instrument scope.
+
+## Safety and operating limits
+
+- Market data and signals are for analysis; they are not guaranteed trading advice.
+- No automatic trade execution is implemented.
+- Strategy backtesting and independent retesting are validation only; do not infer or promise profitability.
+- Owner/admin settings, API credentials, and private account information must remain server-side.
+- Confirm market-data redistribution permissions before making any feed available publicly.
+
+## Local development
+
+### API
+
+```powershell
+cd api
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+uvicorn main:app --reload
+```
+
+### Website
+
+```powershell
+cd web
+npm install
+npm run dev
+```
+
+Set `NEXT_PUBLIC_API_URL` to the API base URL in the local web environment. Never put service-role keys, broker secrets, or private signing keys in any `NEXT_PUBLIC_*` variable.
+
+### Android app
+
+```powershell
+cd mobile
+npm install
+npx expo start
+```
+
+## Render deployment
+
+### API service
+
+- Repository: `forexsignaldxb/DxbBotSignals`
 - Root directory: `api`
 - Build command: `pip install -r requirements.txt`
 - Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
-- Add environment variable `BRIDGE_API_KEY` with a long random secret.
-- Add `CORS_ORIGINS` with your deployed website origin.
+- API base URL: `https://dxbbotsignals.onrender.com`
 
-For a production release, replace the in-memory latest-candle store with Supabase/Postgres, add user authentication, rate limits, structured logs, and persistent signal history.
+### Website service
 
-## Deploy website
-Create a Render Static Site (or deploy Next.js as a Node Web Service) from `web`.
-Set `NEXT_PUBLIC_API_URL` to the API URL. The current page is a small connectivity/status starter; the chart and signal table are the next UI implementation step.
+- Repository: `forexsignaldxb/DxbBotSignals`
+- Root directory: `web`
+- Build command: `npm install && npm run build`
+- Start command: `npm start`
+- Website URL: `https://dxb-forex-signal-web.onrender.com`
+
+## Remove an old Windows MT5 bridge installation
+
+If an earlier version of this project was installed on a Windows PC, run `bridge/uninstall_bridge.ps1` in PowerShell. It removes the old scheduled task, stops the personal bridge process, and deletes the local token files, virtual environment, and logs. Then delete the remaining `bridge` folder manually. This does not uninstall MetaTrader 5 or change your broker account.
 
 ## Security
-- Never put your XM password, MT5 credentials, or bridge API key in frontend code or GitHub.
-- Use a demo account while validating data and indicators.
-- No MT5 bridge, account-balance reporting, or broker-position ingestion is part of this release.
+
+- Never commit passwords, API tokens, private signing keys, or local `.env` files.
+- Keep Supabase service-role credentials on the server only.
+- Keep owner/admin endpoints authenticated and separate from public market-data routes.
