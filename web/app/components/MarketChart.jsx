@@ -30,6 +30,44 @@ function analyseLevels(bars) {
 }
 
 
+
+function detectSupportResistance(bars) {
+  if (!Array.isArray(bars) || bars.length < 12) return {support:null,resistance:null};
+  const recent=bars.slice(-160), current=recent[recent.length-1].close;
+  if (!Number.isFinite(current)) return {support:null,resistance:null};
+  const ranges=recent.slice(1).map((bar,i)=>Math.max(
+    bar.high-bar.low,
+    Math.abs(bar.high-recent[i].close),
+    Math.abs(bar.low-recent[i].close)
+  ));
+  const atr=ranges.length?ranges.slice(-14).reduce((a,b)=>a+b,0)/Math.min(14,ranges.length):0;
+  const tolerance=Math.max(atr*0.25,current*0.00015);
+  const highs=[],lows=[];
+  for(let i=2;i<recent.length-2;i++){
+    const bar=recent[i],neighbors=recent.slice(i-2,i).concat(recent.slice(i+1,i+3));
+    if(neighbors.every(x=>bar.high>=x.high))highs.push(bar.high);
+    if(neighbors.every(x=>bar.low<=x.low))lows.push(bar.low);
+  }
+  const cluster=(values,side)=>{
+    const groups=[];
+    values.forEach(price=>{
+      let group=groups.find(g=>Math.abs(g.mean-price)<=tolerance);
+      if(!group)groups.push(group={prices:[],mean:price});
+      group.prices.push(price);
+      group.mean=group.prices.reduce((sum,x)=>sum+x,0)/group.prices.length;
+    });
+    return groups
+      .filter(g=>g.prices.length>=1 && (side==="support"?g.mean<current:g.mean>current))
+      .map(g=>({...g,distance:Math.abs(current-g.mean)}))
+      .sort((a,b)=>b.prices.length-a.prices.length || a.distance-b.distance);
+  };
+  const supports=cluster(lows,"support"),resistances=cluster(highs,"resistance");
+  return {
+    support:supports[0]?.mean??null,
+    resistance:resistances[0]?.mean??null
+  };
+}
+
 function detectLiquidityZones(bars) {
   if (!Array.isArray(bars) || bars.length < 20) return [];
   const current=bars[bars.length-1].close;
@@ -69,49 +107,41 @@ function detectLiquidityZones(bars) {
 }
 
 function LiquidityZones({bars,symbol}) {
-  const [view,setView]=useState("active");
-  const zones=detectLiquidityZones(bars);
+  const zones=detectLiquidityZones(bars).filter(z=>!z.swept);
   const last=bars[bars.length-1];
-  const grabbed=zones.filter(z=>z.swept);
-  const pending=zones.filter(z=>!z.swept);
-  const visible=view==="claimed"?grabbed:pending;
   const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   const fmt=n=>Number(n).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision});
   return <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
     <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}>
-      <b style={{fontSize:16}}>Liquidity zones · {symbol}</b>
+      <b style={{fontSize:16}}>Pending liquidity zones · {symbol}</b>
       <span style={{fontSize:11,color:"#94a3b8"}}>{last?"Current price "+fmt(last.close):"Waiting for candles"}</span>
     </div>
-    {!zones.length?<p style={{fontSize:12,color:"#94a3b8"}}>Not enough candle history to detect liquidity zones.</p>:<>
+    {!last||bars.length<20?<p style={{fontSize:12,color:"#94a3b8"}}>Not enough candle history to detect pending liquidity levels.</p>:<>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:12}}>
-        {["BSL","SSL"].map(type=>{const count=pending.filter(z=>z.type===type).length;return <div key={type} style={{background:type==="BSL"?"#0b241d":"#2a151b",padding:10,borderRadius:8}}><small style={{color:type==="BSL"?"#86efac":"#fda4af"}}>{type==="BSL"?"BUY-SIDE PENDING":"SELL-SIDE PENDING"}</small><b style={{display:"block",fontSize:20,color:type==="BSL"?"#34d399":"#fb7185"}}>{count} levels</b></div>;})}
-      </div>
-      <div style={{display:"flex",gap:8,marginTop:12,flexWrap:"wrap"}}>
-        <button type="button" onClick={()=>setView("active")} style={{background:view==="active"?"#1d4ed8":"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"8px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>Pending / untouched ({pending.length})</button>
-        <button type="button" onClick={()=>setView("claimed")} style={{background:view==="claimed"?"#92400e":"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:8,padding:"8px 12px",fontSize:12,fontWeight:600,cursor:"pointer"}}>Liquidity grabbed / swept ({grabbed.length})</button>
+        {["BSL","SSL"].map(type=>{const count=zones.filter(z=>z.type===type).length;return <div key={type} style={{background:type==="BSL"?"#0b241d":"#2a151b",padding:10,borderRadius:8}}><small style={{color:type==="BSL"?"#86efac":"#fda4af"}}>{type==="BSL"?"BUY-SIDE PENDING":"SELL-SIDE PENDING"}</small><b style={{display:"block",fontSize:20,color:type==="BSL"?"#34d399":"#fb7185"}}>{count} levels</b></div>;})}
       </div>
       <div style={{overflowX:"auto",marginTop:8}}>
-        <table style={{width:"100%",minWidth:540,borderCollapse:"collapse",fontSize:12}}>
-          <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Liquidity zone","Side","Price level","Distance","Status"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
-          <tbody>{visible.map((z,i)=><tr key={z.name+i}>
+        <table style={{width:"100%",minWidth:460,borderCollapse:"collapse",fontSize:12}}>
+          <thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Liquidity zone","Side","Pending price","Distance"].map(x=><th key={x} style={{padding:"9px 7px",borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead>
+          <tbody>{zones.map((z,i)=><tr key={z.name+i}>
             <td style={{padding:"10px 7px",borderBottom:"1px solid #263244"}}>{z.name}<div style={{color:"#64748b",fontSize:10}}>{z.detail}</div></td>
             <td style={{padding:"10px 7px",color:z.type==="BSL"?"#34d399":"#fb7185",fontWeight:700,borderBottom:"1px solid #263244"}}>{z.type}</td>
             <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{fmt(z.price)}</td>
             <td style={{padding:"10px 7px",fontVariantNumeric:"tabular-nums",borderBottom:"1px solid #263244"}}>{z.distance>=0?"+":""}{fmt(z.distance)}</td>
-            <td style={{padding:"10px 7px",borderBottom:"1px solid #263244",color:z.swept?"#fbbf24":"#94a3b8"}}>{z.swept?"Level claimed":Math.abs(z.distance)<Math.abs(last.close)*0.0005?"Nearby":"Untouched"}</td>
           </tr>)}</tbody>
         </table>
-        {!visible.length&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>{view==="claimed"?"No possible liquidity sweeps detected.":"No pending liquidity levels detected."}</p>}
+        {!zones.length&&<p style={{fontSize:12,color:"#94a3b8",padding:8}}>No pending liquidity levels detected.</p>}
       </div>
-      <p style={{fontSize:11,color:"#94a3b8",marginBottom:0}}>Pending levels are untouched candidate liquidity areas; grabbed / swept levels are possible sweep-and-rejection events inferred from candle highs/lows and the latest close. These are estimates, not actual broker stop orders or consolidated order-book data.</p>
+      <p style={{fontSize:11,color:"#94a3b8",marginBottom:0}}>Only untouched candidate liquidity areas are shown. Levels are inferred from candle highs/lows and the latest close; they are estimates, not actual broker stop orders or consolidated order-book data.</p>
     </>}
   </div>;
 }
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
   const levels=analyseLevels(bars);
+  const supportResistance=barsTimeframe===timeframe?detectSupportResistance(bars):{support:null,resistance:null};
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   useEffect(()=>{
@@ -213,6 +243,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           setPivot(previewOnly?null:(body.pivot_points||null));
           setMarketAnalysis(previewOnly?null:(body.analysis||null));
           setBars(current);
+          setBarsTimeframe(timeframe);
           setStatus(current.length?(previewOnly?"Basic market chart · "+source:"Live Exness chart · "+source):"No market candles returned yet");
         }
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
@@ -313,16 +344,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         addPrice(daily.close,"D-C","#fca311",0,2,false);
       }
       if(!previewOnly && overlays.liquidity){
-        detectLiquidityZones(bars).forEach(zone=>{
-          const color=zone.swept?"#94a3b8":zone.type==="BSL"?"#22c55e":"#f472b6";
-          const lineStyle=zone.swept?2:3;
+        detectLiquidityZones(bars).filter(zone=>!zone.swept).forEach(zone=>{
+          const color=zone.type==="BSL"?"#22c55e":"#f472b6";
           const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
           const priceLabel=Number(zone.price).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision});
-          const stateLabel=zone.swept?"SWEPT":"PENDING";
           const sideLabel=zone.type==="BSL"?"BUY-SIDE":"SELL-SIDE";
-          const label=stateLabel+" "+sideLabel+" · "+zone.name+" · "+priceLabel;
-          // Keep the exact liquidity price visible on the chart's right price scale.
-          addPrice(zone.price,label,color,lineStyle,zone.swept?1:2,true);
+          const label="PENDING "+sideLabel+" · "+zone.name+" · "+priceLabel;
+          // Only untouched liquidity remains on the chart, with its exact pending price.
+          addPrice(zone.price,label,color,3,2,true);
         });
       }
       if(!previewOnly && overlays.tradeLevels){
@@ -376,12 +405,15 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           shown++;
         }
       }
-      if(overlays.sr){
-        const recent=bars.slice(-100);
-        for(let i=2;i<recent.length-2;i++){
-          const k=recent[i],near=recent.slice(i-2,i).concat(recent.slice(i+1,i+3));
-          if(near.every(x=>k.high>=x.high))addPrice(k.high,"SWING RESISTANCE","#fb7185",2,1,false);
-          if(near.every(x=>k.low<=x.low))addPrice(k.low,"SWING SUPPORT","#34d399",2,1,false);
+      if(overlays.sr && barsTimeframe===timeframe){
+        const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+        if(Number.isFinite(supportResistance.support)){
+          const price=supportResistance.support.toFixed(precision);
+          addPrice(supportResistance.support,"SUPPORT · "+price,"#ef4444",0,2,true);
+        }
+        if(Number.isFinite(supportResistance.resistance)){
+          const price=supportResistance.resistance.toFixed(precision);
+          addPrice(supportResistance.resistance,"RESISTANCE · "+price,"#22c55e",0,2,true);
         }
       }
       const addPeriodLevels=(kind,rows)=>{
@@ -396,7 +428,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
       if(visibleRange)instance.timeScale().setVisibleLogicalRange(visibleRange);else instance.timeScale().fitContent();
     }
-  },[bars,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
+  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
@@ -494,7 +526,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
     <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b><button type="button" onClick={()=>setOverlays({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{[["ema9","EMA 9"],["ma9","MA 9"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>EMA and SMA use TradingView default inputs: length 9, source Close, offset 0. ATR uses length 14 with Wilder RMA. Custom overlays retain their own logic and do not have universal TradingView defaults. Drag to pan, pinch to zoom, or use the mouse wheel.</small></div>
-    <div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{position:"relative",height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}}>
+      <div style={{position:"absolute",inset:0}} ref={host}/>
+      {overlays.sr&&barsTimeframe===timeframe&&<div style={{position:"absolute",top:10,left:10,zIndex:2,display:"flex",gap:7,flexWrap:"wrap",pointerEvents:"none"}}>
+        {Number.isFinite(supportResistance.support)&&<span style={{background:"rgba(127,29,29,0.92)",border:"1px solid #ef4444",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>SUPPORT · {supportResistance.support.toFixed(pricePrecision)}</span>}
+        {Number.isFinite(supportResistance.resistance)&&<span style={{background:"rgba(20,83,45,0.92)",border:"1px solid #22c55e",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>RESISTANCE · {supportResistance.resistance.toFixed(pricePrecision)}</span>}
+      </div>}
+    </div>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
