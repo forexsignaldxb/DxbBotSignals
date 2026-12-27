@@ -258,9 +258,11 @@ class ExnessSignalEngine:
             "source": "DXB Strategy",
             "market_data_source": "Exness",
             "source_candle_time": latest_closed,
-            "ruleset": "baseline-v0.1",
+            "ruleset": "baseline-v0.2",
             "analysis": {
                 "trend": analysis.get("trend"),
+                "ema_9": analysis.get("ema_9"),
+                "sma_9": analysis.get("sma_9"),
                 "atr_14": atr_value,
                 "risk_reward": 2.0,
                 "entry_price_basis": "Exness Ask for BUY; Exness Bid for SELL",
