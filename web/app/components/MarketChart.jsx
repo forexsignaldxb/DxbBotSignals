@@ -1,31 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import MarketOrderFlow from "./MarketOrderFlow";
 
-
-let customIndicatorsReady = false;
-function registerCustomIndicators(registerIndicator) {
-  if (customIndicatorsReady) return;
-  registerIndicator({
-    name: "DXB_SUPERTREND", shortName: "Supertrend", series: "price", calcParams: [2, 200],
-    figures: [{ key: "up", title: "ST Up: ", type: "line" }, { key: "down", title: "ST Down: ", type: "line" }],
-    calc: (list, indicator) => {
-      const period=Number(indicator.calcParams?.[0]||10), mult=Number(indicator.calcParams?.[1]||3), out={};
-      let atr=0, upper=0, lower=0, trend=1;
-      list.forEach((k,i)=>{
-        const prev=list[i-1], tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
-        atr=i<period?((atr*i+tr)/(i+1)):((atr*(period-1)+tr)/period);
-        const mid=(k.high+k.low)/2, basicUpper=mid+mult*atr, basicLower=mid-mult*atr;
-        upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
-        lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
-        if(k.close>upper) trend=1; else if(k.close<lower) trend=-1;
-        out[k.timestamp]={up:trend===1?lower:null,down:trend===-1?upper:null};
-      });
-      return out;
-    }
-  });
-  customIndicatorsReady=true;
-}
 
 const PERIODS = {
   M1:{span:1,type:"minute"}, M3:{span:3,type:"minute"}, M5:{span:5,type:"minute"},
@@ -131,7 +108,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema20:false,ema50:false,ema200:false,ma200:false,supertrend:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false});
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema20:false,ema50:false,ema200:false,ma200:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false});
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -323,19 +300,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(overlays.ema200)addLine(ema(200),"#ffd166",2,1);
       const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
       if(overlays.ma200)addLine(sma(200),"#4cc9f0",2,2);
-      if(overlays.supertrend){
-        const period=20,multiplier=2;let atr=0,upper=0,lower=0,trend=1;
-        const supertrend=data.map((k,i)=>{
-          const prev=data[i-1],tr=prev?Math.max(k.high-k.low,Math.abs(k.high-prev.close),Math.abs(k.low-prev.close)):k.high-k.low;
-          atr=i<period?((atr*i+tr)/(i+1)):((atr*(period-1)+tr)/period);
-          const mid=(k.high+k.low)/2,basicUpper=mid+multiplier*atr,basicLower=mid-multiplier*atr;
-          upper=i===0?basicUpper:(basicUpper<upper||prev.close>upper?basicUpper:upper);
-          lower=i===0?basicLower:(basicLower>lower||prev.close<lower?basicLower:lower);
-          if(k.close>upper)trend=1;else if(k.close<lower)trend=-1;
-          return {time:k.time,value:trend===1?lower:upper};
-        });
-        addLine(supertrend.slice(period-1),"#80ed99",2,3);
-      }
       if(overlays.pivots && pivot){
         const pivotColors={pp:"#f8f9fa",r1:"#ff9f1c",r2:"#f72585",r3:"#b5179e",s1:"#00b4d8",s2:"#4361ee",s3:"#2ec4b6"};
         Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1));
@@ -518,14 +482,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         <b style={{fontSize:14}}>DXB independent market analysis</b>
         <span style={{fontSize:12,fontWeight:800,color:marketAnalysis.signal==="BUY_CANDIDATE"?"#34d399":marketAnalysis.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{(marketAnalysis.signal||"HOLD").replaceAll("_"," ")}</span>
       </div>
-      <div style={{fontSize:12,color:"#cbd5e1"}}>Trend: {marketAnalysis.trend||"—"} · Supertrend: {marketAnalysis.supertrend?.direction||"—"} · Ruleset: {marketAnalysis.ruleset||"baseline"}</div>
+      <div style={{fontSize:12,color:"#cbd5e1"}}>Trend: {marketAnalysis.trend||"—"} · Ruleset: {marketAnalysis.ruleset||"baseline"}</div>
       {marketAnalysis.signal_plan&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8}}>
         {[["Entry reference",marketAnalysis.signal_plan.entry_reference],["Stop reference",marketAnalysis.signal_plan.stop_loss_reference],["Target reference",marketAnalysis.signal_plan.take_profit_reference],["Risk / reward","1 : "+Number(marketAnalysis.signal_plan.risk_reward||0).toFixed(2)]].map(([label,value])=><div key={label} style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8"}}>{label}</small><b>{typeof value==="number"?value.toFixed(symbol.includes("JPY")?3:(symbol.includes("BTC")?2:5)):value}</b></div>)}
       </div>}
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
-    <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b><button type="button" onClick={()=>setOverlays({ema20:false,ema50:false,ema200:false,ma200:false,supertrend:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{[["ema20","EMA 20"],["ema50","EMA 50"],["ema200","EMA 200"],["ma200","MA 200"],["supertrend","Supertrend 20/2"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>All overlays start OFF so the candles stay clear. Turn each one on independently. Drag to pan, pinch to zoom on touchscreens, or use the mouse wheel.</small></div>
-    <div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b><button type="button" onClick={()=>setOverlays({ema20:false,ema50:false,ema200:false,ma200:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{[["ema20","EMA 20"],["ema50","EMA 50"],["ema200","EMA 200"],["ma200","MA 200"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>All overlays start OFF so the candles stay clear. Turn each one on independently. Drag to pan, pinch to zoom on touchscreens, or use the mouse wheel.</small></div>
+    <div style={{position:"relative",width:"100%"}}><div style={{height:expanded?"min(76vh,900px)":440,minHeight:expanded?420:360,width:"100%",background:"#0b1220",border:"1px solid #263244",borderRadius:12,overflow:"hidden"}} ref={host}/><div style={{position:"absolute",top:10,left:10,zIndex:5,pointerEvents:"none"}}><div style={{pointerEvents:"auto"}}><MarketOrderFlow api={api} token={token} symbol={marketSymbol} compact/></div></div></div>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
@@ -554,7 +518,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{background:"#111827",padding:12,borderRadius:10,border:"1px solid #263244"}}>
       <b>Chart indicator colour key</b>
       <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:10,fontSize:12}}>
-        {[["EMA 20","#ff6b6b"],["EMA 200","#ffd166"],["MA 200","#4cc9f0"],["Supertrend 2 / 200","#80ed99"],["Pivot PP","#f8f9fa"],["Pivot R levels","#ff9f1c"],["Pivot S levels","#00b4d8"]].map(([label,color])=><span key={label} style={{display:"inline-flex",alignItems:"center",gap:6,color:"#cbd5e1"}}><i style={{display:"inline-block",width:18,height:3,background:color,borderRadius:3}}/>{label}</span>)}
+        {[["EMA 20","#ff6b6b"],["EMA 200","#ffd166"],["MA 200","#4cc9f0"],["Pivot PP","#f8f9fa"],["Pivot R levels","#ff9f1c"],["Pivot S levels","#00b4d8"]].map(([label,color])=><span key={label} style={{display:"inline-flex",alignItems:"center",gap:6,color:"#cbd5e1"}}><i style={{display:"inline-block",width:18,height:3,background:color,borderRadius:3}}/>{label}</span>)}
       </div>
     </div>
     {dailyBars.length>0&&<div style={{background:"#111827",padding:12,borderRadius:10,border:"1px solid #263244"}}>

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 const box={background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14};
 const muted={color:"#94a3b8",fontSize:12};
 
-export default function MarketOrderFlow({api,token,symbol}) {
+export default function MarketOrderFlow({api,token,symbol,compact=false}) {
   const [data,setData]=useState(null),[status,setStatus]=useState("Loading exchange trades…"),[busy,setBusy]=useState(false);
   const load=useCallback(async()=>{
     if(!api||!token){setStatus("Market data API or member session is unavailable.");return;}
@@ -19,7 +19,21 @@ export default function MarketOrderFlow({api,token,symbol}) {
     finally{setBusy(false);}
   },[api,token,symbol]);
   useEffect(()=>{load();const timer=setInterval(load,15000);return()=>clearInterval(timer);},[load]);
-  const fmt=(n)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:8});
+  const fmt=(n)=>Number(n).toLocaleString(undefined,{maximumFractionDigits:4});
+  if(compact){
+    const latest=data?.trades?.length?data.trades[data.trades.length-1]:null;
+    return <section aria-label={symbol+" buyer and seller order flow"} style={{background:"rgba(8,17,31,.94)",border:"1px solid #334155",borderRadius:9,padding:"7px 9px",minWidth:210,maxWidth:300,boxShadow:"0 6px 18px rgba(0,0,0,.28)",backdropFilter:"blur(8px)"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:5}}>
+        <b style={{fontSize:10,color:"#cbd5e1",letterSpacing:.5}}>ORDER FLOW</b>
+        <span style={{fontSize:9,color:data?"#86efac":"#fbbf24"}}>{data?"BINANCE · LIVE":"UNAVAILABLE"}</span>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:6}}>
+        <div style={{background:"#0b241d",borderRadius:6,padding:"5px 7px"}}><div style={{fontSize:9,color:"#86efac"}}>BUYERS · LEFT</div><b style={{display:"block",fontSize:12,color:"#34d399",fontVariantNumeric:"tabular-nums"}}>{data?fmt(data.buy_quantity):"—"}</b><span style={{fontSize:9,color:"#a7f3d0"}}>{data?fmt(data.buy_percent)+"%":"No feed"}</span></div>
+        <div style={{background:"#2a151b",borderRadius:6,padding:"5px 7px"}}><div style={{fontSize:9,color:"#fda4af"}}>SELLERS · RIGHT</div><b style={{display:"block",fontSize:12,color:"#fb7185",fontVariantNumeric:"tabular-nums"}}>{data?fmt(data.sell_quantity):"—"}</b><span style={{fontSize:9,color:"#fecdd3"}}>{data?fmt(data.sell_percent)+"%":"No feed"}</span></div>
+      </div>
+      {data?<><div style={{display:"flex",height:3,borderRadius:8,overflow:"hidden",marginTop:6,background:"#334155"}}><div style={{width:data.buy_percent+"%",background:"#22c55e"}}/><div style={{width:data.sell_percent+"%",background:"#ef4444"}}/></div><div style={{fontSize:8,color:"#94a3b8",marginTop:4}}>{data.source} · {latest?new Date(latest.timestamp).toLocaleTimeString("en-GB",{timeZone:"UTC"})+" UTC":"No trade timestamp"}{data.is_proxy?" · USDT proxy":""}</div></>:<div style={{fontSize:9,color:"#fbbf24",marginTop:5}}>{status}</div>}
+    </section>;
+  }
   return <section style={box}>
     <div style={{display:"flex",justifyContent:"space-between",gap:10,alignItems:"center",flexWrap:"wrap"}}>
       <div><b>{symbol} · Public executions</b><div style={muted}>{status}</div></div>
