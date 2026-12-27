@@ -107,7 +107,7 @@ function LiquidityZones({bars,symbol}) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema20:false,ema50:false,ema200:false,ma200:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false});
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [bars,setBars]=useState([]), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema20:false,ema50:false,ema200:false,ma200:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
   const levels=analyseLevels(bars);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
@@ -313,10 +313,15 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       }
       if(!previewOnly && overlays.liquidity){
         detectLiquidityZones(bars).forEach(zone=>{
-          const color=zone.swept?"#adb5bd":zone.type==="BSL"?"#3a86ff":"#8338ec";
+          const color=zone.swept?"#94a3b8":zone.type==="BSL"?"#22c55e":"#f472b6";
           const lineStyle=zone.swept?2:3;
-          const label=zone.swept?"GRABBED · "+zone.name:"PENDING · "+zone.name;
-          addPrice(zone.price,label+" · "+zone.type,color,lineStyle,zone.swept?1:2,false);
+          const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+          const priceLabel=Number(zone.price).toLocaleString(undefined,{minimumFractionDigits:precision,maximumFractionDigits:precision});
+          const stateLabel=zone.swept?"SWEPT":"PENDING";
+          const sideLabel=zone.type==="BSL"?"BUY-SIDE":"SELL-SIDE";
+          const label=stateLabel+" "+sideLabel+" · "+zone.name+" · "+priceLabel;
+          // Keep the exact liquidity price visible on the chart's right price scale.
+          addPrice(zone.price,label,color,lineStyle,zone.swept?1:2,true);
         });
       }
       if(!previewOnly && overlays.tradeLevels){
