@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import MarketChart from "./components/MarketChart";
 import ProfitLossCalculator from "./components/ProfitLossCalculator";
-import CentralBridgeConnection from "./components/CentralBridgeConnection";
 import BridgeConnection from "./components/BridgeConnection";
 import BacktestReportsPanel from "./components/BacktestReportsPanel";
 import ExnessSignalFeed from "./components/ExnessSignalFeed";
@@ -193,9 +192,8 @@ export default function Home() {
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
   const [plans,setPlans]=useState([]),[banks,setBanks]=useState([]),[payments,setPayments]=useState([]),[subscription,setSubscription]=useState(null);
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
-  const [signals,setSignals]=useState([]),[symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
+  const [symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
-  const [brokerInstruments,setBrokerInstruments]=useState([]),[catalogueInstruments,setCatalogueInstruments]=useState([]);
   const [siftingIOInstruments,setSiftingIOInstruments]=useState([]);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
   const [tab,setTab]=useState("market-watch"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
@@ -308,7 +306,6 @@ export default function Home() {
       setRemaining(seconds);
       if(seconds===0){
         setSubscription(null);
-        setSignals([]);
         setTab("charts");
       }
     };
@@ -325,66 +322,8 @@ export default function Home() {
       .catch(error=>console.warn("Could not load SiftingIO instrument directory",error));
     return()=>{active=false;};
   },[]);
-  const loadBrokerInstruments=useCallback(async()=>{
-    if(!session?.access_token||!API)return;
-    try{
-      const headers={Authorization:"Bearer "+session.access_token};
-      const [catalogueResponse,liveResponse]=await Promise.all([
-        fetch(API+"/v1/market/catalogue?limit=1000&offset=0",{headers,cache:"no-store"}),
-        fetch(API+"/v1/market/symbols",{headers,cache:"no-store"})
-      ]);
-      if(catalogueResponse.ok){
-        const first=await catalogueResponse.json();
-        let all=Array.isArray(first.items)?first.items:[];
-        let offset=all.length;
-        while(first.limit===1000&&all.length===offset){
-          const nextResponse=await fetch(API+"/v1/market/catalogue?limit=1000&offset="+offset,{headers,cache:"no-store"});
-          if(!nextResponse.ok)break;
-          const next=await nextResponse.json();
-          const nextRows=Array.isArray(next.items)?next.items:[];
-          all=all.concat(nextRows);
-          offset+=nextRows.length;
-          if(nextRows.length<1000)break;
-        }
-        setCatalogueInstruments(all);
-      }
-      if(liveResponse.ok){
-        const body=await liveResponse.json();
-        const items=Array.isArray(body.items)?body.items:[];
-        setBrokerInstruments(items.map(x=>({
-          symbol:x.symbol,category:x.category||"Other",
-          tickVolume24h:Number(x.tick_volume_24h||0),
-          liquidityPreferred:!!x.liquidity_preferred,
-          liveFeedAvailable:true
-        })));
-      }
-    }catch(e){console.warn("Could not load permanent instrument catalogue or MT5 feed status",e);}
-  },[session?.access_token]);
-  useEffect(()=>{
-    if(!allowed||!session?.access_token)return;
-    loadBrokerInstruments();
-    const timer=setInterval(loadBrokerInstruments,30000);
-    return()=>clearInterval(timer);
-  },[allowed,session?.access_token,loadBrokerInstruments]);
-  const refresh=useCallback(async()=>{
-    if(!session?.access_token||!allowed||!API)return;
-    try{
-      const headers={Authorization:"Bearer "+session.access_token};
-      const a=await fetch(API+"/v1/signals",{headers,cache:"no-store"});
-      if(a.ok){const j=await a.json();setSignals(j.items||[]);}
-    }catch(e){console.warn(e);}
-  },[session,allowed,symbol,timeframe]);
-  useEffect(()=>{refresh();if(!allowed)return;const t=setInterval(refresh,15000);return()=>clearInterval(t);},[refresh,allowed]);
   const chosen=plans.find(p=>p.id===selectedPlan);
-  // Only verified master-catalogue matches from the currently connected MT5 broker are shown.
-  // Unmatched and ambiguous broker symbols are declined by the API.
-  const instrumentCatalog=siftingIOInstruments.length
-    ? siftingIOInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:false}))
-    : catalogueInstruments.map(item=>({
-        ...item, symbol:item.symbol, brokerSymbol:item.broker_symbol||item.symbol,
-        liveFeedAvailable:!!item.live_feed_available,
-        category:item.category==="Metals"?"Precious Metals":item.category
-      })).filter(item=>item.liveFeedAvailable).filter(item=>supportedInstrumentCategories.has(item.category));
+  const instrumentCatalog=siftingIOInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:false}));
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&((item.symbol||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())));
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
@@ -501,7 +440,7 @@ export default function Home() {
         }
       `}</style>
       {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
-      {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["bridge","Personal MT5 bridge"],["central","Central MT5 feed"],["exness","Exness connection"],["admin","Strategy & backtesting"],["calculator","P/L calculator"],["pairs","Legacy instrument directory"],["signals","MT5 analysis"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
+      {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["bridge","Personal MT5 bridge"],["exness","Exness connection"],["admin","Strategy & backtesting"],["calculator","P/L calculator"],["pairs","Instrument directory"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
       {tab==="dashboard"&&<section style={{display:"grid",gap:14}}>
         <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:12}}>
           <div style={panel}><div style={muted}>WORKSPACE</div><b>Private · Owner only</b><div style={muted}>{profile.email}</div></div>
@@ -517,11 +456,9 @@ export default function Home() {
       </section>}
       {tab==="prices"&&<BidAskPrices api={API} token={session.access_token} instruments={siftingIOInstruments}/>}
       {tab==="bridge"&&<BridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
-      {tab==="central"&&profile?.role==="admin"&&<CentralBridgeConnection db={db} session={session} api={API} onMessage={say} onError={m=>bad(new Error(m))}/>}
-      {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstrumentGroups.map(group=><optgroup key={group.category} label={group.category}>{group.items.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol}{x.display_name&&x.display_name!==x.symbol?" · "+x.display_name:""}{" · EXNESS LIVE"}{x.category==="Forex"?(x.liquidityPreferred?" · HIGH ACTIVITY":" · LOW ACTIVITY"):""}</option>)}</optgroup>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label><button style={{...button,alignSelf:"end"}} onClick={refresh}>Refresh chart</button></div><div style={{...muted,marginTop:10}}>All charts use Exness live market data for supported instruments. The MT5 bridge is not required for chart market data.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/></div></section>}
+      {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstrumentGroups.map(group=><optgroup key={group.category} label={group.category}>{group.items.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol}{x.display_name&&x.display_name!==x.symbol?" · "+x.display_name:""}{" · EXNESS LIVE"}{x.category==="Forex"?(x.liquidityPreferred?" · HIGH ACTIVITY":" · LOW ACTIVITY"):""}</option>)}</optgroup>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label></div><div style={{...muted,marginTop:10}}>All charts use Exness live market data for supported instruments. The MT5 bridge is not required for chart market data.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/></div></section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
       {tab==="live-signals"&&profile?.role==="admin"&&<ExnessSignalFeed api={API} token={session.access_token}/>}
-      {allowed&&tab==="signals"&&<section style={panel}><h2 style={title}>Latest trading analysis</h2>{signals.length?signals.map(x=><div key={x.symbol+x.timeframe} style={{borderTop:"1px solid #263244",padding:"14px 0",display:"flex",gap:16,justifyContent:"space-between",flexWrap:"wrap"}}><b>{x.symbol} · {x.timeframe}</b><span>{x.analysis?.trend}</span><strong style={{color:x.analysis?.signal==="BUY_CANDIDATE"?"#34d399":x.analysis?.signal==="SELL_CANDIDATE"?"#fb7185":"#fbbf24"}}>{x.analysis?.signal}</strong><span>{x.last_price}</span></div>):<p style={muted}>No MT5 data received yet. The Windows bridge must be running and connected to your MT5 terminal.</p>}</section>}
       {tab==="exness"&&profile?.role==="admin"&&<section style={{...panel,display:"grid",gap:14}}><div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>OWNER-ONLY DIAGNOSTICS</div><h2 style={title}>Exness read-only market connection</h2><p style={{...muted,lineHeight:1.65}}>Check whether the configured Exness API key can access the Trading API. This check only verifies account access; it cannot place, modify or close trades. Your API key and private signing key are never displayed.</p></div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><button type="button" disabled={exnessLoading} onClick={checkExness} style={{...button,opacity:exnessLoading?0.65:1}}>{exnessLoading?"Checking Exness…":"Check connection"}</button><button type="button" disabled={exnessQuoteLoading} onClick={testExnessQuote} style={{...button,background:"#0f766e",color:"#ecfdf5",opacity:exnessQuoteLoading?0.65:1}}>{exnessQuoteLoading?"Requesting EURUSD…":"Test Exness live quote"}</button><span style={muted}>Requests EURUSD and waits briefly for the first live tick.</span></div>{exnessQuote&&<div style={{padding:14,borderRadius:12,border:"1px solid #166534",background:"rgba(6,78,59,.18)"}}><div style={{fontWeight:850,color:"#6ee7b7",marginBottom:8}}>LIVE EXNESS QUOTE · {exnessQuote.symbol||"EURUSD"}</div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10}}><div><div style={muted}>BID</div><div style={{fontSize:20,fontWeight:850,color:"#fb7185",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.bid).toFixed(5)}</div></div><div><div style={muted}>ASK</div><div style={{fontSize:20,fontWeight:850,color:"#34d399",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.ask).toFixed(5)}</div></div><div><div style={muted}>SPREAD</div><div style={{fontSize:16,fontWeight:800,fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.spread??(exnessQuote.ask-exnessQuote.bid)).toFixed(5)}</div></div></div><div style={{...muted,marginTop:8}}>Source: Exness · Updated: {exnessQuote.updated_at||"just now"}</div></div>}{exnessStatus&&<div style={{padding:14,borderRadius:12,border:"1px solid "+(exnessStatus.connected?"#166534":"#854d0e"),background:exnessStatus.connected?"rgba(6,78,59,.18)":"rgba(120,53,15,.14)"}}><div style={{fontWeight:850,color:exnessStatus.connected?"#6ee7b7":"#fbbf24",marginBottom:8}}>{exnessStatus.connected?"CONNECTED":"NOT CONNECTED"}</div><div style={{...muted,color:"#cbd5e1"}}>Status: {exnessStatus.status||"unknown"}</div>{exnessStatus.http_status&&<div style={muted}>HTTP status: {exnessStatus.http_status}</div>}{exnessStatus.message&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13,lineHeight:1.6}}>{exnessStatus.message}</p>}{Array.isArray(exnessStatus.missing)&&exnessStatus.missing.length>0&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13}}>Missing Render settings: {exnessStatus.missing.join(", ")}</p>}{exnessStatus.websocket&&<div style={muted}>Live tick stream: {exnessStatus.websocket}</div>}{Number.isFinite(exnessStatus.cached_quotes)&&<div style={muted}>Cached live quotes: {exnessStatus.cached_quotes}</div>}{exnessStatus.note&&<p style={{margin:"8px 0 0",color:"#94a3b8",fontSize:12,lineHeight:1.6}}>{exnessStatus.note}</p>}</div>}<div style={{borderTop:"1px solid #26384d",paddingTop:12,...muted}}>Existing SiftingIO charts and the personal MT5 bridge remain unchanged. Exness is not shown to members by this diagnostic panel.</div></section>}
       {tab==="admin"&&profile.role==="admin"&&<div style={{display:"grid",gap:14}}>
         <section style={{...panel,display:"grid",gap:13}}>
