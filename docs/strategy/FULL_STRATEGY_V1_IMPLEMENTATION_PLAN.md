@@ -31,6 +31,19 @@ Return `DATA_UNAVAILABLE` if any required timeframe lacks sufficient completed h
 - Include historical spread, commissions, swaps/funding, gaps, and instrument contract specifications where available. Otherwise disclose the limitation.
 - Use conservative intrabar handling when OHLC cannot establish whether stop or target was hit first.
 
+## Live buyer/seller order-flow requirement (design only)
+
+The research UI must keep a buyer panel on the left and a seller panel on the right visible simultaneously, fed by the same instrument/source/window and timestamp. Show source identity, event/update times, feed delay, and stale/incomplete status. A central buy/sell comparison or net imbalance is permitted only when both sides are supported by valid source data.
+
+Data classification must be honest:
+- Exchange trade prints with reliable aggressor-side classification can support actual exchange-specific aggressive buy/sell flow.
+- Level 2 order-book depth is resting liquidity, not executed order flow; keep it distinct.
+- Spot FX has no consolidated global tape. Provider-specific activity must be labelled as such, never as global buyer/seller volume.
+- Candle/tick-volume-derived pressure is an estimate, not confirmed executions, and requires a separately documented, approved method.
+- Missing or stale data must show UNAVAILABLE/incomplete; never fabricate values or compute an imbalance from one-sided data.
+
+This feature is a live analytical display only. It does not restore market-order functionality, execute trades, or publish signals. No numeric thresholds, weights, or strategy triggers are approved. Provider integrations and instrument coverage must be validated before implementation.
+
 ## Safe implementation sequence
 
 1. Keep the rulebook versioned and separate.
