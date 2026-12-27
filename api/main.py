@@ -651,11 +651,12 @@ def market_order_flow(
     if not exchange_symbol:
         raise HTTPException(501, "Exchange-reported public executions are not currently available for this instrument. A licensed provider feed is required; no estimated orders are displayed.")
     params=urllib.parse.urlencode({"symbol":exchange_symbol,"limit":"50"})
-    request=urllib.request.Request("https://api.binance.com/api/v3/aggTrades?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
+    request=urllib.request.Request("https://data-api.binance.vision/api/v3/aggTrades?"+params,headers={"Accept":"application/json","User-Agent":"DXB-BOT-SIGNALS/1.0"})
     try:
         with urllib.request.urlopen(request,timeout=12) as response:
             rows=json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        logging.warning("Binance Spot aggregate-trades HTTP error: status=%s", exc.code)
         raise HTTPException(502,"Exchange trade feed request failed")
     except Exception:
         raise HTTPException(502,"Could not connect to the exchange trade feed")
