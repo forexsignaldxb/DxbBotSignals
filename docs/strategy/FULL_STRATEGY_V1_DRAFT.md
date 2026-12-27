@@ -82,6 +82,25 @@ Use classic Standard pivots from the previous completed period:
 
 Calculate and label daily, weekly, and monthly pivot families separately, using only the prior completed D1/W1/MN1 candle respectively. Pivot proximity is contextual confluence, not a standalone signal.
 
+### 2.9 Live buyer/seller order-flow panel (new requirement; design only)
+
+The strategy research interface must show both sides of live order-flow evidence simultaneously:
+- **Left panel — Buyers:** buyer-initiated/aggressive buying activity and supported buy-side volume/imbalance.
+- **Right panel — Sellers:** seller-initiated/aggressive selling activity and supported sell-side volume/imbalance.
+- Both panels remain visible together, use the same instrument, source, aggregation window, and update timestamp, and refresh from the same live-data cycle. Show source, event time, last update time, and any feed delay/staleness.
+- Show a central comparison of buy versus sell activity and net imbalance only when the source supports that calculation. Do not hide one side when the other dominates.
+- This is an analytical order-flow display only. It must not create market orders, place trades, or independently publish signals.
+
+**Data-source truth and limitations**
+- Actual aggressor-side flow requires trade-level executions with reliable aggressor-side classification (or equivalent exchange-provided buyer/seller-initiated volume). A Level 2 order book is resting liquidity, not completed buying/selling; display it separately if ever supported.
+- For crypto, use supported exchange trade streams and preserve the exchange/market identifier. Never imply one exchange's tape represents the entire crypto market.
+- Spot FX has no single consolidated global trade tape. For forex and broker CFDs, display only the provider-specific tick/volume or trade classification that is actually supplied. Label it clearly as provider-specific activity, not global market order flow.
+- Candle volume or tick volume can support an explicitly labelled estimated buy/sell pressure calculation only if the methodology is separately documented and approved. It is not confirmed buyer/seller execution volume.
+- If reliable classification is unavailable, show **UNAVAILABLE** or a clearly labelled estimate; never fabricate or silently substitute data. If either side is missing/stale, visibly mark the comparison incomplete and do not calculate a misleading imbalance.
+- Keep provider, instrument mapping, price basis, classification method, window, timestamp, and data quality metadata with every observation.
+
+No thresholds, ratios, imbalance triggers, scoring weights, or signal rules are approved by this requirement. Order flow is evidence for research only until its data source, classification, calculations, and use in strategy decisions are separately validated and approved.
+
 ### 2.8 Volatility
 
 ATR(14) may be used for volatility normalization, stop buffers, and level clustering. ATR is not a directional indicator. It must not recreate Supertrend or act as a substitute trend filter.
