@@ -42,6 +42,16 @@ Data classification must be honest:
 - Candle/tick-volume-derived pressure is an estimate, not confirmed executions, and requires a separately documented, approved method.
 - Missing or stale data must show UNAVAILABLE/incomplete; never fabricate values or compute an imbalance from one-sided data.
 
+
+### Compact order-flow overlay on every applicable pair chart
+
+- Place a small buyer-left / seller-right summary directly on each supported pair chart wherever that chart's instrument has a validated, permissioned flow source; do not create only a separate large panel.
+- Keep both sides simultaneously visible with concise values and restrained green/red styling. Maintain the same source, instrument, aggregation window, and update cycle for the pair.
+- Apply consistently to chart views for forex pairs, crypto pairs, XAUUSD, and XAGUSD only when their provider actually supports the relevant classification.
+- Use a chart-safe position that avoids obscuring candles, price scale, crosshair details, and chart controls. On mobile, use a compact strip or small discoverable collapsible overlay.
+- Include concise source and freshness status; show UNAVAILABLE/stale/incomplete when data cannot be trusted. Never substitute fabricated zeroes or an unlabelled estimate.
+- Display only: no new signal triggers, scoring, alerts, market-order controls, or trade execution. Treat as a UI requirement in this draft; production chart rollout remains a separate reviewed implementation step.
+
 This feature is a live analytical display only. It does not restore market-order functionality, execute trades, or publish signals. No numeric thresholds, weights, or strategy triggers are approved. Provider integrations and instrument coverage must be validated before implementation.
 
 ## Safe implementation sequence
