@@ -20,7 +20,6 @@ from typing import Any, Iterable
 from indicators import analyse, atr
 
 RULESET = "baseline-v0.1"
-SUPER_TREND = {"atr_period": 20, "multiplier": 2.0}
 
 
 def _timestamp(value: Any) -> int:
@@ -230,7 +229,7 @@ def run_backtest(
     return {
         "symbol": symbol.upper(), "timeframe": timeframe.upper(),
         "period_start": start, "period_end_exclusive": end,
-        "ruleset": RULESET, "supertrend": SUPER_TREND,
+        "ruleset": RULESET,
         "strategy_status": "EXPERIMENTAL_BASELINE_NOT_FULL_APPROVED_STRATEGY",
         "data_source_assumption": "OHLC input; spread is a constant user-supplied assumption; no historical Ask candles.",
         "spread_price_units": spread,
@@ -250,7 +249,7 @@ def run_backtest(
         "bars_skipped_while_position_open": skipped_open,
         "trades": trades,
         "warnings": [
-            "This replays baseline-v0.1 (SMA20/50 plus Supertrend 20/2), not the full approved multi-indicator strategy.",
+            "This replays baseline-v0.1 (SMA20/50 alignment only), not the full multi-indicator strategy.",
             "Historical Ask candles and variable historical spread are unavailable in the current adapter; spread is modelled as a constant input.",
             "If stop and target are both touched in one OHLC candle, the stop is assumed first.",
             "The engine uses next-candle-open entries and completed candles only to avoid look-ahead.",
