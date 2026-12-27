@@ -89,6 +89,23 @@ class HistoricalRetrievalTests(unittest.TestCase):
         with self.assertRaisesRegex(HistoricalDataError, "provider_identity_mismatch"):
             self.retrieve(fetcher=wrong)
 
+
+    def test_rejects_symbol_mismatch(self):
+        def wrong(*args):
+            data = self.fetcher(*args)
+            data["symbol"] = "GBPUSD"
+            return data
+        with self.assertRaisesRegex(HistoricalDataError, "symbol_identity_mismatch"):
+            self.retrieve(fetcher=wrong)
+
+    def test_rejects_timeframe_mismatch(self):
+        def wrong(*args):
+            data = self.fetcher(*args)
+            data["timeframe"] = "M15"
+            return data
+        with self.assertRaisesRegex(HistoricalDataError, "timeframe_identity_mismatch"):
+            self.retrieve(fetcher=wrong)
+
     def test_rejects_missing_price_basis(self):
         def missing(*args):
             data = self.fetcher(*args)
