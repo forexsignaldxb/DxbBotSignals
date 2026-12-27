@@ -339,19 +339,6 @@ export default function Home() {
   const remainingLabel=[Math.floor(remaining/3600),Math.floor((remaining%3600)/60),remaining%60].map(v=>String(v).padStart(2,"0")).join(":");
   const trialAlreadyUsed=payments.some(p=>p.plans?.code==="trial24h"&&["pending","approved"].includes(p.status));
   const field=(label,value,onChange,type="text",placeholder="")=><label style={{display:"block",fontSize:13,color:"#cbd5e1",marginTop:11}}>{label}<input style={input} type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder}/></label>;
-  async function importXmCatalogue(){
-    if(!session?.access_token||!API)return;
-    setBusy(true);
-    try{
-      const response=await fetch(API+"/v1/admin/market/catalogue/import-xm",{method:"POST",headers:{Authorization:"Bearer "+session.access_token}});
-      const body=await response.json();
-      if(!response.ok)throw new Error(body.detail||"XM catalogue import failed");
-      const summary=Object.entries(body.category_counts||{}).map(([name,count])=>name+": "+count).join(", ");
-      say("Imported "+body.rows_upserted+" XM instruments. "+summary);
-      await loadBrokerInstruments();
-    }catch(e){bad(e);}
-    finally{setBusy(false);}
-  }
   async function auth(e){
     e.preventDefault();setBusy(true);
     try{
