@@ -99,7 +99,7 @@ export default function MarketScreen({ instruments, session, onSelect }: Props) 
         <Text style={{ color: C.muted, fontSize: 9 }}>{lastRefresh ? 'Updated ' + lastRefresh.toLocaleTimeString() : 'Waiting for quotes'}</Text>
       </View>
       <View style={{ backgroundColor: '#211e14', borderColor: '#6b5424', borderWidth: 1, borderRadius: 9, padding: 9 }}>
-        <Text style={{ color: C.amber, fontSize: 10, lineHeight: 15 }}>SiftingIO reference quotes use REST requests, not tick-by-tick streaming. Tap Refresh to request the full directory. Broker-executable prices require a connected MT5 bridge and a separate broker quote feed.</Text>
+        <Text style={{ color: C.amber, fontSize: 10, lineHeight: 15 }}>SiftingIO reference quotes use REST requests, not tick-by-tick streaming. Tap Refresh to request the full directory. These are reference market quotes, not broker execution prices.</Text>
       </View>
       {loading ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><ActivityIndicator color={C.blue}/><Text style={{ color: C.muted, fontSize: 10 }}>Loading quotes in rate-limited batches…</Text></View> : null}
     </View>
