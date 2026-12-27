@@ -409,11 +409,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
         if(Number.isFinite(supportResistance.support)){
           const price=supportResistance.support.toFixed(precision);
-          addPrice(supportResistance.support,"SUPPORT · "+price,"#ef4444",0,2,true);
+          addPrice(supportResistance.support,"","#ef4444",0,2,false);
         }
         if(Number.isFinite(supportResistance.resistance)){
           const price=supportResistance.resistance.toFixed(precision);
-          addPrice(supportResistance.resistance,"RESISTANCE · "+price,"#22c55e",0,2,true);
+          addPrice(supportResistance.resistance,"","#22c55e",0,2,false);
         }
       }
       const addPeriodLevels=(kind,rows)=>{
