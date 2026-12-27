@@ -20,17 +20,6 @@ LATEST: dict[str, dict[str, dict[str, Any]]] = {}
 ACCOUNT_SNAPSHOT: dict[str, dict[str, Any]] = {}
 BROKER_SPECS: dict[str, dict[str, dict[str, Any]]] = {}
 BRIDGE_LAST_SEEN: dict[str, str] = {}
-CENTRAL_FEED_LAST_SEEN: str | None = None
-CENTRAL_BRIDGE_CODE = os.getenv("DXB_CENTRAL_BRIDGE_CODE", "").strip()
-
-def resolve_central_bridge_user(value: str | None) -> str:
-    if not CENTRAL_BRIDGE_CODE:
-        raise HTTPException(503, "Central bridge code is not configured")
-    if not value or not hmac.compare_digest(value, CENTRAL_BRIDGE_CODE):
-        raise HTTPException(401, "Invalid central bridge code")
-    return "central"
-
-
 
 def resolve_bridge_user(value: str | None) -> str:
     if not value:
@@ -93,107 +82,6 @@ class BrokerSymbolSpec(BaseModel):
     path: str = ""
     tick_volume_24h: int = 0
     liquidity_preferred: bool = False
-
-class CatalogueInventorySymbol(BaseModel):
-    symbol: str = Field(min_length=1, max_length=40)
-    category: str = Field(default="Other", max_length=40)
-    description: str = Field(default="", max_length=160)
-    path: str = Field(default="", max_length=160)
-    currency_base: str = Field(default="", max_length=12)
-    currency_profit: str = Field(default="", max_length=12)
-    contract_size: float = 0
-    tick_size: float = 0
-
-class CatalogueInventory(BaseModel):
-    broker: str = Field(min_length=1, max_length=120)
-    symbols: list[CatalogueInventorySymbol] = Field(min_length=1, max_length=2000)
-
-def broker_catalogue_source(broker_name: str) -> str:
-    import re
-    slug = re.sub(r"[^A-Z0-9]+", "_", (broker_name or "").upper()).strip("_")
-    return "MT5_MATCHED_" + (slug[:48] or "UNKNOWN")
-
-
-def canonical_market_symbol(value: str, category: str = "", currency_base: str = "",
-                            currency_profit: str = "", description: str = "", path: str = "") -> str | None:
-    """Conservative cross-broker identity matcher. Unknown or ambiguous markets are declined."""
-    import re
-    raw = (value or "").strip().upper()
-    symbol = re.sub(r"[^A-Z0-9]", "", raw)
-    base = re.sub(r"[^A-Z0-9]", "", (currency_base or "").upper())
-    quote = re.sub(r"[^A-Z0-9]", "", (currency_profit or "").upper())
-    kind = (category or "").strip().lower().replace("_", " ")
-    details = " ".join((description or "", path or "")).lower()
-
-    iso = set(("USD EUR GBP JPY CHF CAD AUD NZD CNY HKD SGD CNH MXN ZAR TRY NOK SEK DKK PLN CZK HUF RUB ILS AED SAR QAR THB INR KRW TWD BRL CLP COP PEN IDR MYR PHP VND").split())
-    crypto = set(("BTC XBT ETH XRP SOL ADA DOGE LTC BCH DOT AVAX LINK XLM TRX BNB TON SHIB ETC NEAR ATOM UNI APT FIL ICP SUI").split())
-    quotes = {"USD", "USDT", "EUR", "GBP", "BTC", "ETH"}
-
-    if kind == "forex":
-        if base in iso and quote in iso and base != quote:
-            return base + quote
-        candidate = symbol
-        for suffix in ("STANDARD", "MICRO", "PRO", "ECN", "RAW", "VIP", "STD", "M"):
-            if candidate.endswith(suffix) and len(candidate) > len(suffix):
-                candidate = candidate[:-len(suffix)]
-                break
-        if len(candidate) == 6 and candidate[:3] in iso and candidate[3:] in iso and candidate[:3] != candidate[3:]:
-            return candidate
-        return None
-
-    if kind in ("metals", "precious metals"):
-        metal_codes = {"GOLD":"XAU", "XAU":"XAU", "SILVER":"XAG", "XAG":"XAG",
-                       }
-        # Accept exact metal symbols and known broker suffixes only. A broad
-        # startswith("GOLD")/description match can incorrectly map mining shares
-        # such as Gold Fields or Goldman Sachs to the Gold CFD.
-        allowed_suffixes = {"", "M", "PRO", "ECN", "RAW", "STD", "CASH", "SPOT", "CFD"}
-        metal = metal_codes.get(base)
-        if not metal:
-            for name, code in metal_codes.items():
-                if symbol.startswith(name) and symbol[len(name):] in allowed_suffixes:
-                    metal = code
-                    break
-        if metal:
-            q = quote if quote in iso else ("EUR" if symbol.endswith("EUR") else "USD")
-            return metal + q
-        return None
-
-    if kind == "crypto":
-        if base in crypto and quote in quotes:
-            return ("BTC" if base == "XBT" else base) + quote
-        allowed_suffixes = {"", "M", "PRO", "ECN", "RAW", "VIP", "STD", "STANDARD", "MICRO", "CASH", "SPOT", "CFD"}
-        for asset in sorted(crypto, key=len, reverse=True):
-            for q in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
-                suffix = symbol[len(asset + q):] if symbol.startswith(asset + q) else None
-                if suffix in allowed_suffixes:
-                    return ("BTC" if asset == "XBT" else asset) + q
-        return None
-
-    return None
-    return None
-
-def supabase_service_request(path: str, payload: Any, method: str = "POST"):
-    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    if not SUPABASE_URL or not service_key:
-        raise HTTPException(503, "Server-side catalogue synchronisation is not configured.")
-    req = urllib.request.Request(
-        SUPABASE_URL + path,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"apikey":service_key,"Authorization":"Bearer "+service_key,
-                 "Content-Type":"application/json",
-                 "Prefer":("resolution=merge-duplicates,return=minimal" if method == "POST" else "return=minimal")},
-        method=method
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=30) as response:
-            return response.status
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8","replace")[:500]
-        logging.error("Supabase catalogue sync failed: %s", detail)
-        raise HTTPException(502, "Supabase catalogue synchronisation failed: " + detail)
-
-
 
 def supabase_get(path: str, token: str):
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
@@ -271,20 +159,6 @@ def market_update(payload: MarketUpdate, x_user_bridge_token: str | None = Heade
     LATEST.setdefault(uid, {})[key]=record
     return {"accepted":True,"key":key,"result":{k:v for k,v in record.items() if k!="candles"}}
 
-@app.get("/v1/public/market/candles")
-def public_market_candles(
-    symbol: str=Query(min_length=1,max_length=40),
-    timeframe: str=Query(min_length=1,max_length=12),
-    authorization: str | None=Header(default=None)
-):
-    """Basic chart access for signed-in active accounts; advanced data remains subscription-gated."""
-    require_active_account(authorization)
-    record=LATEST.get("central", {}).get(f"{symbol.upper()}:{timeframe.upper()}")
-    if not record:
-        return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"Central MT5 feed"}
-    candles=[{"timestamp":x["time"],"open":x["open"],"high":x["high"],"low":x["low"],"close":x["close"],"volume":x.get("tick_volume",0)} for x in record.get("candles",[])]
-    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":candles,"received_at":record["received_at"],"source":"Central MT5 feed"}
-
 @app.get("/v1/bridge/status")
 def bridge_status(authorization: str | None = Header(default=None)):
     uid = require_active_account(authorization)
@@ -299,62 +173,6 @@ def bridge_status(authorization: str | None = Header(default=None)):
     return {"connected": connected, "last_seen_at": latest,
             "open_positions": len(snapshot.get("positions", [])) if connected else 0,
             "account_updated_at": snapshot.get("updated_at")}
-
-@app.post("/v1/central/market/update")
-def central_market_update(payload: MarketUpdate, x_central_bridge_code: str | None = Header(default=None)):
-    global CENTRAL_FEED_LAST_SEEN
-    resolve_central_bridge_user(x_central_bridge_code)
-    rows=[item.model_dump() for item in payload.candles]
-    daily=[item.model_dump() for item in payload.daily_candles]
-    analysis=analyse(rows,daily)
-    key=f"{payload.symbol.upper()}:{payload.timeframe.upper()}"
-    received=datetime.now(timezone.utc).isoformat()
-    record={"symbol":payload.symbol.upper(),"timeframe":payload.timeframe.upper(),
-            "received_at":received,"last_price":rows[-1]["close"],
-            "analysis":analysis,"candles":rows[-300:]}
-    LATEST.setdefault("central", {})[key]=record
-    CENTRAL_FEED_LAST_SEEN=received
-    return {"accepted":True,"key":key,"received_at":received}
-
-@app.post("/v1/central/market/specs")
-def central_market_specs(payload: BrokerSymbolSpec, x_central_bridge_code: str | None = Header(default=None)):
-    global CENTRAL_FEED_LAST_SEEN
-    resolve_central_bridge_user(x_central_bridge_code)
-    if payload.contract_size<=0 or payload.tick_size<0 or payload.tick_value<0:
-        raise HTTPException(400,"Invalid MT5 symbol specification")
-    received=datetime.now(timezone.utc).isoformat()
-    BROKER_SPECS.setdefault("central", {})[payload.symbol.upper()]={**payload.model_dump(),"updated_at":received}
-    CENTRAL_FEED_LAST_SEEN=received
-    return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker,"updated_at":received}
-
-@app.get("/v1/market/feed-status")
-def central_market_feed_status(authorization: str | None = Header(default=None)):
-    require_member(authorization)
-    connected=False
-    if CENTRAL_FEED_LAST_SEEN:
-        try:
-            connected=(datetime.now(timezone.utc)-datetime.fromisoformat(CENTRAL_FEED_LAST_SEEN)).total_seconds()<=60
-        except ValueError:
-            connected=False
-    return {"connected":connected,"last_seen_at":CENTRAL_FEED_LAST_SEEN,
-            "symbols":len(BROKER_SPECS.get("central",{})),
-            "timeframes":len(LATEST.get("central",{})),
-            "source":"Central DXB MT5 terminal"}
-
-@app.get("/v1/signals")
-def signals(authorization: str | None = Header(default=None)):
-    uid = require_member(authorization)
-    items=[{k:v for k,v in record.items() if k!="candles"} for record in LATEST.get("central", {}).values()]
-    return {"items":items,"count":len(items)}
-
-@app.get("/v1/market/candles")
-def market_candles(symbol: str=Query(min_length=1,max_length=40),timeframe: str=Query(min_length=1,max_length=12),authorization: str | None=Header(default=None)):
-    require_member(authorization)
-    record=LATEST.get("central", {}).get(f"{symbol.upper()}:{timeframe.upper()}")
-    if not record: return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":[],"source":"Central MT5 feed"}
-    candles=[{"timestamp":x["time"],"open":x["open"],"high":x["high"],"low":x["low"],"close":x["close"],"volume":x.get("tick_volume",0)} for x in record.get("candles",[])]
-    return {"symbol":symbol.upper(),"timeframe":timeframe.upper(),"candles":candles,"received_at":record["received_at"],"source":"Central MT5 feed"}
-
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
@@ -525,16 +343,6 @@ def external_market_price(
     global TD_RATE_LIMITED_UNTIL
     require_admin(authorization)
     requested=symbol.upper()
-    spec=BROKER_SPECS.get("central", {}).get(requested)
-    if spec and float(spec.get("bid",0) or 0)>0 and float(spec.get("ask",0) or 0)>0:
-        try:
-            fresh=(datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()<=60
-        except ValueError:
-            fresh=False
-        if fresh:
-            bid=float(spec["bid"]); ask=float(spec["ask"])
-            return {"symbol":requested,"price":(bid+ask)/2,"bid":bid,"ask":ask,"spread":ask-bid,
-                    "provider":"Central MT5 feed","updated_at":spec.get("updated_at")}
     if not MARKET_DATA_INTERNAL_DISPLAY_ENABLED:
         raise HTTPException(503,"Private independent market data is not enabled.")
     if not TD_API_KEY:
@@ -901,172 +709,6 @@ def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | No
     BRIDGE_LAST_SEEN[uid] = BROKER_SPECS[uid][payload.symbol.upper()]["updated_at"]
     return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker}
 
-@app.post("/v1/central/market/catalogue-sync")
-def central_catalogue_sync(payload: CatalogueInventory, x_central_bridge_code: str | None = Header(default=None)):
-    """Match this MT5 server's inventory to the shared master catalogue; decline unknown symbols."""
-    global CENTRAL_FEED_LAST_SEEN
-    resolve_central_bridge_user(x_central_bridge_code)
-    broker_name = payload.broker.strip()
-    if not broker_name or broker_name.lower() == "unknown mt5 broker":
-        raise HTTPException(409, "MT5 broker identity is missing. No catalogue changes were made.")
-    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    if not SUPABASE_URL or not service_key:
-        raise HTTPException(503, "Server-side MT5 catalogue synchronisation is not configured.")
-
-    sync_time = datetime.now(timezone.utc).isoformat()
-    source_name = broker_catalogue_source(broker_name)
-    allowed_categories = {"Forex", "Metals", "Crypto", "Commodities"}
-    candidates: dict[str, list[dict[str, Any]]] = {}
-    declined = []
-    for item in payload.symbols:
-        symbol = item.symbol.strip()
-        category = item.category.strip()
-        if not symbol or category not in allowed_categories:
-            declined.append({"symbol": symbol, "reason": "Unsupported category or empty symbol"})
-            continue
-        canonical = canonical_market_symbol(
-            symbol, category, item.currency_base, item.currency_profit,
-            item.description, item.path
-        )
-        if not canonical:
-            declined.append({"symbol": symbol, "reason": "No verified master-catalogue match"})
-            continue
-        candidates.setdefault(canonical, []).append({
-            "symbol": symbol, "category": category, "canonical": canonical,
-            "description": item.description, "path": item.path,
-            "currency_base": item.currency_base, "currency_profit": item.currency_profit,
-            "contract_size": item.contract_size, "tick_size": item.tick_size
-        })
-
-    rows = []
-    ambiguous = []
-    for canonical, matches in candidates.items():
-        unique = {item["symbol"].upper(): item for item in matches}
-        if len(unique) > 1:
-            exact = [item for item in unique.values()
-                     if "".join(ch for ch in item["symbol"].upper() if ch.isalnum()) == canonical]
-            if len(exact) == 1:
-                chosen = exact[0]
-                rejected = [x for x in unique.values() if x is not chosen]
-                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in rejected]})
-                declined.extend({"symbol": x["symbol"], "reason": "A stronger exact-symbol match was selected"} for x in rejected)
-            else:
-                ambiguous.append({"master_symbol": canonical, "declined_symbols": [x["symbol"] for x in unique.values()]})
-                declined.extend({"symbol": x["symbol"], "reason": "Ambiguous duplicate master match"} for x in unique.values())
-                continue
-        else:
-            chosen = next(iter(unique.values()))
-        display_category = "Precious Metals" if chosen["category"] == "Metals" else chosen["category"]
-        rows.append({
-            "source": source_name,
-            "source_url": "Connected MT5 terminal inventory",
-            "source_updated_at": sync_time,
-            "symbol": canonical,
-            "display_name": canonical,
-            "category": display_category,
-            "instrument_group": chosen["path"] or None,
-            "product_type": "MT5 matched master instrument",
-            "broker_symbol": chosen["symbol"],
-            "live_feed_available": True,
-            "is_active": True,
-            "metadata": {
-                "catalogue_source": "mt5_master_match",
-                "master_symbol": canonical,
-                "broker": broker_name,
-                "broker_symbol": chosen["symbol"],
-                "broker_category": chosen["category"],
-                "description": chosen["description"],
-                "path": chosen["path"],
-                "currency_base": chosen["currency_base"],
-                "currency_profit": chosen["currency_profit"],
-                "contract_size": chosen["contract_size"],
-                "tick_size": chosen["tick_size"],
-                "verified_match": True
-            }
-        })
-
-    if not rows:
-        raise HTTPException(422, "No supported MT5 instruments matched the master catalogue. All unmatched instruments were declined; the previous catalogue was left unchanged.")
-
-    # Store only verified matches. Preserve other brokers' inventories in their own source namespace.
-    for start in range(0, len(rows), 200):
-        supabase_service_request("/rest/v1/market_instruments?on_conflict=source,symbol",
-                                 rows[start:start+200], "POST")
-    stale_query = urllib.parse.urlencode({
-        "source": "eq." + source_name,
-        "is_active": "eq.true",
-        "source_updated_at": "lt." + sync_time
-    })
-    supabase_service_request("/rest/v1/market_instruments?" + stale_query, {"is_active": False}, "PATCH")
-
-    CENTRAL_FEED_LAST_SEEN = sync_time
-    category_counts = {}
-    for item in rows:
-        category_counts[item["category"]] = category_counts.get(item["category"], 0) + 1
-    return {
-        "success": True,
-        "broker": broker_name,
-        "catalogue_source": source_name,
-        "mt5_symbols_received": len(payload.symbols),
-        "matched_count": len(rows),
-        "unmatched_count": len(declined),
-        "ambiguous_matches": ambiguous,
-        "declined_symbols": declined[:100],
-        "category_counts": category_counts,
-        "updated_at": sync_time
-    }
-
-@app.get("/v1/market/symbols")
-def get_central_market_symbols(authorization: str | None=Header(default=None)):
-    require_member(authorization)
-    items=[]
-    now=datetime.now(timezone.utc)
-    for symbol, spec in BROKER_SPECS.get("central", {}).items():
-        try:
-            age=(now-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()
-        except ValueError:
-            continue
-        if age > 120:
-            continue
-        items.append({
-            "symbol": symbol,
-            "category": spec.get("category") or "Other",
-            "description": spec.get("description") or "",
-            "path": spec.get("path") or "",
-            "tick_volume_24h": spec.get("tick_volume_24h", 0),
-            "liquidity_preferred": bool(spec.get("liquidity_preferred", False)),
-            "bid": spec.get("bid", 0),
-            "ask": spec.get("ask", 0),
-            "updated_at": spec.get("updated_at")
-        })
-    items.sort(key=lambda item: (item["category"], item["symbol"]))
-    return {"items": items, "count": len(items), "source": "Connected MT5 broker central feed"}
-
-@app.get("/v1/market/specs")
-def get_broker_specs(
-    symbol: str=Query(min_length=1,max_length=40),
-    broker: str=Query(min_length=1,max_length=120),
-    authorization: str | None=Header(default=None)
-):
-    uid = require_member(authorization)
-    spec=BROKER_SPECS.get("central", {}).get(symbol.upper())
-    if not spec:
-        raise HTTPException(404,"No central MT5 contract specification received yet.")
-    try:
-        if (datetime.now(timezone.utc)-datetime.fromisoformat(spec.get("updated_at",""))).total_seconds()>60:
-            raise HTTPException(503,"Central MT5 quote is stale; waiting for the terminal to update.")
-    except ValueError:
-        raise HTTPException(503,"Central MT5 quote timestamp is invalid.")
-    requested=broker.strip().lower()
-    actual=str(spec.get("broker","")).lower()
-    aliases={"xm":["xm","trading point"],"exness":["exness"],"ic markets":["ic markets","international capital markets"],"pepperstone":["pepperstone"]}
-    accepted=aliases.get(requested,[requested])
-    known_aliases=[x for values in aliases.values() for x in values]
-    matches=any(alias in actual for alias in accepted) if requested!="other" else not any(alias in actual for alias in known_aliases)
-    if not matches:
-        raise HTTPException(409,"The connected MT5 broker does not match the broker selected in the tracker.")
-    return spec
-
 @app.get("/v1/market/external-candles")
 def external_market_candles(
     symbol: str=Query(min_length=1,max_length=40),
@@ -1262,75 +904,6 @@ def market_order_flow(
         "updated_at":datetime.now(timezone.utc).isoformat(),
     }
 
-
-@app.get("/v1/market/catalogue")
-def market_catalogue(
-    authorization: str | None = Header(default=None),
-    category: str | None = Query(default=None, max_length=40),
-    search: str | None = Query(default=None, max_length=80),
-    limit: int = Query(default=500, ge=1, le=1000),
-    offset: int = Query(default=0, ge=0, le=100000)
-):
-    """Return verified master matches for the currently connected MT5 broker only."""
-    require_active_account(authorization)
-    live_specs = BROKER_SPECS.get("central", {})
-    if not live_specs:
-        return {"items": [], "count": 0, "limit": limit, "offset": offset,
-                "source": "Verified MT5 master catalogue", "live_prices_require_bridge": True}
-
-    latest_spec = max(live_specs.values(), key=lambda spec: spec.get("updated_at", ""))
-    broker_name = str(latest_spec.get("broker") or "")
-    if not broker_name:
-        return {"items": [], "count": 0, "limit": limit, "offset": offset,
-                "source": "Verified MT5 master catalogue", "live_prices_require_bridge": True}
-    source_name = broker_catalogue_source(broker_name)
-    filters = {
-        "select":"symbol,display_name,category,instrument_group,product_type,broker_symbol,live_feed_available,metadata",
-        "source":"eq." + source_name,
-        "is_active":"eq.true",
-        "order":"category.asc,symbol.asc",
-        "limit":"1000"
-    }
-    path = "/rest/v1/market_instruments?" + urllib.parse.urlencode(filters, safe="(),.*")
-    rows = supabase_get(path, authorization.split(" ", 1)[1].strip())
-    live_by_master = {}
-    now = datetime.now(timezone.utc)
-    for broker_symbol, spec in live_specs.items():
-        try:
-            age = (now - datetime.fromisoformat(spec.get("updated_at", ""))).total_seconds()
-        except (ValueError, TypeError):
-            continue
-        if age > 120 or str(spec.get("broker") or "") != broker_name:
-            continue
-        master = canonical_market_symbol(
-            broker_symbol, spec.get("category", ""), spec.get("currency_base", ""),
-            spec.get("currency_profit", ""), spec.get("description", ""), spec.get("path", "")
-        )
-        if master:
-            live_by_master[master] = {"symbol": broker_symbol, "broker_symbol": broker_symbol}
-    matched = []
-    for row in rows:
-        live = live_by_master.get(row.get("symbol"))
-        if not live:
-            continue
-        item = {**row, **live, "master_symbol": row.get("symbol"), "live_feed_available": True}
-        if category and category.lower() != "all" and item.get("category", "").lower() != category.lower():
-            continue
-        if search and search.strip():
-            needle = search.strip().lower()
-            if needle not in item.get("symbol", "").lower() and needle not in item.get("master_symbol", "").lower() and needle not in item.get("display_name", "").lower():
-                continue
-        matched.append(item)
-    matched.sort(key=lambda item: (item.get("category", ""), item.get("master_symbol", "")))
-    return {
-        "items": matched[offset:offset+limit],
-        "count": len(matched),
-        "limit": limit,
-        "offset": offset,
-        "source": "Verified MT5 master catalogue",
-        "broker": broker_name,
-        "live_prices_require_bridge": True
-    }
 
 @app.post("/v1/admin/market/catalogue/import-xm")
 def import_xm_market_catalogue(authorization: str | None = Header(default=None)):
@@ -1581,8 +1154,7 @@ def exness_scanner_status(authorization: str | None = Header(default=None)):
     require_member(authorization)
     return _exness_scanner_status_payload()
 
-# Persistent Exness-only signal feed. The legacy /v1/signals endpoint above
-# remains untouched for backward compatibility; the new clients use this route.
+# Persistent Exness-only signal feed.
 @app.get("/v1/signals/exness")
 def exness_signals_list(
     status: str | None = Query(default=None, max_length=16),
