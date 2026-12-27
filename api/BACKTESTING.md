@@ -4,7 +4,7 @@ This module is an **offline research tool**. It does not connect to a broker,
 place orders, publish signals, write to Supabase, or enable the live scanner.
 
 It replays the currently implemented `baseline-v0.1` candidate rules:
-SMA 20/50 alignment plus Supertrend ATR 20 / factor 2.0. This is **not** the
+SMA 20/50 alignment only. Supertrend is not used. This is **not** the
 complete approved strategy (monthly/weekly/daily EMA context, full pivot
 families, confirmed swing S/R, Fibonacci swing validation, FVG, liquidity,
 OHLC pattern rules, and final score/entry gates are not all implemented).
@@ -115,4 +115,9 @@ than historical Ask candles or variable historical spread. The spread is a
 user-entered constant assumption. A three-day request can also fail if the
 provider's latest 1,000 candles do not contain the selected period or the
 required warm-up. This dashboard replays only experimental baseline-v0.1
-(SMA20/50 plus Supertrend ATR20/factor2.0), not the complete intended strategy.
+(SMA20/50 alignment only), not the complete intended strategy. Supertrend is excluded from both the baseline and the planned full strategy.
+
+
+## Strategy indicator change — Supertrend removed
+
+Supertrend has been removed from the baseline candidate logic and its backtest report, and is excluded from the separate full-strategy design. The baseline now uses its SMA 20/50 trend alignment without a Supertrend confirmation. ATR(14) remains a volatility measure for stop/target sizing; it is not Supertrend and is not a direction filter. Historical reports created before this change must not be compared as if they used the updated rule definition.
