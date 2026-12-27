@@ -482,7 +482,7 @@ export default function Home() {
         </section>
         <section style={panel}><BacktestReportsPanel api={API} token={session.access_token}/></section>
         </div>}
-    <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not centralized traded volume · Live signal publication and automatic trade execution remain disabled.</p>
+    <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not exchange-wide traded volume · Live signal publication and automatic trade execution remain disabled.</p>
     </>}
   </main>;
 }
