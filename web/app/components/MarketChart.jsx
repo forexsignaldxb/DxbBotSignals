@@ -143,6 +143,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const levels=analyseLevels(bars);
   const supportResistance=barsTimeframe===timeframe?detectSupportResistance(bars):{support:null,resistance:null};
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
+  useEffect(()=>{liveCandleRef.current=null;setLiveCandle(null);},[symbol,timeframe]);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
   useEffect(()=>{
     try {
