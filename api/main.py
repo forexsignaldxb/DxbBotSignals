@@ -16,73 +16,6 @@ origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.str
 app = FastAPI(title="DXB BOT SIGNALS API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=origins if origins != ["*"] else ["*"], allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
 
-LATEST: dict[str, dict[str, dict[str, Any]]] = {}
-ACCOUNT_SNAPSHOT: dict[str, dict[str, Any]] = {}
-BROKER_SPECS: dict[str, dict[str, dict[str, Any]]] = {}
-BRIDGE_LAST_SEEN: dict[str, str] = {}
-
-def resolve_bridge_user(value: str | None) -> str:
-    if not value:
-        raise HTTPException(401, "Personal MT5 bridge token is required")
-    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
-    if not SUPABASE_URL or not service_key:
-        raise HTTPException(503, "Server-side bridge token verification is not configured")
-    req = urllib.request.Request(
-        SUPABASE_URL + "/rest/v1/rpc/resolve_mt5_bridge_token",
-        data=json.dumps({"p_token": value}).encode("utf-8"),
-        headers={"apikey": service_key, "Authorization": "Bearer " + service_key,
-                 "Content-Type": "application/json", "Accept": "application/json"},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=12) as response:
-            uid = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError:
-        raise HTTPException(503, "Could not verify personal bridge token")
-    except Exception:
-        raise HTTPException(503, "Bridge token verification service unavailable")
-    if not uid:
-        raise HTTPException(401, "Invalid or revoked personal bridge token")
-    BRIDGE_LAST_SEEN[str(uid)] = datetime.now(timezone.utc).isoformat()
-    return str(uid)
-
-class Candle(BaseModel):
-    time: int
-    open: float
-    high: float
-    low: float
-    close: float
-    tick_volume: float = 0
-
-class MarketUpdate(BaseModel):
-    symbol: str = Field(min_length=1, max_length=40)
-    timeframe: str = Field(min_length=1, max_length=12)
-    candles: list[Candle] = Field(min_length=60, max_length=2000)
-    daily_candles: list[Candle] = Field(min_length=2, max_length=500)
-
-class BrokerSymbolSpec(BaseModel):
-    symbol: str = Field(min_length=1,max_length=40)
-    broker: str = Field(min_length=1,max_length=120)
-    contract_size: float
-    tick_size: float
-    tick_value: float
-    currency_profit: str = ""
-    currency_base: str = ""
-    currency_margin: str = ""
-    volume_min: float = 0
-    volume_max: float = 0
-    volume_step: float = 0
-    point: float = 0
-    bid: float = 0
-    ask: float = 0
-    quote_time_msc: int = 0
-    account_currency: str = ""
-    category: str = "Other"
-    description: str = ""
-    path: str = ""
-    tick_volume_24h: int = 0
-    liquidity_preferred: bool = False
-
 def supabase_get(path: str, token: str):
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
         raise HTTPException(503, "Subscription authorization is not configured")
@@ -96,20 +29,6 @@ def supabase_get(path: str, token: str):
         raise HTTPException(503,"Could not verify membership")
     except Exception:
         raise HTTPException(503,"Could not verify membership")
-
-def require_active_account(authorization: str | None):
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(401, "Sign in to view your bridge status")
-    token = authorization.split(" ", 1)[1].strip()
-    user = supabase_get("/auth/v1/user", token)
-    uid = user.get("id")
-    if not uid:
-        raise HTTPException(401, "Invalid session")
-    q = urllib.parse.urlencode({"id":"eq."+uid,"select":"account_status","limit":"1"})
-    profiles = supabase_get("/rest/v1/profiles?"+q, token)
-    if not profiles or profiles[0].get("account_status") != "active":
-        raise HTTPException(403, "Account is not active")
-    return uid
 
 def require_admin(authorization: str | None):
     if not authorization or not authorization.lower().startswith("bearer "):
@@ -145,34 +64,6 @@ def require_member(authorization: str | None):
 @app.get("/health")
 def health():
     return {"status":"ok","service":"dxb-bot-signals-api","utc":datetime.now(timezone.utc).isoformat()}
-
-@app.post("/v1/market/update")
-def market_update(payload: MarketUpdate, x_user_bridge_token: str | None = Header(default=None)):
-    uid = resolve_bridge_user(x_user_bridge_token)
-    rows=[c.model_dump() for c in payload.candles]
-    daily=[c.model_dump() for c in payload.daily_candles]
-    analysis=analyse(rows,daily)
-    symbol_key = payload.symbol.upper()
-    timeframe_key = payload.timeframe.upper()
-    key=f"{symbol_key}:{timeframe_key}"
-    record={"symbol":symbol_key,"timeframe":timeframe_key,"received_at":datetime.now(timezone.utc).isoformat(),"last_price":rows[-1]["close"],"analysis":analysis,"candles":rows[-300:]}
-    LATEST.setdefault(uid, {})[key]=record
-    return {"accepted":True,"key":key,"result":{k:v for k,v in record.items() if k!="candles"}}
-
-@app.get("/v1/bridge/status")
-def bridge_status(authorization: str | None = Header(default=None)):
-    uid = require_active_account(authorization)
-    latest = BRIDGE_LAST_SEEN.get(uid)
-    snapshot = ACCOUNT_SNAPSHOT.get(uid, {})
-    connected = False
-    if latest:
-        try:
-            connected = (datetime.now(timezone.utc) - datetime.fromisoformat(latest)).total_seconds() <= 45
-        except ValueError:
-            connected = False
-    return {"connected": connected, "last_seen_at": latest,
-            "open_positions": len(snapshot.get("positions", [])) if connected else 0,
-            "account_updated_at": snapshot.get("updated_at")}
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
@@ -608,106 +499,6 @@ def siftingio_admin_candles(symbol: str = Query(min_length=1, max_length=40),
 
 
 
-
-class OpenPosition(BaseModel):
-    ticket: int
-    symbol: str
-    side: str
-    volume: float
-    price_open: float
-    profit: float
-    swap: float = 0
-    stop_loss: float = 0
-    take_profit: float = 0
-    opened_at: int = 0
-
-class AccountPositionsUpdate(BaseModel):
-    account_type: str = "Standard"
-    balance: float
-    equity: float
-    margin: float = 0
-    free_margin: float = 0
-    currency: str = ""
-    positions: list[OpenPosition] = []
-
-@app.post("/v1/market/positions")
-def update_account_positions(payload: AccountPositionsUpdate, x_user_bridge_token: str | None=Header(default=None)):
-    uid = resolve_bridge_user(x_user_bridge_token)
-    account_type=payload.account_type.strip().title()
-    if account_type not in ("Standard","Micro"):
-        raise HTTPException(400,"Account type must be Standard or Micro")
-    ACCOUNT_SNAPSHOT[uid] = {**payload.model_dump(),"account_type":account_type,"updated_at":datetime.now(timezone.utc).isoformat()}
-    BRIDGE_LAST_SEEN[uid] = ACCOUNT_SNAPSHOT[uid]["updated_at"]
-    return {"accepted":True,"positions":len(payload.positions)}
-
-@app.get("/v1/market/positions")
-def get_account_positions(authorization: str | None=Header(default=None)):
-    uid=require_member(authorization)
-    if uid not in ACCOUNT_SNAPSHOT:
-        raise HTTPException(404,"No MT5 account positions received yet. Connect your personal MT5 bridge.")
-    return ACCOUNT_SNAPSHOT[uid]
-
-
-
-
-@app.get("/v1/market/personal-candles")
-def personal_market_candles(
-    symbol: str = Query(min_length=1, max_length=40),
-    timeframe: str = Query(min_length=1, max_length=12),
-    authorization: str | None = Header(default=None)
-):
-    """Return the signed-in user's own MT5 candle history, never another user's feed."""
-    uid = require_member(authorization)
-    requested_symbol = symbol.upper()
-    timeframe_key = timeframe.upper()
-    key = f"{requested_symbol}:{timeframe_key}"
-    record = LATEST.get(uid, {}).get(key)
-
-    # Resolve common broker aliases such as GOLD -> XAUUSD and SILVER -> XAGUSD
-    # using the specifications published by this same user's personal terminal.
-    if not record:
-        for broker_symbol, spec in BROKER_SPECS.get(uid, {}).items():
-            base = str(spec.get("currency_base") or "").upper()
-            quote = str(spec.get("currency_profit") or "").upper()
-            broker_name = broker_symbol.upper()
-            canonical = None
-            if base in ("XAU", "GOLD") or broker_name.startswith("GOLD"):
-                canonical = "XAU" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
-            elif base in ("XAG", "SILVER") or broker_name.startswith("SILVER"):
-                canonical = "XAG" + (quote if quote in ("USD", "EUR", "GBP") else "USD")
-            elif len(base) == 3 and len(quote) == 3 and base.isalpha() and quote.isalpha():
-                canonical = base + quote
-            if canonical == requested_symbol:
-                record = LATEST.get(uid, {}).get(f"{broker_symbol.upper()}:{timeframe_key}")
-                if record:
-                    break
-
-    if not record:
-        return {"symbol": requested_symbol, "timeframe": timeframe_key,
-                "candles": [], "source": "Personal MT5 bridge"}
-    candles = [{
-        "timestamp": int(item["time"]),
-        "open": item["open"], "high": item["high"],
-        "low": item["low"], "close": item["close"],
-        "volume": item.get("tick_volume", 0)
-    } for item in record.get("candles", [])]
-    return {
-        "symbol": symbol.upper(), "timeframe": timeframe.upper(),
-        "candles": candles, "count": len(candles),
-        "received_at": record.get("received_at"),
-        "source": "Personal MT5 broker feed",
-        "price_basis": "Broker MT5 OHLC candles"
-    }
-
-
-@app.post("/v1/market/specs")
-def update_broker_specs(payload: BrokerSymbolSpec, x_user_bridge_token: str | None=Header(default=None)):
-    uid = resolve_bridge_user(x_user_bridge_token)
-    if payload.contract_size<=0 or payload.tick_size<0 or payload.tick_value<0:
-        raise HTTPException(400,"Invalid MT5 symbol specification")
-    BROKER_SPECS.setdefault(uid, {})[payload.symbol.upper()]={**payload.model_dump(),"updated_at":datetime.now(timezone.utc).isoformat()}
-    BRIDGE_LAST_SEEN[uid] = BROKER_SPECS[uid][payload.symbol.upper()]["updated_at"]
-    return {"accepted":True,"symbol":payload.symbol.upper(),"broker":payload.broker}
 
 @app.get("/v1/market/external-candles")
 def external_market_candles(
