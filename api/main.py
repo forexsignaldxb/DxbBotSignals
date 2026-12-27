@@ -83,6 +83,65 @@ class BrokerSymbolSpec(BaseModel):
     tick_volume_24h: int = 0
     liquidity_preferred: bool = False
 
+def supabase_get(path: str, token: str):
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        raise HTTPException(503, "Subscription authorization is not configured")
+    req = urllib.request.Request(SUPABASE_URL + path, headers={"apikey":SUPABASE_ANON_KEY,"Authorization":"Bearer "+token,"Accept":"application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401,403):
+            raise HTTPException(401,"Sign in again to access member data")
+        raise HTTPException(503,"Could not verify membership")
+    except Exception:
+        raise HTTPException(503,"Could not verify membership")
+
+def require_active_account(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "Sign in to view your bridge status")
+    token = authorization.split(" ", 1)[1].strip()
+    user = supabase_get("/auth/v1/user", token)
+    uid = user.get("id")
+    if not uid:
+        raise HTTPException(401, "Invalid session")
+    q = urllib.parse.urlencode({"id":"eq."+uid,"select":"account_status","limit":"1"})
+    profiles = supabase_get("/rest/v1/profiles?"+q, token)
+    if not profiles or profiles[0].get("account_status") != "active":
+        raise HTTPException(403, "Account is not active")
+    return uid
+
+def require_admin(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401,"Sign in to access the private market feed")
+    token=authorization.split(" ",1)[1].strip()
+    user=supabase_get("/auth/v1/user",token)
+    uid=user.get("id")
+    if not uid or (user.get("email") or "").lower() != "arshxdxb@gmail.com":
+        raise HTTPException(403,"Private market data is restricted to the owner account")
+    q=urllib.parse.urlencode({"id":"eq."+uid,"select":"role,account_status","limit":"1"})
+    profiles=supabase_get("/rest/v1/profiles?"+q,token)
+    if not profiles or profiles[0].get("account_status")!="active" or profiles[0].get("role")!="admin":
+        raise HTTPException(403,"Owner admin access is required")
+    return uid
+
+def require_member(authorization: str | None):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401,"Sign in and subscribe to access signals")
+    token=authorization.split(" ",1)[1].strip()
+    user=supabase_get("/auth/v1/user",token)
+    uid=user.get("id")
+    if not uid: raise HTTPException(401,"Invalid session")
+    q=urllib.parse.urlencode({"id":"eq."+uid,"select":"role,account_status"})
+    profiles=supabase_get("/rest/v1/profiles?"+q,token)
+    if not profiles or profiles[0].get("account_status")!="active":
+        raise HTTPException(403,"Account is not active")
+    if profiles[0].get("role")=="admin": return uid
+    q=urllib.parse.urlencode({"user_id":"eq."+uid,"status":"eq.active","expires_at":"gt."+datetime.now(timezone.utc).isoformat(),"select":"id","limit":"1"})
+    if not supabase_get("/rest/v1/subscriptions?"+q,token):
+        raise HTTPException(403,"An active subscription is required")
+    return uid
+
 @app.get("/health")
 def health():
     return {"status":"ok","service":"dxb-bot-signals-api","utc":datetime.now(timezone.utc).isoformat()}
