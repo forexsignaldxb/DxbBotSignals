@@ -80,14 +80,16 @@ export default function ManualPositions({ api, token }) {
   }, [api, token, items]);
 
   const totals = useMemo(() => {
-    let open = 0, closed = 0, count = 0;
+    const open = {}, closed = {};
+    let count = 0;
     for (const item of items) {
+      const currency = quoteCurrency(item.symbol);
       if (item.status === "OPEN") {
         const q = quotes[item.symbol];
-        const exit = q && (item.direction === "BUY" ? q.bid : q.ask);
-        const value = exit ? profit(item, exit) : null;
-        if (value !== null) { open += value; count += 1; }
-      } else if (item.close_price) closed += profit(item, item.close_price) || 0;
+        const exit = q && (item.direction === "BUY" ? Number(q.bid) : Number(q.ask));
+        const value = exit > 0 ? profit(item, exit) : null;
+        if (value !== null) { open[currency] = (open[currency] || 0) + value; count += 1; }
+      } else if (item.close_price) closed[currency] = (closed[currency] || 0) + (profit(item, item.close_price) || 0);
     }
     return { open, closed, count };
   }, [items, quotes]);
@@ -145,9 +147,9 @@ export default function ManualPositions({ api, token }) {
       <div style={{ color: "#7dd3fc", fontSize: 11, fontWeight: 900, letterSpacing: 2 }}>MANUAL POSITION JOURNAL</div>
       <h2 style={{ fontSize: 23, margin: "7px 0" }}>Positions & live P/L</h2>
       <p style={muted}>Enter the trades you open manually in your broker app. This journal does not connect to broker positions or place orders. Live exit prices use Exness Bid for BUY and Ask for SELL.</p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 10, marginTop: 14 }}>
-        <div><div style={muted}>OPEN P/L · GROSS</div><b style={{ color: totals.open >= 0 ? "#34d399" : "#fb7185", fontSize: 22 }}>{fmt(totals.open)} <small style={{ fontSize: 11 }}>mixed quote currencies</small></b><div style={muted}>{totals.count} positions with fresh quotes</div></div>
-        <div><div style={muted}>CLOSED P/L · GROSS</div><b style={{ color: totals.closed >= 0 ? "#34d399" : "#fb7185", fontSize: 22 }}>{fmt(totals.closed)} <small style={{ fontSize: 11 }}>mixed quote currencies</small></b><div style={muted}>Historical results</div></div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, marginTop: 14 }}>
+        <div><div style={muted}>OPEN P/L · GROSS</div>{Object.entries(totals.open).length ? Object.entries(totals.open).map(([currency, value]) => <b key={currency} style={{ display: "block", color: value >= 0 ? "#34d399" : "#fb7185", fontSize: 20 }}>{value >= 0 ? "+" : ""}{fmt(value)} {currency}</b>) : <b style={{ fontSize: 20 }}>—</b>}<div style={muted}>{totals.count} positions with fresh quotes</div></div>
+        <div><div style={muted}>CLOSED P/L · GROSS</div>{Object.entries(totals.closed).length ? Object.entries(totals.closed).map(([currency, value]) => <b key={currency} style={{ display: "block", color: value >= 0 ? "#34d399" : "#fb7185", fontSize: 20 }}>{value >= 0 ? "+" : ""}{fmt(value)} {currency}</b>) : <b style={{ fontSize: 20 }}>—</b>}<div style={muted}>Historical results grouped by quote currency</div></div>
       </div>
     </div>
     {message && <div style={{ ...card, color: "#86efac" }}>{message}</div>}
