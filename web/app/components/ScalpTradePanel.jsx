@@ -5,7 +5,7 @@ import { useState } from "react";
 const panel = { background: "linear-gradient(145deg,rgba(17,27,43,.98),rgba(10,17,29,.98))", border: "1px solid #26384d", borderRadius: 16, padding: 16 };
 const muted = { color: "#94a3b8", fontSize: 12 };
 const field = { display: "block", width: "100%", marginTop: 6, padding: 11, borderRadius: 9, border: "1px solid #33465c", background: "#081321", color: "#e5edf7" };
-const number = value => Number.isFinite(Number(value)) ? Number(value).toFixed(6).replace(/0+$/, "").replace(/\\.$/, "") : "—";
+const number = value => Number.isFinite(Number(value)) ? Number(value).toFixed(6).replace(/0+$/, "").replace(/\.$/, "") : "—";
 
 export default function ScalpTradePanel({ api, token }) {
   const [symbols, setSymbols] = useState("XAUUSD, EURUSD, GBPUSD, BTCUSD, ETHUSD");
