@@ -467,9 +467,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible}));
     };
     const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
-    addLiveLine(bid,"LIVE BID","#fb7185",0);
-    addLiveLine(ask,"LIVE ASK","#34d399",0);
-    addLiveLine((bid+ask)/2,"LIVE PRICE","#facc15",2,true);
+    addLiveLine(bid,"BID","#ef4444",0,true);
+    addLiveLine(ask,"ASK","#3b82f6",0,true);
     manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
       const exitPrice=p.side==="LONG"?Number(brokerQuote.bid):Number(brokerQuote.ask);
       addLiveLine(exitPrice,"LIVE EXIT · "+p.side,p.side==="LONG"?"#f97316":"#a78bfa",2);
