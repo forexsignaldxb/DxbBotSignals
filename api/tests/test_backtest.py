@@ -20,13 +20,13 @@ def sample_candles(count=120):
 
 
 class BacktestTests(unittest.TestCase):
-    def test_report_identifies_experimental_ruleset_and_statistics(self):
+    def test_report_identifies_current_baseline_ruleset_and_statistics(self):
         report = run_backtest(
             sample_candles(), "EURUSD", "M15",
             "2026-12-19T00:00:00+00:00", "2026-12-20T00:00:00+00:00",
             spread=0.0001,
         )
-        self.assertEqual(report["ruleset"], "baseline-v0.1")
+        self.assertEqual(report["ruleset"], "baseline-v0.2")
         self.assertNotIn("supertrend", report)
         self.assertEqual(report["strategy_status"], "EXPERIMENTAL_BASELINE_NOT_FULL_APPROVED_STRATEGY")
         self.assertIn("trades", report)
