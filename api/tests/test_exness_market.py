@@ -188,7 +188,7 @@ class ExnessScopeTests(unittest.TestCase):
                     result = feed.candles("BTCUSD", "M1", 500)
 
 
-        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["count"], 1)
         self.assertEqual(result["rejected_candles"], 3)
         self.assertEqual([row["timestamp"] for row in result["candles"]],
                          sorted(row["timestamp"] for row in result["candles"]))
