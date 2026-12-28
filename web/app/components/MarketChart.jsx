@@ -137,6 +137,23 @@ function LiquidityZones({bars,symbol}) {
   </div>;
 }
 
+
+function DxbChartBrand() {
+  return <div aria-label="DXB Signal Bot" style={{position:"absolute",left:12,bottom:12,zIndex:4,display:"flex",alignItems:"center",gap:8,padding:"7px 10px",borderRadius:9,border:"1px solid rgba(56,189,248,.32)",background:"rgba(7,17,31,.88)",boxShadow:"0 4px 16px rgba(0,0,0,.28)",pointerEvents:"none",backdropFilter:"blur(6px)"}}>
+    <svg width="28" height="28" viewBox="0 0 32 32" role="img" aria-hidden="true">
+      <defs><linearGradient id="dxb-mark-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#38bdf8"/><stop offset="100%" stopColor="#2563eb"/></linearGradient></defs>
+      <path d="M16 1.8 29.2 9.4v13.2L16 30.2 2.8 22.6V9.4Z" fill="url(#dxb-mark-gradient)" opacity=".2" stroke="#38bdf8" strokeWidth="1.2"/>
+      <path d="M7.5 21.8V16h3.1v5.8Zm6-0V11h3.1v10.8Zm6 0v-7.4h3.1v7.4Z" fill="#7dd3fc"/>
+      <path d="m7.3 13.8 5.7-3.2 4.2 2.1 7.5-5" fill="none" stroke="#fbbf24" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M21.5 7.7h3.2v3.2" fill="none" stroke="#fbbf24" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+    <span style={{display:"grid",gap:1}}>
+      <strong style={{fontSize:10,letterSpacing:1.05,lineHeight:1.1,color:"#f8fafc"}}>DXB SIGNAL BOT</strong>
+      <small style={{fontSize:8,letterSpacing:1.25,fontWeight:800,color:"#7dd3fc"}}>MARKET INTELLIGENCE</small>
+    </span>
+  </div>;
+}
+
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [chartTheme,setChartTheme]=useState("dark");
@@ -279,7 +296,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance=library.createChart(host.current,{
           width:host.current.clientWidth,
           height:host.current.clientHeight,
-          layout:{background:{type:"solid",color:chartPalette.background},textColor:chartPalette.text,fontFamily:"Inter, system-ui, sans-serif"},
+          layout:{background:{type:"solid",color:chartPalette.background},textColor:chartPalette.text,fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},
           grid:{vertLines:{color:chartPalette.grid},horzLines:{color:chartPalette.grid}},
           crosshair:{mode:library.CrosshairMode?.Normal ?? 0},
           rightPriceScale:{borderColor:chartPalette.border,scaleMargins:{top:0.08,bottom:0.22}},
@@ -522,7 +539,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS SPREAD</small><b style={{fontSize:isMobile?12:16,color:"#facc15",overflowWrap:"anywhere"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Exness live quote · updates every 3 seconds":"Quote currently unavailable · market may be closed or this symbol feed may not be enabled."}</div>
     </div>
-    <div style={{height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}} ref={host}/>
+    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/><DxbChartBrand/></div>
+    <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:10,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:10,minWidth:0}}>
@@ -566,12 +584,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b>{isMobile&&<button type="button" onClick={()=>setMobileToolsOpen(v=>!v)} style={{background:"#1e293b",color:"#e2e8f0",border:"1px solid #475569",borderRadius:7,padding:"7px 10px",fontSize:11}}>{mobileToolsOpen?"Hide tools":"Show tools"}</button>}<button type="button" onClick={()=>setOverlays({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{(!isMobile||mobileToolsOpen)&&[["ema9","EMA 9"],["ma9","MA 9"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div><small style={{color:"#94a3b8"}}>EMA and SMA use TradingView default inputs: length 9, source Close, offset 0. ATR uses length 14 with Wilder RMA. Custom overlays retain their own logic and do not have universal TradingView defaults. Drag to pan, pinch to zoom, or use the mouse wheel.</small></div>
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
+      <DxbChartBrand/>
       {overlays.sr&&barsTimeframe===timeframe&&<div style={{position:"absolute",top:"50%",left:10,transform:"translateY(-50%)",zIndex:2,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:8,maxWidth:"min(72%,280px)",pointerEvents:"none"}}>
         {Number.isFinite(supportResistance.support)&&<span style={{background:"rgba(127,29,29,0.92)",border:"1px solid #ef4444",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>SUPPORT · {supportResistance.support.toFixed(pricePrecision)}</span>}
         {Number.isFinite(supportResistance.resistance)&&<span style={{background:"rgba(20,83,45,0.92)",border:"1px solid #22c55e",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>RESISTANCE · {supportResistance.resistance.toFixed(pricePrecision)}</span>}
       </div>}
     </div>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
+    <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
