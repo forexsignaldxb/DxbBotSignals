@@ -183,7 +183,7 @@ class ExnessScopeTests(unittest.TestCase):
             return {"candles": rows}
 
         with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \
              patch.object(feed, "_get_json", side_effect=fake_get_json):
             result = feed.candles("BTCUSD", "M1", 500)
 
