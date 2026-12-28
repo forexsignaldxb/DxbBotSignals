@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from indicators import analyse, atr
+from signal_market_data import completed_candles
 from exness_market import ExnessAPIError
 from push_notifications import send_signal_event
 
@@ -191,13 +192,9 @@ class ExnessSignalEngine:
                 transitioned.append({"id": signal["id"], "status": new_status})
 
         market = feed.candles(symbol, timeframe, 120)
-        raw_candles = sorted(
-            market.get("candles", []),
-            key=lambda row: int(row.get("timestamp", 0))
-        )
-        # Exclude the newest, potentially still-forming candle. Signals are based
-        # only on completed bars to avoid intrabar repainting.
-        completed = raw_candles[:-1]
+        # Filter by each candle's actual close boundary. This avoids using
+        # a forming bar without unnecessarily dropping a bar already closed by Exness.
+        completed = completed_candles(market.get("candles", []), timeframe)
         if len(completed) < 50:
             return {"symbol": symbol, "timeframe": timeframe, "result": "insufficient_candles",
                     "status_updates": transitioned}
@@ -214,7 +211,7 @@ class ExnessSignalEngine:
         if timeframe != "D1":
             try:
                 daily_market = feed.candles(symbol, "D1", 4)
-                for row in daily_market.get("candles", [])[:-1]:
+                for row in completed_candles(daily_market.get("candles", []), "D1"):
                     daily.append({
                         "time": int(int(row["timestamp"]) / 1000),
                         "open": float(row["open"]), "high": float(row["high"]),

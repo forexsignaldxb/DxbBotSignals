@@ -186,7 +186,7 @@ class ExnessScopeTests(unittest.TestCase):
             feed.candles("EURUSD", "M15", 1000, start=start, end=end)
 
         query = parse_qs(urlparse(captured["path"]).query)
-        expected_start = start - timedelta(minutes=15 * 52)
+        expected_start = start - timedelta(minutes=15 * 100)
         self.assertEqual(query["from"][0], expected_start.isoformat(timespec="seconds"))
         self.assertEqual(query["to"][0], end.isoformat(timespec="seconds"))
         self.assertNotIn("count", query)
