@@ -1123,7 +1123,8 @@ def update_strategy_validation(payload: StrategyValidationControlUpdate,
     return {"settings": _strategy_validation_response(rows[0]), "evidence_reset": changed}
 
 def _backtest_symbol_supported(symbol: str) -> bool:
-    return any(canonical_market_symbol(symbol, category) for category in ("Forex", "Metals", "Crypto"))
+    # Reuse the Exness feed's canonical instrument allowlist; avoid a missing helper.
+    return exness_feed.supported_symbol(symbol)
 
 
 app.include_router(create_backtest_admin_router(require_admin, exness_feed, _backtest_symbol_supported))
