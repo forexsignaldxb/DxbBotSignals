@@ -182,10 +182,11 @@ class ExnessScopeTests(unittest.TestCase):
         def fake_get_json(access_point, path, api_key, private_key):
             return {"candles": rows}
 
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \
-             patch.object(feed, "_get_json", side_effect=fake_get_json):
-            result = feed.candles("BTCUSD", "M1", 500)
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"):
+            with patch.object(feed, "_config", return_value=("key", None, "account", None, object())):
+                with patch.object(feed, "_get_json", side_effect=fake_get_json):
+                    result = feed.candles("BTCUSD", "M1", 500)
+
 
         self.assertEqual(result["count"], 2)
         self.assertEqual(result["rejected_candles"], 3)
