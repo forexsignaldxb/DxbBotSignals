@@ -924,6 +924,10 @@ def scalp_preview(payload: ScalpPreviewRequest, authorization: str | None = Head
     results = []
     for symbol in symbols:
         try:
+            if payload.target_mode == "cash_profit" and not symbol.endswith("USD"):
+                results.append({"symbol": symbol, "candidate": False,
+                                "reason": "cash_target_requires_usd_quote_currency"})
+                continue
             if not exness_feed.supported_symbol(symbol):
                 results.append({"symbol": symbol, "candidate": False, "reason": "unsupported_symbol"})
                 continue
