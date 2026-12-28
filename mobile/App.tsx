@@ -4,7 +4,7 @@ import {
   ScrollView, StatusBar, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
-import { apiGet } from './src/lib/api';
+import { apiGet, apiRequest } from './src/lib/api';
 import { supabase, supabaseConfigured } from './src/lib/supabase';
 import CandlestickChart from './src/components/CandlestickChart';
 import * as Notifications from 'expo-notifications';
@@ -14,11 +14,36 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
 
-type Tab = 'Market Watch' | 'Signals' | 'Charts' | 'Settings';
+type Tab = 'Market Watch' | 'Positions' | 'Signals' | 'Charts' | 'Settings';
 type Profile = { id: string; email?: string; full_name?: string; role?: string; account_status?: string };
 type Subscription = { expires_at: string; plans?: { name?: string; code?: string } };
 type Candle = { timestamp: number; open: number; high: number; low: number; close: number; volume?: number };
 type Quote = { symbol: string; bid: number; ask: number; spread: number; updated_at?: string; provider?: string };
+
+type ManualPosition = {
+  id: string; symbol: string; direction: 'BUY' | 'SELL'; entry_price: number;
+  volume: number; contract_size: number; stop_loss?: number | null; take_profit?: number | null;
+  status: 'OPEN' | 'CLOSED'; close_price?: number | null; closed_at?: string | null;
+  notes?: string; created_at: string;
+};
+type PositionForm = { symbol: string; direction: 'BUY' | 'SELL'; entry_price: string; volume: string; contract_size: string; stop_loss: string; take_profit: string; notes: string };
+function positionContractSize(symbol: string) {
+  const code = symbol.toUpperCase();
+  if (code.startsWith('XAU')) return 100;
+  if (code.startsWith('XAG')) return 5000;
+  if (/^(BTC|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB)/.test(code)) return 1;
+  if (/^[A-Z]{6}$/.test(code)) return 100000;
+  return 1;
+}
+function positionCurrency(symbol: string) {
+  const code = symbol.toUpperCase().replace(/[^A-Z]/g, '');
+  return code.length >= 6 ? code.slice(-3) : 'QUOTE';
+}
+function positionPnl(position: ManualPosition, exit: number) {
+  const sign = position.direction === 'BUY' ? 1 : -1;
+  return (exit - Number(position.entry_price)) * sign * Number(position.volume) * Number(position.contract_size);
+}
+
 type Signal = {
   id: string; symbol: string; direction: 'BUY' | 'SELL'; timeframe: string;
   entry_price: number; stop_loss: number; take_profit: number;
@@ -86,6 +111,15 @@ export default function App() {
   const [dailyCandles, setDailyCandles] = useState<Candle[]>([]);
   const [weeklyCandles, setWeeklyCandles] = useState<Candle[]>([]);
   const [monthlyCandles, setMonthlyCandles] = useState<Candle[]>([]);
+
+  const [positions, setPositions] = useState<ManualPosition[]>([]);
+  const [positionQuotes, setPositionQuotes] = useState<Record<string, Quote & { error?: string }>>({});
+  const [positionsLoading, setPositionsLoading] = useState(false);
+  const [positionSaving, setPositionSaving] = useState(false);
+  const [positionFilter, setPositionFilter] = useState<'OPEN' | 'CLOSED'>('OPEN');
+  const [editingPositionId, setEditingPositionId] = useState<string | null>(null);
+  const [positionForm, setPositionForm] = useState<PositionForm>({ symbol: 'XAUUSD', direction: 'BUY', entry_price: '', volume: '0.01', contract_size: '100', stop_loss: '', take_profit: '', notes: '' });
+
   const [signals, setSignals] = useState<Signal[]>([]);
   const [selectedSignal, setSelectedSignal] = useState<Signal | null>(null);
   const [signalFilter, setSignalFilter] = useState<'ACTIVE' | 'HISTORY'>('ACTIVE');
@@ -139,6 +173,17 @@ export default function App() {
     setDailyCandles(toChartTime(tf === 'D1' ? chartData.candles || [] : dailyData?.candles || []));
     setWeeklyCandles(toChartTime(tf === 'W1' ? chartData.candles || [] : weeklyData?.candles || []));
     setMonthlyCandles(toChartTime(tf === 'MN1' ? chartData.candles || [] : monthlyData?.candles || []));
+  }, []);
+
+
+  const loadPositions = useCallback(async (active: Session) => {
+    setPositionsLoading(true);
+    try {
+      const data = await apiGet<{ items?: ManualPosition[] }>('/v1/positions', active.access_token);
+      setPositions(data.items || []);
+    } catch (error: any) {
+      setNotice(error.message || 'Could not load manual positions.');
+    } finally { setPositionsLoading(false); }
   }, []);
 
   const loadSignals = useCallback(async (active: Session) => {
@@ -234,6 +279,35 @@ export default function App() {
     return () => clearInterval(timer);
   }, [session, tab, symbol, timeframe, loadCandles]);
 
+
+  useEffect(() => {
+    if (!session || profile?.role !== 'admin' || tab !== 'Positions') return;
+    loadPositions(session);
+    const timer = setInterval(() => loadPositions(session), 10000);
+    return () => clearInterval(timer);
+  }, [session, profile?.role, tab, loadPositions]);
+
+  useEffect(() => {
+    if (!session || tab !== 'Positions') return;
+    const symbols = [...new Set(positions.filter(item => item.status === 'OPEN').map(item => item.symbol))];
+    if (!symbols.length) { setPositionQuotes({}); return; }
+    let mounted = true;
+    const refresh = async () => {
+      const results = await Promise.all(symbols.map(async pair => {
+        try {
+          const q = await apiGet<Quote>('/v1/market/exness/quote?symbol=' + encodeURIComponent(pair), session.access_token);
+          return [pair, q] as const;
+        } catch (error: any) {
+          return [pair, { symbol: pair, bid: 0, ask: 0, spread: 0, error: error.message || 'Quote unavailable' }] as const;
+        }
+      }));
+      if (mounted) setPositionQuotes(Object.fromEntries(results));
+    };
+    refresh();
+    const timer = setInterval(refresh, 2500);
+    return () => { mounted = false; clearInterval(timer); };
+  }, [session, tab, positions]);
+
   useEffect(() => {
     if (!session || (tab !== 'Signals' && !(tab === 'Charts' && selectedSignal))) return;
     loadSignals(session);
@@ -304,6 +378,7 @@ export default function App() {
       await loadQuote(session, symbol);
       if (tab === 'Charts') await loadCandles(session, symbol, timeframe);
       if (tab === 'Signals') await loadSignals(session);
+      if (tab === 'Positions') await loadPositions(session);
     } finally { setRefreshing(false); }
   };
   const chooseSignal = (item: Signal) => { setSelectedSignal(item); setSymbol(item.symbol); setTimeframe(item.timeframe); setTab('Charts'); };
@@ -367,6 +442,108 @@ export default function App() {
     </ScrollView>;
   };
 
+
+  const resetPositionForm = () => {
+    setEditingPositionId(null);
+    setPositionForm({ symbol: 'XAUUSD', direction: 'BUY', entry_price: '', volume: '0.01', contract_size: '100', stop_loss: '', take_profit: '', notes: '' });
+  };
+  const savePosition = async () => {
+    if (!session) return;
+    const payload = {
+      symbol: positionForm.symbol.trim().toUpperCase(), direction: positionForm.direction,
+      entry_price: Number(positionForm.entry_price), volume: Number(positionForm.volume),
+      contract_size: Number(positionForm.contract_size),
+      stop_loss: positionForm.stop_loss ? Number(positionForm.stop_loss) : null,
+      take_profit: positionForm.take_profit ? Number(positionForm.take_profit) : null,
+      notes: positionForm.notes,
+    };
+    if (!payload.symbol || ![payload.entry_price, payload.volume, payload.contract_size].every(value => Number.isFinite(value) && value > 0)) {
+      setNotice('Enter a valid symbol, entry price, volume and contract size.'); return;
+    }
+    setPositionSaving(true);
+    try {
+      await apiRequest(editingPositionId ? '/v1/positions/' + editingPositionId : '/v1/positions', session.access_token, editingPositionId ? 'PATCH' : 'POST', payload);
+      resetPositionForm();
+      await loadPositions(session);
+      setNotice('Manual position saved.');
+    } catch (error: any) { setNotice(error.message || 'Could not save position.'); }
+    finally { setPositionSaving(false); }
+  };
+  const editPosition = (item: ManualPosition) => {
+    setEditingPositionId(item.id);
+    setPositionForm({ symbol: item.symbol, direction: item.direction, entry_price: String(item.entry_price), volume: String(item.volume), contract_size: String(item.contract_size), stop_loss: item.stop_loss ? String(item.stop_loss) : '', take_profit: item.take_profit ? String(item.take_profit) : '', notes: item.notes || '' });
+  };
+  const closePosition = async (item: ManualPosition) => {
+    if (!session) return;
+    const q = positionQuotes[item.symbol];
+    const closePrice = item.direction === 'BUY' ? Number(q?.bid) : Number(q?.ask);
+    if (!(closePrice > 0)) { setNotice('A live Exness Bid/Ask quote is required to record the close.'); return; }
+    Alert.alert('Record position close?', item.symbol + ' at ' + fmt(closePrice, 5), [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Close record', style: 'destructive', onPress: async () => {
+        setPositionSaving(true);
+        try {
+          await apiRequest('/v1/positions/' + item.id + '/close', session.access_token, 'POST', { close_price: closePrice });
+          await loadPositions(session);
+          setNotice('Position closed and added to history.');
+        } catch (error: any) { setNotice(error.message || 'Could not close position.'); }
+        finally { setPositionSaving(false); }
+      } },
+    ]);
+  };
+  const deletePosition = async (item: ManualPosition) => {
+    if (!session) return;
+    Alert.alert('Delete position record?', 'This only deletes the journal record. It does not affect any broker trade.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => {
+        setPositionSaving(true);
+        try {
+          await apiRequest('/v1/positions/' + item.id, session.access_token, 'DELETE');
+          await loadPositions(session);
+          setNotice('Position record deleted.');
+        } catch (error: any) { setNotice(error.message || 'Could not delete record.'); }
+        finally { setPositionSaving(false); }
+      } },
+    ]);
+  };
+
+  const renderPositions = () => {
+    const visible = positions.filter(item => item.status === positionFilter);
+    return <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing || positionsLoading} onRefresh={() => session && loadPositions(session)} tintColor={C.blue}/>} keyboardShouldPersistTaps="handled">
+      <View><Text style={s.eyebrow}>MANUAL POSITION JOURNAL</Text><Text style={s.heading}>Positions & live P/L</Text><Text style={s.muted}>Enter trades you open manually in your broker app. No broker account connection and no automatic orders.</Text></View>
+      <Panel><Text style={s.label}>LIVE EXIT PRICE RULE</Text><Text style={s.muted}>BUY positions use Exness Bid. SELL positions use Exness Ask. Gross P/L excludes commissions, swaps and currency conversion.</Text></Panel>
+      <Panel>
+        <Text style={s.sectionTitle}>{editingPositionId ? 'EDIT OPEN POSITION' : 'ADD MANUAL POSITION'}</Text>
+        <Field label="INSTRUMENT" value={positionForm.symbol} onChangeText={value => setPositionForm(current => ({ ...current, symbol: value.toUpperCase(), contract_size: String(positionContractSize(value)) }))} placeholder="XAUUSD"/>
+        <Text style={s.label}>DIRECTION</Text><View style={s.chipWrap}><Chip label="BUY" selected={positionForm.direction === 'BUY'} onPress={() => setPositionForm(current => ({ ...current, direction: 'BUY' }))}/><Chip label="SELL" selected={positionForm.direction === 'SELL'} onPress={() => setPositionForm(current => ({ ...current, direction: 'SELL' }))}/></View>
+        <Field label="ENTRY PRICE" value={positionForm.entry_price} onChangeText={value => setPositionForm(current => ({ ...current, entry_price: value }))} placeholder="Entry price" keyboardType="decimal-pad"/>
+        <Field label="VOLUME (LOTS)" value={positionForm.volume} onChangeText={value => setPositionForm(current => ({ ...current, volume: value }))} placeholder="0.01" keyboardType="decimal-pad"/>
+        <Field label="CONTRACT SIZE PER LOT" value={positionForm.contract_size} onChangeText={value => setPositionForm(current => ({ ...current, contract_size: value }))} placeholder="100" keyboardType="decimal-pad"/>
+        <Field label="STOP LOSS (OPTIONAL)" value={positionForm.stop_loss} onChangeText={value => setPositionForm(current => ({ ...current, stop_loss: value }))} placeholder="Stop loss" keyboardType="decimal-pad"/>
+        <Field label="TAKE PROFIT (OPTIONAL)" value={positionForm.take_profit} onChangeText={value => setPositionForm(current => ({ ...current, take_profit: value }))} placeholder="Take profit" keyboardType="decimal-pad"/>
+        <Field label="NOTES" value={positionForm.notes} onChangeText={value => setPositionForm(current => ({ ...current, notes: value }))} placeholder="Optional notes"/>
+        <Button label={positionSaving ? 'SAVING…' : editingPositionId ? 'SAVE CHANGES' : 'SAVE POSITION'} onPress={savePosition} disabled={positionSaving}/>
+        {editingPositionId && <Button label="CANCEL EDIT" secondary onPress={resetPositionForm}/>}
+        <Text style={s.tiny}>Contract-size defaults are editable estimates. Verify the Exness instrument specification. P/L is shown in the symbol's quote currency.</Text>
+      </Panel>
+      <View style={s.chipWrap}><Chip label={'OPEN (' + positions.filter(item => item.status === 'OPEN').length + ')'} selected={positionFilter === 'OPEN'} onPress={() => setPositionFilter('OPEN')}/><Chip label={'HISTORY (' + positions.filter(item => item.status === 'CLOSED').length + ')'} selected={positionFilter === 'CLOSED'} onPress={() => setPositionFilter('CLOSED')}/></View>
+      {visible.length ? visible.map(item => {
+        const q = positionQuotes[item.symbol];
+        const exit = item.status === 'OPEN' ? (item.direction === 'BUY' ? Number(q?.bid) : Number(q?.ask)) : Number(item.close_price);
+        const pnl = exit > 0 ? positionPnl(item, exit) : null;
+        const currency = positionCurrency(item.symbol);
+        return <Panel key={item.id}>
+          <View style={s.rowBetween}><View><Text style={s.symbol}>{item.symbol}</Text><Text style={s.tiny}>{item.direction} · {item.volume} lots · {item.status}</Text></View><Text style={{ color: pnl === null ? C.amber : pnl >= 0 ? C.green : C.red, fontSize: 17, fontWeight: '900' }}>{pnl === null ? 'WAITING FOR QUOTE' : (pnl >= 0 ? '+' : '') + fmt(pnl, 2) + ' ' + currency}</Text></View>
+          <View style={s.signalGrid}><View><Text style={s.label}>ENTRY</Text><Text style={s.quote}>{fmt(item.entry_price, 5)}</Text></View><View><Text style={s.label}>{item.status === 'OPEN' ? 'LIVE EXIT' : 'CLOSE'}</Text><Text style={s.quote}>{exit > 0 ? fmt(exit, 5) : '—'}</Text></View><View><Text style={s.label}>CONTRACT</Text><Text style={s.quote}>{fmt(item.contract_size, 2)}</Text></View></View>
+          <Text style={s.muted}>SL {item.stop_loss ? fmt(item.stop_loss, 5) : '—'} · TP {item.take_profit ? fmt(item.take_profit, 5) : '—'}</Text>
+          {item.status === 'OPEN' && <Text style={s.tiny}>BID {q?.bid ? fmt(q.bid, 5) : '—'} · ASK {q?.ask ? fmt(q.ask, 5) : '—'} · {q?.updated_at ? new Date(q.updated_at).toLocaleTimeString() : q?.error || 'Waiting for Exness quote'}</Text>}
+          {!!item.notes && <Text style={s.muted}>{item.notes}</Text>}
+          <View style={s.chipWrap}>{item.status === 'OPEN' && <><Button label="EDIT" secondary onPress={() => editPosition(item)}/><Button label="RECORD CLOSE" onPress={() => closePosition(item)} disabled={positionSaving || !(exit > 0)}/></>}<Button label="DELETE RECORD" secondary onPress={() => deletePosition(item)} disabled={positionSaving}/></View>
+        </Panel>;
+      }) : <Panel><Text style={s.sectionTitle}>{positionsLoading ? 'LOADING POSITIONS…' : positionFilter === 'OPEN' ? 'NO OPEN POSITIONS' : 'NO CLOSED POSITIONS'}</Text><Text style={s.muted}>Add a position after opening it manually in your broker app. The same journal is shared with the website.</Text></Panel>}
+    </ScrollView>;
+  };
+
   const renderSignals = () => <ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refreshAll} tintColor={C.blue}/>}>
     <View><Text style={s.heading}>Trading Signals</Text><Text style={s.muted}>All generated signals are listed here with entry, stop-loss, take-profit and status.</Text><Text style={s.tiny}>Rule-based analytical alerts only. They are not guaranteed results and do not place trades.</Text></View>
     <View style={s.chipWrap}><Chip label="ACTIVE" selected={signalFilter === 'ACTIVE'} onPress={() => setSignalFilter('ACTIVE')}/><Chip label="HISTORY" selected={signalFilter === 'HISTORY'} onPress={() => setSignalFilter('HISTORY')}/></View>
@@ -425,8 +602,8 @@ export default function App() {
     <Button label="SIGN OUT" secondary onPress={() => Alert.alert('Sign out?', 'You can sign in again with the same account.', [{ text: 'Cancel', style: 'cancel' }, { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut({ scope: 'local' }) }])}/>
   </ScrollView>;
 
-  const screens: Record<Tab, () => React.ReactNode> = { 'Market Watch': renderMarketWatch, Signals: renderSignals, Charts: renderCharts, Settings: renderAccount };
-  const icons: Record<Tab, string> = { 'Market Watch': '≋', Signals: '↗', Charts: '▥', Settings: '⚙' };
+  const screens: Record<Tab, () => React.ReactNode> = { 'Market Watch': renderMarketWatch, Positions: renderPositions, Signals: renderSignals, Charts: renderCharts, Settings: renderAccount };
+  const icons: Record<Tab, string> = { 'Market Watch': '≋', Positions: '◉', Signals: '↗', Charts: '▥', Settings: '⚙' };
   return <SafeAreaView style={s.root}>
     <StatusBar barStyle="light-content"/>
     <Modal visible={chartExpanded} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setChartExpanded(false)}>
@@ -451,7 +628,7 @@ export default function App() {
     <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>NATIVE MARKET INTELLIGENCE</Text></View><Pill color={C.green}>ONLINE</Pill></View>
     <View style={{ flex: 1 }}>{screens[tab]()}</View>
     {!!notice && <Pressable onPress={() => setNotice('')} style={s.noticeBar}><Text style={s.notice}>{notice}</Text><Text style={s.noticeDismiss}>×</Text></Pressable>}
-    <View style={s.tabbar}>{(['Market Watch', 'Signals', 'Charts', 'Settings'] as Tab[]).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
+    <View style={s.tabbar}>{(['Market Watch', 'Positions', 'Signals', 'Charts', 'Settings'] as Tab[]).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
   </SafeAreaView>;
 }
 
