@@ -65,7 +65,7 @@ export default function BacktestReportsPanel({api,token}){
     <div style={{borderTop:"1px solid #26384d",paddingTop:16}}>
       <div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>HISTORICAL REPLAY · EXNESS</div>
       <h3 style={{fontSize:18,margin:"6px 0"}}>Run backtest / independent retest</h3>
-      <p style={{...muted,lineHeight:1.6}}>Runs the experimental baseline-v0.1 on completed Exness Bid candles. Maximum three-day window; at least 52 warm-up candles required. Times are entered in your device's local timezone and sent to the API as UTC.</p>
+      <p style={{...muted,lineHeight:1.6}}>Replays the live baseline-v0.2 rules on completed Exness Bid candles: EMA 9 / SMA 9 alignment, ATR 14 Wilder RMA, 1.5× ATR stop and 3× ATR target. Entries are on the next candle open. Maximum three-day window; at least 52 warm-up candles required. Times are entered in your device's local timezone and sent to the API as UTC.</p>
     </div>
     <form onSubmit={run} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10,alignItems:"end"}}>
       <label style={muted}>Instrument<input value={symbol} onChange={e=>setSymbol(e.target.value)} maxLength={40} required style={{display:"block",width:"100%",boxSizing:"border-box",marginTop:5,padding:10,borderRadius:9,border:"1px solid #34465d",background:"#08111f",color:"#e5e7eb"}}/></label>
@@ -94,7 +94,7 @@ export default function BacktestReportsPanel({api,token}){
           ["Open at end",metric(latest.open_at_data_end)]
         ].map(([label,value])=><div key={label} style={card}><div style={muted}>{label.toUpperCase()}</div><b style={{display:"block",fontSize:19,marginTop:7,fontVariantNumeric:"tabular-nums"}}>{value}</b></div>)}
       </div>
-      <div style={{...card,...muted,lineHeight:1.6}}>Ruleset: {latest.ruleset} · Supertrend ATR {latest.supertrend?.atr_period} / factor {latest.supertrend?.multiplier}. Spread is a constant user-supplied assumption, not historical variable spread. This baseline is experimental and is not the complete approved strategy.</div>
+      <div style={{...card,...muted,lineHeight:1.6}}>Ruleset: {latest.ruleset}. Spread is a constant user-supplied assumption, not historical variable spread. This is a historical simulation, not a guarantee of future results.</div>
       <div style={{overflowX:"auto",...card}}>
         <b style={{fontSize:13}}>Trade ledger ({tradeRows.length})</b>
         {tradeRows.length?<table style={{width:"100%",borderCollapse:"collapse",fontSize:12,minWidth:620,marginTop:9}}>

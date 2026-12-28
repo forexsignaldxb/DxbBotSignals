@@ -89,12 +89,12 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
         safe_limit = max(1, min(int(limit), 50))
         query = urllib.parse.urlencode({
             "select": "id,test_type,symbol,timeframe,period_start,period_end_exclusive,created_at,report",
-            "strategy_version": "eq.baseline-v0.1",
+            "strategy_version": "eq.baseline-v0.2",
             "order": "created_at.desc",
             "limit": str(safe_limit),
         })
         items = _rest("/rest/v1/strategy_backtest_reports?" + query) or []
-        return {"items": items, "count": len(items), "strategy_version": "baseline-v0.1"}
+        return {"items": items, "count": len(items), "strategy_version": "baseline-v0.2"}
 
     @router.post("/v1/admin/backtest/exness/run")
     def run_exness_backtest(
@@ -108,7 +108,7 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
         start_dt, end_dt = _parse_period(payload.start, payload.end)
 
         controls_query = urllib.parse.urlencode({
-            "strategy_version": "eq.baseline-v0.1",
+            "strategy_version": "eq.baseline-v0.2",
             "select": "backtest_enabled,retest_required",
             "limit": "1",
         })
@@ -120,7 +120,7 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
 
         if payload.test_type == "RETEST":
             prior_query = urllib.parse.urlencode({
-                "strategy_version": "eq.baseline-v0.1",
+                "strategy_version": "eq.baseline-v0.2",
                 "test_type": "eq.BACKTEST",
                 "select": "period_start,period_end_exclusive",
                 "order": "created_at.desc",
@@ -189,7 +189,7 @@ def create_backtest_admin_router(require_admin, exness_feed, is_supported_symbol
             "validation_note": "A saved report is not an automatic pass. Owner-defined acceptance criteria and explicit approval are still required.",
         })
         record = {
-            "strategy_version": "baseline-v0.1",
+            "strategy_version": "baseline-v0.2",
             "test_type": payload.test_type,
             "symbol": symbol,
             "timeframe": payload.timeframe,
