@@ -26,3 +26,18 @@ export async function apiGet<T>(path: string, accessToken: string): Promise<T> {
   if (!response.ok) throw new Error(body.detail || `API request failed (${response.status})`);
   return body as T;
 }
+
+export async function apiRequest<T>(path: string, accessToken: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: unknown): Promise<T> {
+  const response = await fetch(API_URL + path, {
+    method,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      Accept: 'application/json',
+      ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || `API request failed (${response.status})`);
+  return body as T;
+}
