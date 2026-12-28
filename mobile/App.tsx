@@ -514,14 +514,14 @@ export default function App() {
       <Panel><Text style={s.label}>LIVE EXIT PRICE RULE</Text><Text style={s.muted}>BUY positions use Exness Bid. SELL positions use Exness Ask. Gross P/L excludes commissions, swaps and currency conversion.</Text></Panel>
       <Panel>
         <Text style={s.sectionTitle}>{editingPositionId ? 'EDIT OPEN POSITION' : 'ADD MANUAL POSITION'}</Text>
-        <Field label="INSTRUMENT" value={positionForm.symbol} onChangeText={value => setPositionForm(current => ({ ...current, symbol: value.toUpperCase(), contract_size: String(positionContractSize(value)) }))} placeholder="XAUUSD"/>
+        <Field label="INSTRUMENT" value={positionForm.symbol} onChangeText={(value: string) => setPositionForm(current => ({ ...current, symbol: value.toUpperCase(), contract_size: String(positionContractSize(value)) }))} placeholder="XAUUSD"/>
         <Text style={s.label}>DIRECTION</Text><View style={s.chipWrap}><Chip label="BUY" selected={positionForm.direction === 'BUY'} onPress={() => setPositionForm(current => ({ ...current, direction: 'BUY' }))}/><Chip label="SELL" selected={positionForm.direction === 'SELL'} onPress={() => setPositionForm(current => ({ ...current, direction: 'SELL' }))}/></View>
-        <Field label="ENTRY PRICE" value={positionForm.entry_price} onChangeText={value => setPositionForm(current => ({ ...current, entry_price: value }))} placeholder="Entry price" keyboardType="decimal-pad"/>
-        <Field label="VOLUME (LOTS)" value={positionForm.volume} onChangeText={value => setPositionForm(current => ({ ...current, volume: value }))} placeholder="0.01" keyboardType="decimal-pad"/>
-        <Field label="CONTRACT SIZE PER LOT" value={positionForm.contract_size} onChangeText={value => setPositionForm(current => ({ ...current, contract_size: value }))} placeholder="100" keyboardType="decimal-pad"/>
-        <Field label="STOP LOSS (OPTIONAL)" value={positionForm.stop_loss} onChangeText={value => setPositionForm(current => ({ ...current, stop_loss: value }))} placeholder="Stop loss" keyboardType="decimal-pad"/>
-        <Field label="TAKE PROFIT (OPTIONAL)" value={positionForm.take_profit} onChangeText={value => setPositionForm(current => ({ ...current, take_profit: value }))} placeholder="Take profit" keyboardType="decimal-pad"/>
-        <Field label="NOTES" value={positionForm.notes} onChangeText={value => setPositionForm(current => ({ ...current, notes: value }))} placeholder="Optional notes"/>
+        <Field label="ENTRY PRICE" value={positionForm.entry_price} onChangeText={(value: string) => setPositionForm(current => ({ ...current, entry_price: value }))} placeholder="Entry price" keyboardType="decimal-pad"/>
+        <Field label="VOLUME (LOTS)" value={positionForm.volume} onChangeText={(value: string) => setPositionForm(current => ({ ...current, volume: value }))} placeholder="0.01" keyboardType="decimal-pad"/>
+        <Field label="CONTRACT SIZE PER LOT" value={positionForm.contract_size} onChangeText={(value: string) => setPositionForm(current => ({ ...current, contract_size: value }))} placeholder="100" keyboardType="decimal-pad"/>
+        <Field label="STOP LOSS (OPTIONAL)" value={positionForm.stop_loss} onChangeText={(value: string) => setPositionForm(current => ({ ...current, stop_loss: value }))} placeholder="Stop loss" keyboardType="decimal-pad"/>
+        <Field label="TAKE PROFIT (OPTIONAL)" value={positionForm.take_profit} onChangeText={(value: string) => setPositionForm(current => ({ ...current, take_profit: value }))} placeholder="Take profit" keyboardType="decimal-pad"/>
+        <Field label="NOTES" value={positionForm.notes} onChangeText={(value: string) => setPositionForm(current => ({ ...current, notes: value }))} placeholder="Optional notes"/>
         <Button label={positionSaving ? 'SAVING…' : editingPositionId ? 'SAVE CHANGES' : 'SAVE POSITION'} onPress={savePosition} disabled={positionSaving}/>
         {editingPositionId && <Button label="CANCEL EDIT" secondary onPress={resetPositionForm}/>}
         <Text style={s.tiny}>Contract-size defaults are editable estimates. Verify the Exness instrument specification. P/L is shown in the symbol's quote currency.</Text>
