@@ -628,7 +628,7 @@ export default function App() {
     <View style={s.topbar}><View><Text style={s.topBrand}>DXB <Text style={{ color: C.blue }}>BOT</Text> SIGNALS</Text><Text style={s.tiny}>NATIVE MARKET INTELLIGENCE</Text></View><Pill color={C.green}>ONLINE</Pill></View>
     <View style={{ flex: 1 }}>{screens[tab]()}</View>
     {!!notice && <Pressable onPress={() => setNotice('')} style={s.noticeBar}><Text style={s.notice}>{notice}</Text><Text style={s.noticeDismiss}>×</Text></Pressable>}
-    <View style={s.tabbar}>{(['Market Watch', 'Positions', 'Signals', 'Charts', 'Settings'] as Tab[]).map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
+    <View style={s.tabbar}>{(['Market Watch', 'Positions', 'Signals', 'Charts', 'Settings'] as Tab[]).filter((item) => item !== 'Positions' || profile?.role === 'admin').map((item) => <Pressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => { setTab(item); setNotice(''); }} style={s.tabItem}><Text style={[s.tabIcon, tab === item && { color: C.blue }]}>{icons[item]}</Text><Text style={[s.tabText, tab === item && { color: C.blue, fontWeight: '900' }]}>{item}</Text></Pressable>)}</View>
   </SafeAreaView>;
 }
 
