@@ -168,6 +168,33 @@ class ExnessScopeTests(unittest.TestCase):
             self.assertIn(timeframe, ExnessMarketFeed.TIMEFRAMES)
 
 
+    def test_candle_response_rejects_invalid_ohlc_and_sorts_unique_timestamps(self):
+        feed = ExnessMarketFeed()
+        captured = {}
+        rows = [
+            {"time": "2026-12-28T10:02:00Z", "open": 100, "high": 101, "low": 99, "close": 100.5, "volume": 12},
+            {"time": "2026-12-28T10:01:00Z", "open": 100, "high": 98, "low": 99, "close": 100.5, "volume": 12},
+            {"time": "2026-12-28T10:02:00Z", "open": 100, "high": 102, "low": 99, "close": 101, "volume": 15},
+            {"time": "2026-12-28T10:03:00Z", "open": 100, "high": float("inf"), "low": 99, "close": 100, "volume": 1},
+            {"time": "2026-12-28T10:04:00Z", "open": -1, "high": 102, "low": 99, "close": 100, "volume": 1},
+        ]
+
+        def fake_get_json(access_point, path, api_key, private_key):
+            return {"candles": rows}
+
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
+             patch.object(feed, "_get_json", side_effect=fake_get_json):
+            result = feed.candles("BTCUSD", "M1", 500)
+
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["rejected_candles"], 3)
+        self.assertEqual([row["timestamp"] for row in result["candles"]],
+                         sorted(row["timestamp"] for row in result["candles"]))
+        latest = result["candles"][-1]
+        self.assertEqual(latest["close"], 101)
+        self.assertEqual(latest["high"], 102)
+
     def test_historical_candles_are_anchored_to_requested_period(self):
         from urllib.parse import parse_qs, urlparse
 
