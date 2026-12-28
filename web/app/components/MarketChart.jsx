@@ -172,8 +172,27 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const chartPalette=chartTheme==="dark"
     ? {background:"#0b1220",text:"#cbd5e1",grid:"#172235",border:"#334155"}
     : {background:"#ffffff",text:"#334155",grid:"#e2e8f0",border:"#cbd5e1"};
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false});
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
+  // Keep chart indicator selections on this browser across refreshes and logout/login.
+  // Hydrate before saving so the defaults never overwrite a user's saved choices.
+  useEffect(()=>{
+    try {
+      const saved=window.localStorage.getItem("dxb-chart-overlays-v1");
+      if(saved){
+        const parsed=JSON.parse(saved);
+        if(parsed&&typeof parsed==="object"&&!Array.isArray(parsed)){
+          setOverlays(current=>Object.fromEntries(Object.keys(current).map(key=>[key,typeof parsed[key]==="boolean"?parsed[key]:current[key]])));
+        }
+      }
+    } catch(e) { console.warn("Could not restore chart indicator selections",e); }
+    setOverlaysReady(true);
+  },[]);
+  useEffect(()=>{
+    if(!overlaysReady)return;
+    try { window.localStorage.setItem("dxb-chart-overlays-v1",JSON.stringify(overlays)); }
+    catch(e) { console.warn("Could not save chart indicator selections",e); }
+  },[overlays,overlaysReady]);
   const levels=analyseLevels(bars);
   const supportResistance=useMemo(()=>barsTimeframe===timeframe?detectSupportResistance(bars):{support:null,resistance:null},[bars,barsTimeframe,timeframe]);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
