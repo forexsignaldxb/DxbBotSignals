@@ -501,13 +501,13 @@ class ExnessMarketFeed:
         if start is not None and end is not None:
             if start.tzinfo is None or end.tzinfo is None or end <= start:
                 raise ExnessAPIError(400, "Historical candle range must use timezone-aware timestamps with end after start.")
-            # Include the required indicator warm-up before the selected test start.
-            fetch_start = start - timedelta(seconds=52 * seconds)
+            # Fetch extra history so provider gaps or boundary rounding do not consume the 52 valid warm-up candles required by the backtest.
+            fetch_start = start - timedelta(seconds=100 * seconds)
             requested_count = math.ceil((end - fetch_start).total_seconds() / seconds) + 2
             if requested_count > 1000:
                 raise ExnessAPIError(400, "The selected historical range exceeds the 1,000-candle provider limit.")
             # Exness requires either from+to OR from+count; never send all three.
-            # The extended from timestamp preserves all 52 required warm-up candles.
+            # The extended from timestamp includes a 48-candle buffer; the backtest still validates at least 52 closed warm-up candles.
             query_values = {
                 "instrument": requested, "timeframe": tf,
                 "from": fetch_start.astimezone(timezone.utc).isoformat(timespec="seconds"),
