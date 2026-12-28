@@ -524,21 +524,43 @@ class ExnessMarketFeed:
         query = urllib.parse.urlencode(query_values)
         path = "/v1/market-data/accounts/" + account_id + "/candles?" + query
         payload = self._get_json(access_point, path, api_key, private_key)
-        candles = []
-        for row in payload.get("candles", []):
+        candles_by_time = {}
+        rejected_candles = 0
+        rows = payload.get("candles", [])
+        if not isinstance(rows, list):
+            rows = []
+        for row in rows:
             try:
+                if not isinstance(row, dict):
+                    raise ValueError("Candle row must be an object")
                 stamp = datetime.fromisoformat(str(row["time"]).replace("Z", "+00:00"))
-                candles.append({
-                    "timestamp": int(stamp.timestamp() * 1000),
-                    "open": float(row["open"]), "high": float(row["high"]),
-                    "low": float(row["low"]), "close": float(row["close"]),
-                    "volume": float(row.get("volume") or 0),
-                })
-            except (KeyError, TypeError, ValueError):
-                continue
+                if stamp.tzinfo is None:
+                    stamp = stamp.replace(tzinfo=timezone.utc)
+                timestamp = int(stamp.timestamp() * 1000)
+                values = {
+                    key: float(row[key])
+                    for key in ("open", "high", "low", "close")
+                }
+                if timestamp <= 0 or not all(math.isfinite(value) and value > 0 for value in values.values()):
+                    raise ValueError("Candle timestamp or OHLC values are invalid")
+                high, low = values["high"], values["low"]
+                if high < max(values["open"], values["close"], low):
+                    raise ValueError("Candle high is below another OHLC value")
+                if low > min(values["open"], values["close"], high):
+                    raise ValueError("Candle low is above another OHLC value")
+                volume = float(row.get("volume") or 0)
+                if not math.isfinite(volume) or volume < 0:
+                    volume = 0.0
+                candles_by_time[timestamp] = {
+                    "timestamp": timestamp, **values, "volume": volume,
+                }
+            except (KeyError, TypeError, ValueError, OverflowError, OSError):
+                rejected_candles += 1
+        candles = [candles_by_time[key] for key in sorted(candles_by_time)]
         return {
             "symbol": requested, "timeframe": tf, "provider": "Exness",
             "candles": candles, "count": len(candles),
+            "rejected_candles": rejected_candles,
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "price_basis": "Exness broker bid candles",
         }
