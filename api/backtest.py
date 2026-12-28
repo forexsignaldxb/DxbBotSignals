@@ -1,7 +1,7 @@
-"""Offline historical replay for the current DXB baseline candidate rules.
+"""Offline historical replay for DXB baseline-v0.2 candidate rules.
 
 This is deliberately isolated from the live scanner and has no broker order,
-database-write, or signal-publication functionality. It evaluates baseline-v0.1
+database-write, or signal-publication functionality. It evaluates baseline-v0.2
 only; it is not the complete approved multi-indicator strategy.
 
 CSV columns: timestamp,open,high,low,close[,volume]
@@ -19,7 +19,7 @@ from typing import Any, Iterable
 
 from indicators import analyse, atr
 
-RULESET = "baseline-v0.1"
+RULESET = "baseline-v0.2"
 
 
 def _timestamp(value: Any) -> int:
@@ -249,10 +249,10 @@ def run_backtest(
         "bars_skipped_while_position_open": skipped_open,
         "trades": trades,
         "warnings": [
-            "This replays baseline-v0.1 (SMA20/50 alignment only), not the full multi-indicator strategy.",
+            "This replays baseline-v0.2: EMA 9 and SMA 9 alignment, ATR 14 Wilder RMA, 1.5x ATR stop-loss and 3x ATR take-profit (2R).",
             "Historical Ask candles and variable historical spread are unavailable in the current adapter; spread is modelled as a constant input.",
             "If stop and target are both touched in one OHLC candle, the stop is assumed first.",
-            "The engine uses next-candle-open entries and completed candles only to avoid look-ahead.",
+            "The engine uses completed signal candles and next-candle-open entries to avoid look-ahead. Signal direction follows the live EMA 9 / SMA 9 alignment rule.",
             "Results are research output, not a prediction or proof of future profitability.",
         ],
     }
