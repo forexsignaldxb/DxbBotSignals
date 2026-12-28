@@ -464,7 +464,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     if(!brokerQuote)return;
     const addLiveLine=(price,title,color,style=0,axisLabelVisible=false)=>{
       if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,lineColor:color,lineStyle:style,lineWidth:2,axisLabelVisible}));
+      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,color,axisLabelColor:color,lineStyle:style,lineWidth:2,axisLabelVisible}));
     };
     const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
     addLiveLine(bid,"BID","#ef4444",0,true);
