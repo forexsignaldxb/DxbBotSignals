@@ -14,7 +14,7 @@ SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
 origins = [x.strip() for x in os.getenv("CORS_ORIGINS", "*").split(",") if x.strip()]
 app = FastAPI(title="DXB BOT SIGNALS API", version="0.2.0")
-app.add_middleware(CORSMiddleware, allow_origins=origins if origins != ["*"] else ["*"], allow_credentials=False, allow_methods=["GET", "POST"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=origins if origins != ["*"] else ["*"], allow_credentials=False, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["*"])
 
 def supabase_get(path: str, token: str):
     if not SUPABASE_URL or not SUPABASE_ANON_KEY:
@@ -754,6 +754,114 @@ def exness_market_quote(
     except ExnessAPIError as exc:
         raise HTTPException(exc.status_code, exc.detail)
 
+
+
+# Owner-only manual position journal. These are user-entered records, not broker orders.
+from typing import Literal
+
+class ManualPositionCreate(BaseModel):
+    symbol: str = Field(min_length=1, max_length=40)
+    direction: Literal["BUY", "SELL"]
+    entry_price: float = Field(gt=0)
+    volume: float = Field(gt=0, le=1000000)
+    contract_size: float = Field(gt=0, le=1000000000)
+    stop_loss: float | None = Field(default=None, gt=0)
+    take_profit: float | None = Field(default=None, gt=0)
+    notes: str = Field(default="", max_length=1000)
+
+class ManualPositionUpdate(BaseModel):
+    symbol: str | None = Field(default=None, min_length=1, max_length=40)
+    direction: Literal["BUY", "SELL"] | None = None
+    entry_price: float | None = Field(default=None, gt=0)
+    volume: float | None = Field(default=None, gt=0, le=1000000)
+    contract_size: float | None = Field(default=None, gt=0, le=1000000000)
+    stop_loss: float | None = Field(default=None, gt=0)
+    take_profit: float | None = Field(default=None, gt=0)
+    notes: str | None = Field(default=None, max_length=1000)
+
+def _manual_positions_rest(path: str, method: str = "GET", payload: Any = None):
+    service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not SUPABASE_URL or not service_key:
+        raise HTTPException(503, "Manual position storage is not configured.")
+    body = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        SUPABASE_URL + path, data=body,
+        headers={"apikey": service_key, "Authorization": "Bearer " + service_key,
+                 "Accept": "application/json", "Content-Type": "application/json",
+                 "Prefer": "return=representation"},
+        method=method
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300]
+        logging.error("Manual position storage request failed: %s", detail)
+        raise HTTPException(502, "Could not save or load manual positions.")
+    except HTTPException:
+        raise
+    except Exception:
+        logging.exception("Manual position storage unavailable")
+        raise HTTPException(503, "Manual position storage is unavailable.")
+
+@app.get("/v1/positions")
+def list_manual_positions(authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    query = urllib.parse.urlencode({"user_id": "eq." + uid, "select": "*",
+                                    "order": "created_at.desc", "limit": "500"})
+    return {"items": _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query) or []}
+
+@app.post("/v1/positions")
+def create_manual_position(payload: ManualPositionCreate,
+                           authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    row = payload.model_dump()
+    row.update({"user_id": uid, "status": "OPEN"})
+    rows = _manual_positions_rest("/rest/v1/dxb_manual_positions", "POST", row)
+    if not rows:
+        raise HTTPException(500, "The manual position was not saved.")
+    return {"item": rows[0]}
+
+@app.patch("/v1/positions/{position_id}")
+def update_manual_position(position_id: str, payload: ManualPositionUpdate,
+                           authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    updates = payload.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(400, "No position changes were supplied.")
+    query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
+                                    "status": "eq.OPEN"})
+    rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", updates)
+    if not rows:
+        raise HTTPException(404, "Open manual position not found.")
+    return {"item": rows[0]}
+
+class ManualPositionClose(BaseModel):
+    close_price: float = Field(gt=0)
+
+@app.post("/v1/positions/{position_id}/close")
+def close_manual_position(position_id: str, payload: ManualPositionClose,
+                          authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
+                                    "status": "eq.OPEN"})
+    rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", {
+        "status": "CLOSED", "close_price": payload.close_price,
+        "closed_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(timezone.utc).isoformat()
+    })
+    if not rows:
+        raise HTTPException(404, "Open manual position not found.")
+    return {"item": rows[0]}
+
+@app.delete("/v1/positions/{position_id}")
+def delete_manual_position(position_id: str,
+                           authorization: str | None = Header(default=None)):
+    uid = require_admin(authorization)
+    query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid})
+    rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "DELETE")
+    return {"deleted": True, "items": rows or []}
 
 @app.get("/v1/market/exness/candles")
 def exness_market_candles(
