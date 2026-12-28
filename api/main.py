@@ -1,4 +1,4 @@
-import os, hmac, json, time, hashlib, logging, threading, urllib.request, urllib.parse, urllib.error
+import os, hmac, json, time, hashlib, logging, threading, re, urllib.request, urllib.parse, urllib.error
 from datetime import datetime, timezone
 from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from indicators import analyse, atr
 from exness_market import exness_feed, ExnessAPIError
 from exness_signals import exness_signal_engine
+from scalp_strategy import analyse_scalp
 from push_notifications import register_device, get_preferences, update_preferences, send_test_notification
 from backtest_admin import create_backtest_admin_router
 
@@ -900,6 +901,57 @@ def exness_signals_list(
         raise HTTPException(503, str(exc))
     return {"items": items, "count": len(items), "limit": limit, "offset": offset,
             "source": "DXB Exness signal engine"}
+
+
+class ScalpPreviewRequest(BaseModel):
+    symbols: list[str] = Field(default_factory=lambda: ["XAUUSD", "EURUSD", "BTCUSD"], min_length=1, max_length=12)
+    target_mode: str = Field(default="price_move", max_length=20)
+    target_amount: float = Field(default=5.0)
+    lots: float | None = Field(default=None, gt=0)
+    contract_size: float | None = Field(default=None, gt=0)
+
+
+@app.post("/v1/admin/scalp/preview")
+def scalp_preview(payload: ScalpPreviewRequest, authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    if payload.target_mode not in {"price_move", "cash_profit"}:
+        raise HTTPException(400, "Target mode must be price_move or cash_profit.")
+    if payload.target_amount not in {5.0, 10.0}:
+        raise HTTPException(400, "Target amount must be 5 or 10.")
+    symbols = list(dict.fromkeys(re.sub(r"[^A-Z0-9]", "", s.upper()) for s in payload.symbols if s.strip()))
+    if not symbols or len(symbols) > 12:
+        raise HTTPException(400, "Choose between 1 and 12 valid instruments.")
+    results = []
+    for symbol in symbols:
+        try:
+            if payload.target_mode == "cash_profit" and not symbol.endswith("USD"):
+                results.append({"symbol": symbol, "candidate": False,
+                                "reason": "cash_target_requires_usd_quote_currency"})
+                continue
+            if not exness_feed.supported_symbol(symbol):
+                results.append({"symbol": symbol, "candidate": False, "reason": "unsupported_symbol"})
+                continue
+            m5 = exness_feed.candles(symbol, "M5", 120)
+            h1 = exness_feed.candles(symbol, "H1", 80)
+            result = analyse_scalp(
+                m5.get("candles", []), h1.get("candles", []),
+                target_mode=payload.target_mode, target_amount=payload.target_amount,
+                lots=payload.lots, contract_size=payload.contract_size,
+            )
+            results.append({"symbol": symbol, **result, "market_data_source": "Exness",
+                            "price_basis": "Exness bid candles; preview only"})
+        except ExnessAPIError as exc:
+            results.append({"symbol": symbol, "candidate": False,
+                            "reason": "market_data_unavailable", "detail": exc.detail})
+        except (TypeError, ValueError) as exc:
+            results.append({"symbol": symbol, "candidate": False,
+                            "reason": "invalid_input_or_market_data", "detail": str(exc)[:160]})
+        except Exception:
+            logging.exception("Scalp preview failed for %s", symbol)
+            results.append({"symbol": symbol, "candidate": False, "reason": "preview_error"})
+    return {"strategy": "SCALP_REJECTION_V1", "mode": "preview_only",
+            "results": results, "count": len(results),
+            "warning": "Experimental analytical preview only. No signals are stored or published; no orders are placed."}
 
 
 class PushDeviceRegistration(BaseModel):
