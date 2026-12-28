@@ -147,7 +147,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const updateTheme=()=>{
       const hour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Dubai",hour:"2-digit",hourCycle:"h23"}).format(new Date()));
       setChartTheme(hour>=6&&hour<18?"dark":"light");
-    };    updateTheme();
+    };
+    updateTheme();
     const timer=setInterval(updateTheme,60000);
     return ()=>clearInterval(timer);
   },[]);
@@ -296,7 +297,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
         chart.current={instance,candles,volume,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
-        instance.subscribeClick(param=>{          if(!param?.time)return;
+        instance.subscribeClick(param=>{
+          if(!param?.time)return;
           const candle=param.seriesData?.get(candles);
           if(!candle)return;
           const timestamp=typeof param.time==="number"?param.time*1000:Date.UTC(param.time.year,param.time.month-1,param.time.day);
@@ -445,7 +447,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const groups=new Map();
         rows.forEach(k=>{const d=new Date(k.timestamp*1000),key=keyFor(d),g=groups.get(key)||{high:-Infinity,low:Infinity,close:k.close};g.high=Math.max(g.high,k.high);g.low=Math.min(g.low,k.low);g.close=k.close;groups.set(key,g);});
         const completed=[...groups.values()];const prev=completed[completed.length-2];
-        if(prev){const prefix=kind==="weekly"?"PW":"PM";addPrice(prev.high,prefix+" HIGH",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.low,prefix+" LOW",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.close,prefix+" CLOSE",kind==="weekly"?"#c084fc":"#f472b6",0,1,false);}      };
+        if(prev){const prefix=kind==="weekly"?"PW":"PM";addPrice(prev.high,prefix+" HIGH",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.low,prefix+" LOW",kind==="weekly"?"#c084fc":"#f472b6",2,1,false);addPrice(prev.close,prefix+" CLOSE",kind==="weekly"?"#c084fc":"#f472b6",0,1,false);}
+      };
       if(overlays.weekly)addPeriodLevels("weekly",dailyBars);
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
       if(visibleRange)instance.timeScale().setVisibleLogicalRange(visibleRange);else instance.timeScale().fitContent();
