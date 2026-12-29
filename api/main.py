@@ -1138,6 +1138,25 @@ def _run_exness_signal_worker():
     global EXNESS_LAST_SCAN_REPORT
     interval = max(180, min(1800, int(os.getenv("DXB_SIGNAL_SCAN_INTERVAL_SECONDS", "300"))))
     logging.warning("Exness signal worker loop entered; scan interval seconds=%s", interval)
+    # Prime the account-wide tick subscription before the first strategy scan.
+    # Without this, the first scan starts the socket and immediately reports every
+    # quote as unavailable while Exness is still acknowledging the subscription.
+    try:
+        catalogue = exness_feed.instrument_catalogue()
+        expected = len(catalogue.get("market_data_instruments", []))
+        logging.warning("Exness market feed warm-up subscribed to %s eligible instruments", expected)
+        deadline = time.monotonic() + 15
+        fresh = 0
+        while time.monotonic() < deadline:
+            feed_status = exness_feed.status()
+            fresh = int(feed_status.get("fresh_quotes", 0) or 0)
+            if fresh > 0:
+                break
+            time.sleep(1)
+        logging.warning("Exness market feed warm-up complete: %s fresh quotes for %s eligible instruments",
+                        fresh, expected)
+    except Exception:
+        logging.exception("Exness market feed warm-up failed; scanner will continue with normal retries")
     last_scan = 0.0
     while True:
         now = time.time()
