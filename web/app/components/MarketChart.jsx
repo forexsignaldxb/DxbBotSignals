@@ -325,21 +325,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const lowerWick=inspectedCandle?Math.min(Number(inspectedCandle.open),Number(inspectedCandle.close))-Number(inspectedCandle.low):null;
   const candleDirection=inspectedCandle?(Number(inspectedCandle.close)>Number(inspectedCandle.open)?"BULLISH":Number(inspectedCandle.close)<Number(inspectedCandle.open)?"BEARISH":"DOJI"):"—";
   useEffect(()=>{
-    let alive=true, timer=null;
-    async function loadQuote(){
-      try {
-        const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
-        const bid=Number(body.bid),ask=Number(body.ask),price=Number(body.price??(bid>0&&ask>=bid?(bid+ask)/2:NaN));
-        if(!Number.isFinite(price)||price<=0) throw new Error("Invalid live quote");
-        if(alive){setLivePrice(price);setPriceUpdatedAt(body.updated_at||new Date().toISOString());setPriceStatus("Live quote · Exness");}
-      } catch(e) { if(alive) setPriceStatus("Exness live quote unavailable · showing latest Exness candle close"); }
-    }
-    loadQuote(); timer=setInterval(loadQuote,5000);
-    return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,feedSymbol,previewOnly]);
-  useEffect(()=>{
     let alive=true;
     async function loadDaily(){
       const headers=token?{Authorization:"Bearer "+token}:{};
