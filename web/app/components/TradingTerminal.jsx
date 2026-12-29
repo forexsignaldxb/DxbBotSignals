@@ -23,7 +23,7 @@ export default function TradingTerminal({api,token,instruments=[]}) {
   const [positionError,setPositionError]=useState("");
   const [lastRefresh,setLastRefresh]=useState(null);
   const selected=instruments.find(x=>x.symbol===symbol)||instruments[0]||null;
-  const quotePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  const quotePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")||selected?.category==="Indices"||selected?.category==="Energies"?2:5);
   const filtered=useMemo(()=>instruments.filter(x=>(category==="All"||x.category===category)&&((x.symbol||"").toLowerCase().includes(search.toLowerCase())||(x.display_name||"").toLowerCase().includes(search.toLowerCase()))),[instruments,category,search]);
   const categories=useMemo(()=>["All",...new Set(instruments.map(x=>x.category).filter(Boolean))],[instruments]);
   const handleQuoteChange=useCallback((data,error)=>{
