@@ -476,7 +476,9 @@ class ExnessMarketFeed:
             self._subscription_retry_scheduled = True
 
         def retry():
-            time.sleep(max(0.25, wait_seconds))
+            # Leave a small margin beyond the server token-refill estimate so
+            # the retry cannot race the refill boundary or an active batch sender.
+            time.sleep(max(0.25, wait_seconds) + 0.5)
             with self._lock:
                 self._subscription_retry_scheduled = False
                 desired = sorted(self._desired_symbols)
