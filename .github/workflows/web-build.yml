@@ -23,10 +23,20 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Install web dependencies
-        run: npm install --no-audit --no-fund
-      - name: Build Next.js website
+        run: npm ci --no-audit --no-fund
+      - name: Build Next.js website with private diagnostic maps
         env:
           NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder
           NEXT_PUBLIC_API_URL: https://example.invalid
+          DXB_DIAGNOSTIC_SOURCEMAPS: "true"
         run: npm run build
+      - name: Upload private diagnostic bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxb-homepage-diagnostic-sourcemaps
+          path: |
+            web/.next/static/chunks/app/page-*.js
+            web/.next/static/chunks/app/page-*.js.map
+          if-no-files-found: error
+          retention-days: 1
