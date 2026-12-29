@@ -484,7 +484,7 @@ export default function Home() {
         </section>
         <aside className="terminal-inspector">
           <div className="terminal-inspector-card"><div className="terminal-eyebrow">DXB WORKSPACE</div><h3>Market overview</h3><p>Live Exness quotes and candles. Your chart tools and signal rules stay independent.</p></div>
-          <div className="terminal-inspector-card"><div className="terminal-eyebrow">DATA CONNECTION</div><div className="terminal-metric"><span>Provider</span><b>Exness</b></div><div className="terminal-metric"><span>Market feed</span><b className="terminal-positive">Live</b></div><div className="terminal-metric"><span>Execution</span><b>Disabled</b></div></div>
+          <div className="terminal-inspector-card"><div className="terminal-eyebrow">DATA CONNECTION</div><div className="terminal-metric"><span>Provider</span><b>Exness</b></div><div className="terminal-metric"><span>Data source</span><b>Quotes + candles</b></div><div className="terminal-metric"><span>Execution</span><b>Disabled</b></div></div>
           <div className="terminal-inspector-card"><div className="terminal-eyebrow">YOUR TOOLS</div><button className="terminal-action" onClick={()=>setTab("live-signals")}>Open live signals <span>↗</span></button><button className="terminal-action" onClick={()=>setTab("positions")}>Positions & history <span>↗</span></button><button className="terminal-action" onClick={()=>setTab("market-watch")}>Full market watch <span>↗</span></button></div>
           <div className="terminal-inspector-card terminal-note"><b>Chart behaviour</b><p>Manual pan and zoom are preserved. Live follow resumes after 8 seconds without chart interaction, or immediately with Go live.</p></div>
         </aside>
