@@ -130,6 +130,7 @@ class ExnessMarketFeed:
         self._ws_thread: threading.Thread | None = None
         self._subscribed: set[str] = set()
         self._desired_symbols: set[str] = set()
+        self._rejected_symbols: set[str] = set()
         self._pending_subscriptions: dict[str, list[str]] = {}
         self._subscription_batch_app = None
         self._quotes: dict[str, dict[str, Any]] = {}
@@ -380,12 +381,35 @@ class ExnessMarketFeed:
             window = float(rate.get("window_seconds", 0))
             burst = float(rate.get("burst", 0))
             if limit > 0 and window > 0 and burst > 0 and all(math.isfinite(x) for x in (limit, window, burst)):
-                chunk_size = max(1, min(int(burst), int(limit)))
-                delay = max(0.05, chunk_size * window / limit)
-                return chunk_size, delay
+                # Subscribe one symbol per operation. A bad broker symbol then
+                # cannot invalidate 24 good symbols in the same request.
+                return 1, max(0.05, window / limit + 0.01)
         except (TypeError, ValueError, OverflowError):
             pass
         return 1, 30.0
+
+    def _mark_symbol_unavailable(self, symbol: str, reason: str):
+        key = str(symbol or "").strip().upper()
+        if not key:
+            return
+        with self._lock:
+            self._rejected_symbols.add(key)
+            self._desired_symbols.discard(key)
+            self._subscribed.discard(key)
+            if self._instrument_catalogue:
+                for item in self._instrument_catalogue.get("instruments", []):
+                    if str(item.get("symbol", "")).upper() == key:
+                        item["market_data_supported"] = False
+                self._instrument_catalogue["market_data_supported_count"] = sum(
+                    1 for item in self._instrument_catalogue.get("instruments", [])
+                    if item.get("market_data_supported")
+                )
+                self._instrument_catalogue["market_data_instruments"] = [
+                    item for item in self._instrument_catalogue.get("market_data_instruments", [])
+                    if str(item).upper() != key
+                ]
+        logging.warning("Exness market-data symbol %s was excluded after provider response %s", key, reason)
+
 
     def _queue_subscription_batches(self, app, instruments: list[str]):
         with self._lock:
@@ -531,13 +555,17 @@ class ExnessMarketFeed:
                     result.append(symbol)
             return sorted(result, key=str.upper)
 
+        if force_refresh:
+            with self._lock:
+                self._rejected_symbols.clear()
         all_instruments = fetch_list(False)
         tradable_instruments = fetch_list(True)
         tradable = {item.upper() for item in tradable_instruments}
         now = datetime.now(timezone.utc).isoformat()
         market_data_instruments = [
             item for item in tradable_instruments
-            if self.supported_symbol(item) and self.market_session(item) != "CLOSED_WEEKEND"
+            if self.supported_symbol(item) and item.upper() not in self._rejected_symbols
+            and self.market_session(item) != "CLOSED_WEEKEND"
         ]
         result = {
             "provider": "Exness",
@@ -546,12 +574,12 @@ class ExnessMarketFeed:
             "tradable_only_filter": False,
             "instruments": [
                 {"symbol": item, "tradable": item.upper() in tradable,
-                 "market_data_supported": self.supported_symbol(item)}
+                 "market_data_supported": self.supported_symbol(item) and item.upper() not in self._rejected_symbols}
                 for item in all_instruments
             ],
             "count": len(all_instruments),
             "tradable_count": len(tradable),
-            "market_data_supported_count": sum(1 for item in all_instruments if self.supported_symbol(item)),
+            "market_data_supported_count": sum(1 for item in all_instruments if self.supported_symbol(item) and item.upper() not in self._rejected_symbols),
             "market_data_instruments": market_data_instruments,
             "tradable_instruments": tradable_instruments,
             "stocks_api_restricted": True,
@@ -574,6 +602,7 @@ class ExnessMarketFeed:
         requested = sorted({
             str(item).strip().upper() for item in symbols
             if isinstance(item, str) and self.supported_symbol(item)
+            and str(item).strip().upper() not in self._rejected_symbols
             and self.market_session(item) != "CLOSED_WEEKEND"
         }, key=str.upper)
         if not requested:
@@ -648,9 +677,13 @@ class ExnessMarketFeed:
                             else:
                                 with self._lock:
                                     failed_symbols = self._pending_subscriptions.pop(str(row.get("id", "")), None)
-                                    if failed_symbols:
-                                        self._subscribed.difference_update(failed_symbols)
                                     self._last_ws_error = "Exness tick stream error: " + detail[:160]
+                                if failed_symbols:
+                                    # With single-symbol subscription requests, isolate
+                                    # unavailable symbols instead of retrying a bad batch
+                                    # forever and blocking the rest of the watchlist.
+                                    for failed_symbol in failed_symbols:
+                                        self._mark_symbol_unavailable(failed_symbol, detail[:80])
                             logging.warning("Exness tick stream reported an API error: %s", detail[:160])
                         continue
                     instrument = str(row.get("instrument") or "").upper()
@@ -729,6 +762,9 @@ class ExnessMarketFeed:
             raise ExnessAPIError(400, "This instrument is outside the supported Exness market-data scope.")
         if self.market_session(requested) == "CLOSED_WEEKEND":
             raise ExnessAPIError(423, "MARKET_CLOSED: This Exness market is closed for the weekend. Bid/Ask quotes are unavailable until trading reopens.")
+        with self._lock:
+            if requested in self._rejected_symbols:
+                raise ExnessAPIError(404, "Exness did not provide live market data for this instrument.")
         self._start_stream(requested)
         with self._lock:
             quote = self._quotes.get(requested)
