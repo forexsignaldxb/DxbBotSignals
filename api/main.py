@@ -724,6 +724,168 @@ def import_xm_market_catalogue(authorization: str | None = Header(default=None))
         raise HTTPException(502, "Could not download or parse the official XMTrading PDF: "+str(exc)[:300])
 
 
+
+# Owner-only, read-only Exness timeframe health sweep. Runs asynchronously so a
+# complete symbol × interval sweep does not time out an HTTP request.
+EXNESS_TIMEFRAME_HEALTH: dict[str, Any] = {
+    "status": "not_started", "scan_id": None, "started_at": None,
+    "completed_at": None, "results": [], "summary": {},
+}
+EXNESS_TIMEFRAME_HEALTH_LOCK = threading.Lock()
+
+def _run_exness_timeframe_health_scan(scan_id: str) -> None:
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    started = datetime.now(timezone.utc)
+    symbols = tuple(dict.fromkeys(
+        item.strip().upper() for item in os.getenv(
+            "DXB_SIGNAL_SYMBOLS", "EURUSD,GBPUSD,USDJPY,XAUUSD,XAGUSD,BTCUSD,ETHUSD"
+        ).split(",") if item.strip()
+    ))
+    timeframes = tuple(exness_feed.TIMEFRAMES.keys())
+    jobs = [(symbol, timeframe) for symbol in symbols for timeframe in timeframes]
+    results: list[dict[str, Any]] = []
+
+    def check(pair: tuple[str, str]) -> dict[str, Any]:
+        symbol, timeframe = pair
+        seconds = int(exness_feed.TIMEFRAMES[timeframe])
+        checked_at = datetime.now(timezone.utc)
+        if exness_feed.market_session(symbol, checked_at) == "CLOSED_WEEKEND":
+            return {
+                "symbol": symbol, "timeframe": timeframe, "status": "market_closed",
+                "requested_candles": 80, "raw_candles": 0, "valid_candles": 0,
+                "closed_candles": 0, "rejected_candles": 0,
+                "oldest_candle_at": None, "newest_candle_at": None,
+                "last_closed_candle_age_seconds": None,
+                "checked_at": checked_at.isoformat(),
+                "reason": "Weekend market closure; not counted as a feed failure.",
+            }
+        try:
+            payload = exness_feed.candles(symbol, timeframe, 80)
+            now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+            rows = payload.get("candles", [])
+            valid = sorted(
+                [row for row in rows if isinstance(row, dict) and isinstance(row.get("timestamp"), (int, float))],
+                key=lambda row: int(row["timestamp"])
+            )
+            closed = [
+                row for row in valid
+                if int(row["timestamp"]) + seconds * 1000 <= now_ms
+            ]
+            newest = int(closed[-1]["timestamp"]) if closed else None
+            oldest = int(valid[0]["timestamp"]) if valid else None
+            age = round(max(0, (now_ms - (newest + seconds * 1000)) / 1000), 1) if newest else None
+            freshness_limit = max(900, seconds * 3)
+            if not valid:
+                status, reason = "no_valid_candles", "Exness returned no valid OHLC candles."
+            elif len(closed) < 50:
+                status, reason = "insufficient_history", "Fewer than 50 fully closed candles were returned."
+            elif age is not None and age > freshness_limit:
+                status, reason = "stale", "Newest closed candle exceeds the timeframe freshness threshold."
+            else:
+                status, reason = "healthy", "Valid, closed and sufficiently fresh candle history received."
+            return {
+                "symbol": symbol, "timeframe": timeframe, "status": status,
+                "requested_candles": 80, "raw_candles": len(rows),
+                "valid_candles": len(valid), "closed_candles": len(closed),
+                "rejected_candles": int(payload.get("rejected_candles", 0)),
+                "oldest_candle_at": datetime.fromtimestamp(oldest / 1000, timezone.utc).isoformat() if oldest else None,
+                "newest_candle_at": datetime.fromtimestamp(newest / 1000, timezone.utc).isoformat() if newest else None,
+                "last_closed_candle_age_seconds": age,
+                "freshness_limit_seconds": freshness_limit,
+                "checked_at": checked_at.isoformat(),
+                "reason": reason,
+            }
+        except ExnessAPIError as exc:
+            status = "market_closed" if exc.status_code == 423 else (
+                "provider_rate_limited" if exc.status_code == 429 else
+                "provider_error" if exc.status_code >= 500 else "unsupported_or_rejected"
+            )
+            return {
+                "symbol": symbol, "timeframe": timeframe, "status": status,
+                "requested_candles": 80, "raw_candles": 0, "valid_candles": 0,
+                "closed_candles": 0, "rejected_candles": 0,
+                "oldest_candle_at": None, "newest_candle_at": None,
+                "last_closed_candle_age_seconds": None,
+                "http_status": exc.status_code, "checked_at": checked_at.isoformat(),
+                "reason": exc.detail,
+            }
+        except Exception as exc:
+            logging.warning("Exness timeframe health check failed for %s %s: %s",
+                            symbol, timeframe, type(exc).__name__)
+            return {
+                "symbol": symbol, "timeframe": timeframe, "status": "internal_error",
+                "requested_candles": 80, "raw_candles": 0, "valid_candles": 0,
+                "closed_candles": 0, "rejected_candles": 0,
+                "oldest_candle_at": None, "newest_candle_at": None,
+                "last_closed_candle_age_seconds": None,
+                "checked_at": checked_at.isoformat(),
+                "reason": "Internal diagnostic error (" + type(exc).__name__ + ").",
+            }
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(check, pair) for pair in jobs]
+        for future in as_completed(futures):
+            results.append(future.result())
+            with EXNESS_TIMEFRAME_HEALTH_LOCK:
+                if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
+                    EXNESS_TIMEFRAME_HEALTH["results"] = sorted(
+                        results, key=lambda row: (row["symbol"], row["timeframe"])
+                    )
+                    EXNESS_TIMEFRAME_HEALTH["completed_pairs"] = len(results)
+                    EXNESS_TIMEFRAME_HEALTH["total_pairs"] = len(jobs)
+
+    results.sort(key=lambda row: (row["symbol"], row["timeframe"]))
+    counts: dict[str, int] = {}
+    by_timeframe: dict[str, dict[str, int]] = {}
+    for row in results:
+        state = row["status"]
+        counts[state] = counts.get(state, 0) + 1
+        bucket = by_timeframe.setdefault(row["timeframe"], {})
+        bucket[state] = bucket.get(state, 0) + 1
+    finished = datetime.now(timezone.utc)
+    with EXNESS_TIMEFRAME_HEALTH_LOCK:
+        if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
+            EXNESS_TIMEFRAME_HEALTH.update({
+                "status": "completed", "completed_at": finished.isoformat(),
+                "results": results, "summary": {
+                    "symbols_checked": len(symbols), "timeframes_checked": len(timeframes),
+                    "pairs_checked": len(results), "status_counts": counts,
+                    "by_timeframe": by_timeframe,
+                    "scanner_supported_timeframes": sorted({"M5", "M15", "M30", "H1", "H4", "D1"}),
+                    "signal_scanner_currently_disabled": sorted({"H1"}),
+                    "note": "Diagnostic only. It does not publish signals or change enabled timeframes.",
+                },
+                "duration_seconds": round((finished - started).total_seconds(), 1),
+            })
+
+@app.post("/v1/admin/market/exness/timeframe-health/scan")
+def start_exness_timeframe_health_scan(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    with EXNESS_TIMEFRAME_HEALTH_LOCK:
+        if EXNESS_TIMEFRAME_HEALTH.get("status") == "running":
+            return {**EXNESS_TIMEFRAME_HEALTH, "already_running": True}
+        scan_id = str(int(time.time() * 1000))
+        EXNESS_TIMEFRAME_HEALTH.update({
+            "status": "running", "scan_id": scan_id,
+            "started_at": datetime.now(timezone.utc).isoformat(),
+            "completed_at": None, "results": [], "summary": {},
+            "completed_pairs": 0, "total_pairs": 0,
+        })
+    thread = threading.Thread(
+        target=_run_exness_timeframe_health_scan, args=(scan_id,),
+        name="exness-timeframe-health", daemon=True,
+    )
+    thread.start()
+    return {"status": "running", "scan_id": scan_id,
+            "message": "Full Exness symbol × timeframe candle health scan started."}
+
+@app.get("/v1/admin/market/exness/timeframe-health")
+def get_exness_timeframe_health(authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    with EXNESS_TIMEFRAME_HEALTH_LOCK:
+        return dict(EXNESS_TIMEFRAME_HEALTH)
+
 @app.get("/v1/market/exness/status")
 def exness_market_status(authorization: str | None = Header(default=None)):
     """Owner-only diagnostic; never returns API credentials or private signing material."""
