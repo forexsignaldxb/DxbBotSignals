@@ -9,7 +9,8 @@ const INDEX_PREFIXES = ["US30","US500","USTEC","NAS100","SPX500","UK100","DE30",
 const card = {background:"linear-gradient(145deg,rgba(17,27,43,.98),rgba(10,17,29,.98))",border:"1px solid #26384d",borderRadius:16,padding:16};
 const muted = {color:"#94a3b8",fontSize:12};
 function categoryFor(value) {
-  const symbol = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[MCRZ]$/, "");
+  const rawSymbol = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const symbol = rawSymbol.length > 6 ? rawSymbol.replace(/[MCRZ]$/, "") : rawSymbol;
   if (/^(XAU|XAG)(USD|EUR|GBP|AUD|CHF|JPY|CAD|NZD)/.test(symbol) || /^(GOLD|SILVER)/.test(symbol)) return "Metals";
   if (CRYPTO.some(base => ["USDT","USD","EUR","GBP","BTC","ETH"].some(quote => symbol.startsWith(base + quote)))) return "Crypto";
   if (/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(symbol)) return "Energies";
@@ -22,7 +23,8 @@ function categoryFor(value) {
   return "Other";
 }
 function precision(symbol) {
-  const clean = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[MCRZ]$/, "");
+  const raw = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const clean = raw.length > 6 ? raw.replace(/[MCRZ]$/, "") : raw;
   if (clean.includes("JPY")) return 3;
   if (/XAU|XAG|BTC|ETH/.test(clean) || /^(US30|US500|USTEC|NAS100|SPX500|UK100|DE30|DE40|GER40|FRA40|FR40|JP225|HK50|AUS200|EU50|STOXX50|CH20|ES35|IT40|SA40|DXY|USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(clean)) return 2;
   return 5;
