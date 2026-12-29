@@ -526,7 +526,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const price=(bid+ask)/2;
     if(!(price>0&&Number.isFinite(price)))return;
     const durations={M1:60,M5:300,M15:900,M30:1800,H1:3600,H4:14400,D1:86400,W1:604800};
-    const now=brokerQuote.updated_at?Math.floor(Date.parse(brokerQuote.updated_at)/1000):Math.floor(Date.now()/1000);
+    // Use the local receipt clock for the active candle bucket. Exness provider
+    // tick timestamps can be delayed or use a different clock basis; using them
+    // can leave the live tick plotted in an earlier candle on every instrument.
+    const now=Math.floor(Date.now()/1000);
     let bucket;
     if(timeframe==="MN1"){
       const d=new Date(now*1000);bucket=Math.floor(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1)/1000);
