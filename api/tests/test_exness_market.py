@@ -137,7 +137,8 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         feed._subscribed.add("USDJPY")
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
-             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_load_api_limits", return_value={}):
             feed._start_stream("USDJPY")
             app.send.assert_not_called()
             feed._start_stream("EURUSD")
@@ -215,6 +216,53 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD.pro"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
 
+    def test_account_websocket_limits_are_loaded_and_cached(self):
+        feed = ExnessMarketFeed()
+        payload = {
+            "limits": {
+                "websocket": {
+                    "endpoints": [{
+                        "path": "/v1/server-events/accounts/{account_id}/ws/ticks",
+                        "subscription_operation_rate": {
+                            "ticks": {"limit": 2, "window_seconds": 10, "burst": 2}
+                        },
+                    }]
+                }
+            }
+        }
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_get_json", return_value=payload) as get_json:
+            first = feed._load_api_limits()
+            second = feed._load_api_limits()
+        self.assertEqual(first, payload["limits"])
+        self.assertEqual(second, payload["limits"])
+        self.assertEqual(feed._tick_subscription_rate["limit"], 2)
+        get_json.assert_called_once()
+        self.assertEqual(
+            get_json.call_args.args[:3],
+            ("https://example.test", "/v1/configuration/accounts/123/limits", "key"),
+        )
+        self.assertEqual(len(get_json.call_args.args), 4)
+
+    def test_websocket_rate_limit_backoff_uses_account_specific_bucket(self):
+        self.assertEqual(
+            ExnessMarketFeed._subscription_refill_seconds(
+                {"limit": 2, "window_seconds": 10, "burst": 2}
+            ),
+            5.25,
+        )
+        self.assertEqual(ExnessMarketFeed._subscription_refill_seconds(None), 30.0)
+        self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 3015, "error_message": "REQUEST_RATE_LIMIT"
+        }))
+        self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 1, "error_message": "SYSTEM_RATE_LIMIT"
+        }))
+        self.assertFalse(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 4004, "error_message": "MARKET_NO_QUOTES"
+        }))
+
     def test_websocket_200_ack_is_success_not_an_api_error(self):
         self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": 200, "id": "sub-1"}))
         self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": "200"}))
@@ -230,7 +278,8 @@ class ExnessScopeTests(unittest.TestCase):
         feed._ws_app = app
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
-             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_load_api_limits", return_value={}):
             feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
         app.send.assert_called_once()
         payload = json.loads(app.send.call_args.args[0])

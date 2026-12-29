@@ -91,7 +91,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
     <div style={card}>
       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
         <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>Only Exness-tradable instruments supported by the read-only market-data API are shown. Original broker symbols and suffixes are preserved; restricted stock symbols are excluded.</p></div>
-        <div style={{border:"1px solid "+(snapshot?.connected?"#24543b":"#854d0e"),borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Price feed</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase()+" · "+(snapshot.fresh_quotes??0)+"/"+(snapshot.subscribed_count??0)+" LIVE":"WAITING"}</b></div>
+        <div style={{border:"1px solid "+(snapshot?.connected?"#24543b":"#854d0e"),borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Price feed</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase()+" · "+(snapshot.fresh_quotes??0)+"/"+(snapshot.desired_subscription_count??snapshot.subscribed_count??0)+" LIVE":"WAITING"}</b></div>
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount: "—"} supported live-feed instruments</span>
