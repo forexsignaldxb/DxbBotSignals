@@ -239,7 +239,7 @@ class ExnessScopeTests(unittest.TestCase):
 
     def test_forex_and_metals_are_closed_during_weekend(self):
         saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
-        for symbol in ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD"):
+        for symbol in ("EURUSD", "EURUSDm", "EURUSD.pro", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "US500", "WTI"):
             self.assertEqual(ExnessMarketFeed.market_session(symbol, saturday), "CLOSED_WEEKEND")
 
     def test_forex_weekday_is_expected_open(self):
