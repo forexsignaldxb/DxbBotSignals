@@ -718,7 +718,7 @@ class ManualPositionCreate(BaseModel):
     stop_loss: float | None = Field(default=None, gt=0)
     take_profit: float | None = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
-    position_type: Literal["DEMO", "MANUAL"] = "DEMO"
+    position_type: Literal["DEMO", "MANUAL"] = "MANUAL"
 
 class ManualPositionUpdate(BaseModel):
     symbol: str | None = Field(default=None, min_length=1, max_length=40)
