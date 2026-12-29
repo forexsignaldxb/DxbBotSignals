@@ -194,6 +194,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const chartPalette={background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
+  const barsRef=useRef([]);
+  barsRef.current=bars;
   const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
   const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
   useEffect(()=>{
@@ -270,6 +272,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   useEffect(()=>{liveCandleRef.current=null;setLiveCandle(null);setSelectedCandle(null);},[symbol,timeframe]);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  const inspectedCandle=selectedCandle??(bars.length?{...bars[bars.length-1],previousClose:bars.length>1?bars[bars.length-2].close:null}:null);
+  const candleChange=inspectedCandle&&Number.isFinite(Number(inspectedCandle.previousClose))?Number(inspectedCandle.close)-Number(inspectedCandle.previousClose):null;
+  const candleChangePct=candleChange!==null&&Number(inspectedCandle.previousClose)!==0?candleChange/Number(inspectedCandle.previousClose)*100:null;
+  const candleRange=inspectedCandle?Number(inspectedCandle.high)-Number(inspectedCandle.low):null;
+  const candleBody=inspectedCandle?Math.abs(Number(inspectedCandle.close)-Number(inspectedCandle.open)):null;
+  const upperWick=inspectedCandle?Number(inspectedCandle.high)-Math.max(Number(inspectedCandle.open),Number(inspectedCandle.close)):null;
+  const lowerWick=inspectedCandle?Math.min(Number(inspectedCandle.open),Number(inspectedCandle.close))-Number(inspectedCandle.low):null;
+  const candleDirection=inspectedCandle?(Number(inspectedCandle.close)>Number(inspectedCandle.open)?"BULLISH":Number(inspectedCandle.close)<Number(inspectedCandle.open)?"BEARISH":"DOJI"):"—";
   useEffect(()=>{
     let alive=true, timer=null;
     async function loadQuote(){
@@ -410,7 +420,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance.subscribeClick(param=>{
           if(!param?.time)return;
           const candle=param.seriesData?.get(candles);
-          if(candle){const timestamp=typeof param.time==="number"?param.time*1000:Date.UTC(param.time.year,param.time.month-1,param.time.day);setSelectedCandle({timestamp,open:Number(candle.open),high:Number(candle.high),low:Number(candle.low),close:Number(candle.close)});}
+          if(candle){const candleTime=typeof param.time==="number"?param.time:Math.floor(Date.UTC(param.time.year,param.time.month-1,param.time.day)/1000);const timestamp=candleTime*1000;const sourceBars=barsRef.current;const sourceIndex=sourceBars.findIndex(k=>Math.floor(Number(k.timestamp)>1e12?Number(k.timestamp)/1000:Number(k.timestamp))===candleTime);const sourceBar=sourceIndex>=0?sourceBars[sourceIndex]:null;const previousBar=sourceIndex>0?sourceBars[sourceIndex-1]:null;setSelectedCandle({timestamp,open:Number(candle.open),high:Number(candle.high),low:Number(candle.low),close:Number(candle.close),volume:Number(sourceBar?.volume)||0,previousClose:previousBar?Number(previousBar.close):null});}
           if(drawingToolRef.current!=="cursor"&&param.point){const price=candles.coordinateToPrice(param.point.y),time=instance.timeScale().coordinateToTime(param.point.x);if(!Number.isFinite(price)||!time)return;const point={time,price};
             if(drawingToolRef.current==="horizontal"){setDrawings(items=>[...items,{id:Date.now(),type:"horizontal",price}]);setDrawingTool("cursor");}
             else if(drawingToolRef.current==="trend"){if(!drawingDraftRef.current)setDrawingDraft(point);else{setDrawings(items=>[...items,{id:Date.now(),type:"trend",from:drawingDraftRef.current,to:point}]);setDrawingDraft(null);setDrawingTool("cursor");}}
@@ -684,10 +694,18 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{background:"#111827",border:"1px solid #263244",borderRadius:10,padding:"10px 12px",display:"grid",gridTemplateColumns:isMobile?"repeat(2,minmax(0,1fr))":"repeat(4,minmax(0,1fr))",gap:isMobile?10:8}} aria-label="Selected candle OHLC details">
       <div style={{gridColumn:"1 / -1",display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <b style={{fontSize:12,color:"#e2e8f0"}}>{selectedCandle?"SELECTED CANDLE · OHLC":"LATEST CANDLE · OHLC"}</b>
-        <span style={{fontSize:10,color:"#94a3b8"}}>{selectedCandle?new Date(selectedCandle.timestamp).toLocaleString():"Tap or click any candle to inspect it"}</span>
+        <span style={{fontSize:10,color:"#94a3b8"}}>{inspectedCandle?.timestamp?new Date(Number(inspectedCandle.timestamp)>1e12?Number(inspectedCandle.timestamp):Number(inspectedCandle.timestamp)*1000).toLocaleString():selectedCandle?new Date(selectedCandle.timestamp).toLocaleString():"Waiting for candle data"}</span>
       </div>
-      {[[ "OPEN",selectedCandle?.open??liveCandle?.open??bars[bars.length-1]?.open ],[ "HIGH",selectedCandle?.high??liveCandle?.high??bars[bars.length-1]?.high ],[ "LOW",selectedCandle?.low??liveCandle?.low??bars[bars.length-1]?.low ],[ "CLOSE",selectedCandle?.close??liveCandle?.close??currentPrice ]].map(([label,value])=><div key={label} style={{minWidth:0}}><small style={{display:"block",fontSize:10,color:"#94a3b8",letterSpacing:.4}}>{label}</small><b style={{display:"block",fontSize:13,fontVariantNumeric:"tabular-nums",color:label==="CLOSE"?"#f8fafc":"#e2e8f0",overflow:"hidden",textOverflow:"ellipsis"}}>{Number.isFinite(Number(value))?Number(value).toFixed(pricePrecision):"—"}</b></div>)}
-      <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{selectedCandle?"Historical candle selected · live quote updates continue independently":"Tap/click a candle to display its exact Open, High, Low and Close values."}</div>
+      {[[ "OPEN",inspectedCandle?.open??liveCandle?.open??currentPrice ],[ "HIGH",inspectedCandle?.high??liveCandle?.high ],[ "LOW",inspectedCandle?.low??liveCandle?.low ],[ "CLOSE",inspectedCandle?.close??liveCandle?.close??currentPrice ]].map(([label,value])=><div key={label} style={{minWidth:0}}><small style={{display:"block",fontSize:10,color:"#94a3b8",letterSpacing:.4}}>{label}</small><b style={{display:"block",fontSize:13,fontVariantNumeric:"tabular-nums",color:label==="CLOSE"?"#f8fafc":"#e2e8f0",overflow:"hidden",textOverflow:"ellipsis"}}>{Number.isFinite(Number(value))?Number(value).toFixed(pricePrecision):"—"}</b></div>)}
+      <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{selectedCandle?"Historical candle selected · live quote updates continue independently":"Latest available candle · tap/click a candle to inspect historical details."}</div>
+    </div>
+    <div style={{background:"#0b1422",border:"1px solid #26384d",borderRadius:10,padding:"10px 12px",display:"grid",gap:9}} aria-label="Detailed candle metrics">
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:11,color:"#cbd5e1"}}>CANDLE DETAIL</b><span style={{fontSize:10,fontWeight:800,color:candleDirection==="BULLISH"?"#4ade80":candleDirection==="BEARISH"?"#fb7185":"#fbbf24"}}>{candleDirection}</span></div>
+      <div style={{display:"grid",gridTemplateColumns:isMobile?"repeat(2,minmax(0,1fr))":"repeat(4,minmax(0,1fr))",gap:8}}>
+        {[["CHANGE",candleChange===null?"—":(candleChange>=0?"+":"")+candleChange.toFixed(pricePrecision)+(candleChangePct===null?"":" · "+(candleChangePct>=0?"+":"")+candleChangePct.toFixed(3)+"%")],["RANGE",candleRange===null?"—":candleRange.toFixed(pricePrecision)],["BODY",candleBody===null?"—":candleBody.toFixed(pricePrecision)],["TICK VOLUME",inspectedCandle?.volume==null?"—":Number(inspectedCandle.volume).toLocaleString(undefined,{maximumFractionDigits:2})],["UPPER WICK",upperWick===null?"—":upperWick.toFixed(pricePrecision)],["LOWER WICK",lowerWick===null?"—":lowerWick.toFixed(pricePrecision)],["BODY / RANGE",candleRange>0?(candleBody/candleRange*100).toFixed(1)+"%":"—"],["LIVE SPREAD",brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"]].map(([label,value])=><div key={label} style={{background:"#111d2d",padding:"8px 9px",borderRadius:7,minWidth:0}}><small style={{display:"block",fontSize:9,color:"#94a3b8",letterSpacing:.35}}>{label}</small><b style={{display:"block",fontSize:12,color:"#e2e8f0",fontVariantNumeric:"tabular-nums",overflowWrap:"anywhere"}}>{value}</b></div>)}
+      </div>
+      <small style={{fontSize:10,color:"#64748b"}}>Change is measured against the previous candle close. Tick volume is provider-reported candle volume, not centralized exchange volume. Live spread is the current Exness Bid/Ask spread, not a historical candle value.</small>
+    </div>
     </div>
     {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
