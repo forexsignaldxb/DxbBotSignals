@@ -770,7 +770,7 @@ def _monitor_demo_positions(uid: str):
             try:
                 quotes[symbol] = exness_feed.quote(symbol)
             except Exception as exc:
-                logging.warning("Demo position monitor: Exness quote unavailable for %s: %s", symbol, exc)
+                logging.debug("Demo position monitor: Exness quote unavailable for %s: %s", symbol, exc)
                 quotes[symbol] = None
         quote = quotes[symbol]
         if not quote:
@@ -780,7 +780,8 @@ def _monitor_demo_positions(uid: str):
             continue
         now = datetime.now(timezone.utc).isoformat()
         close_query = urllib.parse.urlencode({"id": "eq." + str(position["id"]),
-            "user_id": "eq." + uid, "status": "eq.OPEN", "position_type": "eq.DEMO"})
+            "user_id": "eq." + uid, "status": "eq.OPEN", "position_type": "eq.DEMO",
+            "updated_at": "eq." + str(position.get("updated_at", ""))})
         try:
             closed = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + close_query, "PATCH", {
                 "status": "CLOSED", "close_price": event["close_price"],
@@ -870,6 +871,7 @@ def update_manual_position(position_id: str, payload: ManualPositionUpdate,
         raise HTTPException(400, str(exc))
     if updates.get("position_type", current.get("position_type", "MANUAL")) == "DEMO" and effective_stop is None and effective_target is None:
         raise HTTPException(400, "A demo position needs a stop loss or take profit for automatic closure.")
+    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
                                     "status": "eq.OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", updates)
