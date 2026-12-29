@@ -27,8 +27,13 @@ export default function TradingTerminal({api,token,instruments=[]}) {
   const categories=useMemo(()=>["All",...new Set(instruments.map(x=>x.category).filter(Boolean))],[instruments]);
 
   useEffect(()=>{
+    if(instruments.length&&!instruments.some(x=>x.symbol===symbol))setSymbol(instruments[0].symbol);
+  },[instruments,symbol]);
+
+  useEffect(()=>{
     if(!symbol||!api||!token)return;
     let active=true;
+    setQuote(null);setQuoteError("");
     const load=async()=>{
       try{
         const r=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(symbol),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
