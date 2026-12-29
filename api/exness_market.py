@@ -548,6 +548,12 @@ class ExnessMarketFeed:
                     raise ValueError("Candle high is below another OHLC value")
                 if low > min(values["open"], values["close"], high):
                     raise ValueError("Candle low is above another OHLC value")
+                # Crypto candles can be volatile, but an isolated OHLC range above
+                # 25% of its close is almost always a malformed provider bar (for
+                # example, a BTC candle mixing a four-digit value with a ~49k quote).
+                # Reject it rather than letting one bad wick distort the chart scale.
+                if self.is_crypto_symbol(requested) and (high - low) / values["close"] > 0.25:
+                    raise ValueError("Crypto candle range is an implausible outlier")
                 volume = float(row.get("volume") or 0)
                 if not math.isfinite(volume) or volume < 0:
                     volume = 0.0
