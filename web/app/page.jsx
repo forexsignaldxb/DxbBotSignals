@@ -469,6 +469,24 @@ export default function Home() {
           .mobile-workspace-menu button{min-height:48px;padding:11px 10px;border:1px solid #26384d;border-radius:10px;background:#101e30;color:#dbeafe;text-align:left;font-size:13px;font-weight:700}
           .mobile-workspace-menu button[aria-current="page"]{border-color:#0ea5e9;background:#12304a;color:#bae6fd}
         }
+
+        /* Premium terminal skin: keep these overrides after the component defaults. */
+        header{border-color:#2d2a20!important;background:linear-gradient(180deg,rgba(13,17,24,.98),rgba(7,11,18,.98))!important;border-radius:12px!important}
+        .desktop-workspace-nav{border-color:#292b31!important;background:#090f18!important;border-radius:12px!important;padding:7px!important;gap:6px!important}
+        .desktop-workspace-nav button[aria-selected="true"]{border-color:#b58a35!important;background:linear-gradient(135deg,rgba(199,151,53,.22),rgba(27,107,76,.16))!important;color:#f6d477!important;box-shadow:inset 0 0 0 1px rgba(230,190,92,.12),0 0 16px rgba(212,163,64,.08)!important}
+        .terminal-workspace{grid-template-columns:220px minmax(0,1fr) 258px;gap:10px}
+        .terminal-watchlist,.terminal-inspector,.terminal-chart-area{border-color:#242b35!important;border-radius:11px!important;background:linear-gradient(180deg,#0b121c,#070d15)!important;box-shadow:0 14px 34px rgba(0,0,0,.28)!important}
+        .terminal-section-heading{color:#e8d49e!important;letter-spacing:1.35px}
+        .terminal-live-dot{color:#69e6a6!important;border-color:#176344!important;background:rgba(10,65,43,.25)!important}
+        .terminal-market-item:hover,.terminal-market-item.selected{background:rgba(24,91,65,.22)!important;border-color:#24734f!important;color:#f1f5f9!important}
+        .terminal-market-tag{color:#e8c76e!important;background:#2b2413!important}
+        .terminal-chart-heading h2{color:#f8fafc}
+        .terminal-live-pill{background:#0b2a1e!important;border-color:#176344!important;color:#75e8a9!important}
+        .terminal-inspector-card{border-color:#252d37!important;background:linear-gradient(145deg,#0d1621,#09111b)!important}
+        .terminal-action{border-color:#34313a!important;background:#121923!important;color:#e8d49e!important}
+        .terminal-action:hover{border-color:#a47b2c!important;background:#1a1d20!important}
+        @media(max-width:1180px){.terminal-workspace{grid-template-columns:190px minmax(0,1fr)}}
+        @media(max-width:760px){.terminal-workspace{grid-template-columns:minmax(0,1fr)}}
       `}</style>
       {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
       {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["exness","Exness connection"],["calculator","P/L calculator"],["pairs","Instrument directory"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
