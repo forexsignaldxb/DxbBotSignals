@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import MarketChart from "./MarketChart";
 import MarketWatch from "./MarketWatch";
 import ManualPositions from "./ManualPositions";
@@ -25,26 +25,17 @@ export default function TradingTerminal({api,token,instruments=[]}) {
   const selected=instruments.find(x=>x.symbol===symbol)||instruments[0]||null;
   const filtered=useMemo(()=>instruments.filter(x=>(category==="All"||x.category===category)&&((x.symbol||"").toLowerCase().includes(search.toLowerCase())||(x.display_name||"").toLowerCase().includes(search.toLowerCase()))),[instruments,category,search]);
   const categories=useMemo(()=>["All",...new Set(instruments.map(x=>x.category).filter(Boolean))],[instruments]);
+  const handleQuoteChange=useCallback((data,error)=>{
+    if(data){setQuote(data);setQuoteError("");setLastRefresh(new Date());}
+    else if(error)setQuoteError(error);
+  },[]);
+  const selectSymbol=useCallback(next=>{
+    setSymbol(next);setQuote(null);setQuoteError("Waiting for a fresh Exness quote…");setLastRefresh(null);
+  },[]);
 
   useEffect(()=>{
     if(instruments.length&&!instruments.some(x=>x.symbol===symbol))setSymbol(instruments[0].symbol);
   },[instruments,symbol]);
-
-  useEffect(()=>{
-    if(!symbol||!api||!token)return;
-    let active=true;
-    setQuote(null);setQuoteError("");
-    const load=async()=>{
-      try{
-        const r=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(symbol),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
-        const d=await r.json().catch(()=>({}));
-        if(!r.ok||!(Number(d.bid)>0)||!(Number(d.ask)>=Number(d.bid)))throw new Error(d.detail||"Waiting for a valid Exness quote.");
-        if(active){setQuote(d);setQuoteError("");setLastRefresh(new Date());}
-      }catch(e){if(active)setQuoteError(e.message||"Quote unavailable.");}
-    };
-    load();const timer=setInterval(load,2500);
-    return()=>{active=false;clearInterval(timer);};
-  },[api,token,symbol]);
 
   useEffect(()=>{
     if(!api||!token)return;
@@ -134,12 +125,12 @@ export default function TradingTerminal({api,token,instruments=[]}) {
     </>}
 
     {view==="terminal"&&<div className="terminal-grid">
-      <aside className="terminal-card"><div className="terminal-card-title">MARKET WATCH <span style={{color:C.green}}>LIVE</span></div><input className="terminal-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search instruments"/><select className="terminal-select" value={category} onChange={e=>setCategory(e.target.value)} style={{marginTop:7}}>{categories.map(x=><option key={x}>{x}</option>)}</select><div className="terminal-list">{filtered.slice(0,80).map(x=><button type="button" key={x.symbol} className={"terminal-market"+(x.symbol===symbol?" active":"")} onClick={()=>setSymbol(x.symbol)}><span><b>{x.symbol}</b><small>{x.display_name||x.category}</small></span><small>EX</small></button>)}</div><p className="terminal-note">{filtered.length} tradable instruments · Exness</p></aside>
-      <section className="terminal-card"><div className="terminal-chart-head"><div><div className="terminal-kicker">ACTIVE INSTRUMENT</div><h2>{symbol}</h2><p>{selected?.display_name||selected?.category||"Exness"} · Read-only market data</p></div><div className="terminal-tf">{TF.map(x=><button key={x} type="button" className={timeframe===x?"active":""} onClick={()=>setTimeframe(x)}>{x}</button>)}</div></div><div className="terminal-price-grid"><div className="terminal-price"><span>BID</span><b style={{color:"#f18b91"}}>{quote?Number(quote.bid).toFixed(5):"—"}</b></div><div className="terminal-price"><span>ASK</span><b style={{color:"#62dca7"}}>{quote?Number(quote.ask).toFixed(5):"—"}</b></div></div>{quoteError&&<p className="terminal-note">{quoteError}</p>}<MarketChart api={api} token={token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instruments} onSymbolChange={setSymbol}/></section>
+      <aside className="terminal-card"><div className="terminal-card-title">MARKET WATCH <span style={{color:C.green}}>LIVE</span></div><input className="terminal-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search instruments"/><select className="terminal-select" value={category} onChange={e=>setCategory(e.target.value)} style={{marginTop:7}}>{categories.map(x=><option key={x}>{x}</option>)}</select><div className="terminal-list">{filtered.slice(0,80).map(x=><button type="button" key={x.symbol} className={"terminal-market"+(x.symbol===symbol?" active":"")} onClick={()=>selectSymbol(x.symbol)}><span><b>{x.symbol}</b><small>{x.display_name||x.category}</small></span><small>EX</small></button>)}</div><p className="terminal-note">{filtered.length} tradable instruments · Exness</p></aside>
+      <section className="terminal-card"><div className="terminal-chart-head"><div><div className="terminal-kicker">ACTIVE INSTRUMENT</div><h2>{symbol}</h2><p>{selected?.display_name||selected?.category||"Exness"} · Read-only market data</p></div><div className="terminal-tf">{TF.map(x=><button key={x} type="button" className={timeframe===x?"active":""} onClick={()=>setTimeframe(x)}>{x}</button>)}</div></div><div className="terminal-price-grid"><div className="terminal-price"><span>BID</span><b style={{color:"#f18b91"}}>{quote?Number(quote.bid).toFixed(5):"—"}</b></div><div className="terminal-price"><span>ASK</span><b style={{color:"#62dca7"}}>{quote?Number(quote.ask).toFixed(5):"—"}</b></div></div>{quoteError&&<p className="terminal-note">{quoteError}</p>}<MarketChart api={api} token={token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instruments} onSymbolChange={selectSymbol} onQuoteChange={handleQuoteChange}/></section>
       <aside className="terminal-inspector" style={{display:"grid",gap:8}}><section className="terminal-card"><div className="terminal-card-title">MARKET DETAILS</div><div className="terminal-price"><span>INSTRUMENT</span><b>{symbol}</b></div><div className="terminal-price" style={{marginTop:7}}><span>CATEGORY</span><b style={{fontSize:13}}>{selected?.category||"—"}</b></div><div className="terminal-price" style={{marginTop:7}}><span>SPREAD</span><b>{quote?Number(quote.ask-quote.bid).toFixed(5):"—"}</b></div></section><section className="terminal-card"><div className="terminal-card-title">WORKSPACE SHORTCUTS</div><button className="terminal-tool" onClick={()=>setView("positions")}>Positions & trade history ↗</button><button className="terminal-tool" onClick={()=>setView("signals")}>Live signals ↗</button><button className="terminal-tool" onClick={()=>setView("markets")}>Full market watch ↗</button><button className="terminal-tool" onClick={()=>setView("calculator")}>Position calculator ↗</button></section><section className="terminal-card"><div className="terminal-card-title">EXECUTION STATUS</div><b style={{color:C.green,fontSize:12}}>BROKER ORDERS DISABLED</b><p className="terminal-note">This terminal displays Exness market data and records manually entered positions only. It does not place trades.</p></section></aside>
     </div>}
 
-    {view==="markets"&&<MarketWatch api={api} token={token} onOpenChart={code=>{setSymbol(code);setView("terminal");}}/>}
+    {view==="markets"&&<MarketWatch api={api} token={token} onOpenChart={code=>{selectSymbol(code);setView("terminal");}}/>}
     {view==="positions"&&<><div className="terminal-stats">{stat("OPEN POSITIONS",openCount,"Manual records")}{stat("CLOSED HISTORY",closedCount,"Recorded exits")}{stat("TRADABLE MARKETS",instruments.length,"Exness catalogue")}{stat("BROKER EXECUTION","OFF","No orders are sent")}</div><ManualPositions api={api} token={token}/></>}
     {view==="signals"&&<ExnessSignalFeed api={api} token={token}/>}
     {view==="calculator"&&<ProfitLossCalculator instruments={instruments}/>}
