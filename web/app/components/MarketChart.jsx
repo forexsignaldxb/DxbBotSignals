@@ -10,6 +10,18 @@ const PERIODS = {
   D1:{span:1,type:"day"}, W1:{span:1,type:"week"}, MN1:{span:1,type:"month"}
 };
 
+const CRYPTO_BASES = new Set(["BTC","XBT","ETH","XRP","SOL","ADA","DOGE","LTC","BCH","DOT","AVAX","LINK","XLM","TRX","BNB","TON","SHIB","ETC","NEAR","ATOM","UNI","APT","FIL","ICP","SUI"]);
+function isCryptoChartSymbol(value) {
+  const normalized=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  return ["USDT","USD","EUR","GBP","BTC","ETH"].some(quote=>normalized.endsWith(quote)&&CRYPTO_BASES.has(normalized.slice(0,-quote.length)));
+}
+function validChartCandle(candle,crypto) {
+  if(![candle.timestamp,candle.open,candle.high,candle.low,candle.close].every(Number.isFinite))return false;
+  if(candle.timestamp<=0||candle.open<=0||candle.high<=0||candle.low<=0||candle.close<=0)return false;
+  if(candle.high<Math.max(candle.open,candle.close,candle.low)||candle.low>Math.min(candle.open,candle.close,candle.high))return false;
+  return !crypto||(candle.high-candle.low)/candle.close<=0.25;
+}
+
 function analyseLevels(bars) {
   if (!bars || bars.length < 30) return null;
   const recent=bars.slice(-80), last=recent[recent.length-1];
@@ -325,7 +337,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           if(fallback.ok && (fallbackBody.candles||[]).length) body=fallbackBody;
           else if(!(body.candles||[]).length) throw new Error(fallbackBody.detail||"Daily candles unavailable");
         }
-        const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
+        const crypto=isCryptoChartSymbol(symbol);
+        const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close)})).filter(x=>validChartCandle(x,crypto));
         if(alive)setDailyBars(current);
       } catch(e) { if(alive)setDailyBars([]); }
     }
@@ -341,6 +354,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         if(!response.ok) throw new Error(body.detail||"Exness live quote unavailable");
         const bid=Number(body.bid),ask=Number(body.ask),contractSize=0;
         if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("Exness Bid/Ask quote is not valid");
+        const price=(bid+ask)/2, baseline=liveCandleRef.current?.close??barsRef.current[barsRef.current.length-1]?.close;
+        if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
+          if(alive){setBrokerQuote(null);setPriceStatus("Rejected anomalous Exness crypto quote · waiting for a consistent tick");}
+          return;
+        }
         if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
       } catch(e) { if(alive)setBrokerQuote(null); }
     }
@@ -370,7 +388,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
             source="XM MT5 · stale feed";
           }
         }
-        const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)})).filter(x=>[x.timestamp,x.open,x.high,x.low,x.close].every(Number.isFinite));
+        const crypto=isCryptoChartSymbol(symbol);
+        const current=(body.candles||[]).map(x=>({timestamp:Number(x.timestamp??x.time),open:Number(x.open),high:Number(x.high),low:Number(x.low),close:Number(x.close),volume:Number(x.volume??x.tick_volume??0)})).filter(x=>validChartCandle(x,crypto));
         if(alive){
           setPivot(previewOnly?null:(body.pivot_points||null));
           setMarketAnalysis(previewOnly?null:(body.analysis||null));
@@ -648,6 +667,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       const seconds=durations[timeframe]||60;bucket=Math.floor(now/seconds)*seconds;
     }
     const last=bars.length?bars[bars.length-1]:null;
+    const baseline=liveCandleRef.current?.close??last?.close;
+    if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
+      setBrokerQuote(null);
+      setPriceStatus("Rejected anomalous Exness crypto tick · waiting for a consistent quote");
+      return;
+    }
     const lastTime=last?Math.floor(Number(last.timestamp)>1e12?Number(last.timestamp)/1000:Number(last.timestamp)):0;
     if(lastTime&&bucket<lastTime)return;
     let candle=liveCandleRef.current;
