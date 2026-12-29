@@ -2,7 +2,7 @@ import base64
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from exness_market import (
     ExnessMarketFeed,
@@ -88,6 +88,48 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         self.assertIsNone(quote["tick_age_seconds"])
         self.assertFalse(quote["fresh_within_120_seconds"])
 
+
+    def test_quote_marks_old_cached_tick_stale(self):
+        feed = ExnessMarketFeed()
+        received = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat()
+        feed._quotes["USDJPY"] = {
+            "symbol": "USDJPY", "bid": 156.100, "ask": 156.105,
+            "price": 156.1025, "received_at": received,
+        }
+        with patch.object(feed, "_start_stream"), patch.object(feed, "market_session", return_value="EXPECTED_OPEN"):
+            result = feed.quote("USDJPY")
+
+        self.assertTrue(result["stale"])
+        self.assertGreaterEqual(result["age_seconds"], 30)
+
+    def test_quote_marks_recent_tick_fresh(self):
+        feed = ExnessMarketFeed()
+        received = datetime.now(timezone.utc).isoformat()
+        feed._quotes["USDJPY"] = {
+            "symbol": "USDJPY", "bid": 156.100, "ask": 156.105,
+            "price": 156.1025, "received_at": received,
+        }
+        with patch.object(feed, "_start_stream"), patch.object(feed, "market_session", return_value="EXPECTED_OPEN"):
+            result = feed.quote("USDJPY")
+
+        self.assertFalse(result["stale"])
+        self.assertLess(result["age_seconds"], 15)
+
+    def test_quote_polling_does_not_resubscribe_existing_symbol(self):
+        feed = ExnessMarketFeed()
+        thread = Mock()
+        thread.is_alive.return_value = True
+        app = Mock()
+        feed._ws_thread = thread
+        feed._ws_app = app
+        feed._subscribed.add("USDJPY")
+        with patch("exness_market.websocket", object()), \
+             patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+            feed._start_stream("USDJPY")
+            app.send.assert_not_called()
+            feed._start_stream("EURUSD")
+            app.send.assert_called_once()
 
     def test_account_instrument_catalogue_fetches_full_and_tradable_lists(self):
         feed = ExnessMarketFeed()

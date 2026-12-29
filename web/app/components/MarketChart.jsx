@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 
+const NOOP_QUOTE_CHANGE=()=>{};
+
 const PERIODS = {
   M1:{span:1,type:"minute"}, M3:{span:3,type:"minute"}, M5:{span:5,type:"minute"},
   M10:{span:10,type:"minute"}, M15:{span:15,type:"minute"}, M30:{span:30,type:"minute"},
@@ -198,9 +200,24 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
   return {macd,signal,histogram};
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=NOOP_QUOTE_CHANGE,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [isMobile,setIsMobile]=useState(false);
+  const [sessionNow,setSessionNow]=useState(()=>Date.now());
+  useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
+  const marketSessions=[
+    {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
+    {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
+    {name:"London",zone:"Europe/London",hours:"08:00–17:00",color:"#a78bfa"},
+    {name:"New York",zone:"America/New_York",hours:"08:00–17:00",color:"#34d399"}
+  ].map(session=>{
+    const parts=new Intl.DateTimeFormat("en-GB",{timeZone:session.zone,weekday:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23"}).formatToParts(new Date(sessionNow));
+    const get=type=>parts.find(part=>part.type===type)?.value||"";
+    const weekday=get("weekday"),hour=Number(get("hour")),minute=Number(get("minute"));
+    const active=["Mon","Tue","Wed","Thu","Fri"].includes(weekday)&&hour>=Number(session.hours.slice(0,2))&&hour<Number(session.hours.slice(6,8));
+    return {...session,localTime:hour.toString().padStart(2,"0")+":"+minute.toString().padStart(2,"0"),active};
+  });
+
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
@@ -210,6 +227,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
+  const renderedBarsTimeRef=useRef(null);
   barsRef.current=bars;
   const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
   const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
@@ -310,21 +328,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const lowerWick=inspectedCandle?Math.min(Number(inspectedCandle.open),Number(inspectedCandle.close))-Number(inspectedCandle.low):null;
   const candleDirection=inspectedCandle?(Number(inspectedCandle.close)>Number(inspectedCandle.open)?"BULLISH":Number(inspectedCandle.close)<Number(inspectedCandle.open)?"BEARISH":"DOJI"):"—";
   useEffect(()=>{
-    let alive=true, timer=null;
-    async function loadQuote(){
-      try {
-        const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok) throw new Error(body.detail||"Live quote unavailable");
-        const bid=Number(body.bid),ask=Number(body.ask),price=Number(body.price??(bid>0&&ask>=bid?(bid+ask)/2:NaN));
-        if(!Number.isFinite(price)||price<=0) throw new Error("Invalid live quote");
-        if(alive){setLivePrice(price);setPriceUpdatedAt(body.updated_at||new Date().toISOString());setPriceStatus("Live quote · Exness");}
-      } catch(e) { if(alive) setPriceStatus("Exness live quote unavailable · showing latest Exness candle close"); }
-    }
-    loadQuote(); timer=setInterval(loadQuote,5000);
-    return ()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,feedSymbol,previewOnly]);
-  useEffect(()=>{
     let alive=true;
     async function loadDaily(){
       const headers=token?{Authorization:"Bearer "+token}:{};
@@ -350,24 +353,41 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[api,token,symbol,previewOnly]);
   useEffect(()=>{
     let alive=true,timer=null;
+    setBrokerQuote(null);
+    onQuoteChange(null,"Waiting for a fresh Exness quote…");
     async function loadXmQuote(){
       try {
         const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Exness live quote unavailable");
-        const bid=Number(body.bid),ask=Number(body.ask),contractSize=0;
+        const bid=Number(body.bid),ask=Number(body.ask);
         if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("Exness Bid/Ask quote is not valid");
-        const price=(bid+ask)/2, baseline=liveCandleRef.current?.close??barsRef.current[barsRef.current.length-1]?.close;
-        if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
-          if(alive){setBrokerQuote(null);setPriceStatus("Rejected anomalous Exness crypto quote · waiting for a consistent tick");}
+        if(body.stale){
+          const age=Number.isFinite(Number(body.age_seconds))?Math.round(Number(body.age_seconds))+"s":"unknown age";
+          if(alive){setPriceStatus("Exness tick is stale ("+age+") · waiting for a fresh market price");onQuoteChange(null,"Exness tick is stale ("+age+"). Waiting for a fresh "+symbol+" market price.");}
           return;
         }
-        if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
-      } catch(e) { if(alive)setBrokerQuote(null); }
+        const price=(bid+ask)/2, baseline=liveCandleRef.current?.close??barsRef.current[barsRef.current.length-1]?.close;
+        if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
+          if(alive){setPriceStatus("Rejected anomalous Exness crypto quote · waiting for a consistent tick");onQuoteChange(null,"Anomalous crypto quote rejected; waiting for a consistent tick.");}
+          return;
+        }
+        if(alive){
+          const fresh={...body,bid,ask,contract_size:0,received_at:Date.now()};
+          setBrokerQuote(fresh);
+          setPriceStatus("Live Exness ticks · candle updating");
+          onQuoteChange(fresh,"");
+        }
+      } catch(e) {
+        if(alive){
+          setPriceStatus("Exness quote temporarily unavailable · retaining last valid price");
+          onQuoteChange(null,e.message||"Exness quote unavailable.");
+        }
+      }
     }
-    loadXmQuote();timer=setInterval(loadXmQuote,1000);
+    loadXmQuote();timer=setInterval(loadXmQuote,1500);
     return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,feedSymbol]);
+  },[api,token,symbol,feedSymbol,onQuoteChange]);
   useEffect(()=>{
     let alive=true, timer=null;
     async function load(){
@@ -402,6 +422,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         }
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
+    setBars([]);setBarsTimeframe(null);setStatus("Loading "+symbol+" candles from Exness…");
     load(); timer=setInterval(load,60000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
@@ -421,6 +442,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     };
     async function startChart(){
       try {
+        renderedBarsTimeRef.current=null;
         library=await import("lightweight-charts");
         
         if(!alive || !host.current) return;
@@ -510,10 +532,30 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
       .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
       .sort((a,b)=>a.time-b.time);
-    candles.setData(data);
-    const closeData=data.map(k=>({time:k.time,value:k.close}));lineSeries.setData(closeData);areaSeries.setData(closeData);barSeries.setData(data);
+    const closeData=data.map(k=>({time:k.time,value:k.close}));
+    const volumeData=bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time);
+    if(renderedBarsTimeRef.current===null){
+      if(data.length){
+        candles.setData(data);lineSeries.setData(closeData);areaSeries.setData(closeData);barSeries.setData(data);volume.setData(volumeData);
+        renderedBarsTimeRef.current=data[data.length-1].time;
+      }
+    }else{
+      for(let i=0;i<data.length;i++){
+        const point=data[i];
+        if(point.time<=renderedBarsTimeRef.current)continue;
+        // A live tick owns the active candle. Do not replace it with a slower
+        // historical snapshot during the periodic refresh.
+        if(liveCandleRef.current&&point.time<=liveCandleRef.current.time){
+          renderedBarsTimeRef.current=point.time;
+          continue;
+        }
+        candles.update(point);lineSeries.update({time:point.time,value:point.close});areaSeries.update({time:point.time,value:point.close});barSeries.update(point);
+        const vol=volumeData.find(item=>item.time===point.time);
+        if(vol)volume.update(vol);
+        renderedBarsTimeRef.current=point.time;
+      }
+    }
     candles.applyOptions({visible:chartType==="candles"});lineSeries.applyOptions({visible:chartType==="line"});areaSeries.applyOptions({visible:chartType==="area"});barSeries.applyOptions({visible:chartType==="bars"});
-    volume.setData(bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time));
     state.lines.forEach(line=>{try{instance.removeSeries(line);}catch(e){}});
     state.lines=[];
     state.priceLines.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
@@ -786,6 +828,23 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     </div>
     {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · 14 · WILDER</span><span>70 / 50 / 30 reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
     {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · 12 / 26 / 9</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
+    <section aria-label="Forex market trading sessions" style={{border:"1px solid #263548",borderRadius:10,background:"#0b1420",padding:"9px 11px",display:"grid",gap:8}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+        <b style={{fontSize:10,letterSpacing:1.1,color:"#cbd5e1"}}>GLOBAL MARKET SESSIONS</b>
+        <span style={{fontSize:9,color:"#8292a5"}}>Live local clocks · DST adjusted automatically</span>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:6}}>
+        {marketSessions.map(session=><div key={session.name} style={{minWidth:0,border:"1px solid "+(session.active?session.color:"#263548"),background:session.active?"rgba(34,197,94,.07)":"#0a111b",borderRadius:8,padding:"8px 7px"}}>
+          <div style={{display:"flex",alignItems:"center",gap:5,minWidth:0}}>
+            <span style={{width:6,height:6,borderRadius:99,background:session.active?session.color:"#64748b",boxShadow:session.active?"0 0 8px "+session.color:"none",flex:"0 0 auto"}}/>
+            <b style={{fontSize:10,color:session.active?session.color:"#cbd5e1",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{session.name}</b>
+          </div>
+          <div style={{fontSize:15,fontWeight:850,color:"#f1f5f9",fontVariantNumeric:"tabular-nums",marginTop:5}}>{session.localTime}</div>
+          <div style={{fontSize:9,color:"#8493a6",marginTop:2}}>{session.hours} local</div>
+          <div style={{fontSize:9,fontWeight:800,color:session.active?"#6ee7b7":"#8995a5",marginTop:4}}>{session.active?"● OPEN":"○ CLOSED"}</div>
+        </div>)}
+      </div>
+    </section>
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
       <DxbChartBrand/>
