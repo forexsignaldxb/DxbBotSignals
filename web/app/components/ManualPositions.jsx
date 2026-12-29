@@ -204,6 +204,6 @@ export default function ManualPositions({ api, token }) {
         </div>
         <div style={{ ...muted, marginTop: 8 }}>{item.status === "OPEN" ? q?.updated_at ? "Exness quote: " + new Date(q.updated_at).toLocaleTimeString() + (item.position_type === "DEMO" ? " · automatic SL/TP monitor active" : "") : q?.error || "Waiting for a quote" : "Closed " + (item.closed_at ? new Date(item.closed_at).toLocaleString() : "")}</div>
       </article>;
-    }) : <div style={card}><b>{loading ? "Loading your position journal…" : filter === "OPEN" ? "No open positions yet" : "No closed positions yet"}</b><p style={muted}>Add a position after opening it manually in your broker app. The journal is shared between the website and Android app.</p></div>}
+    }) : <div style={card}><b>{loading ? "Loading your position journal…" : filter === "OPEN" ? "No open positions yet" : "No closed positions yet"}</b><p style={muted}>Add a demo practice position or a manual journal entry. Demo SL/TP exits are recorded automatically; the journal does not place broker orders.</p></div>}
   </section>;
 }
