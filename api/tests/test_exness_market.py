@@ -204,9 +204,11 @@ class ExnessScopeTests(unittest.TestCase):
             {"time": "2026-12-28T10:02:00Z", "open": 48950, "high": 50200, "low": 48800, "close": 50000},
         ]
 
-        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
-             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
-             patch.object(feed, "_get_json", return_value={"candles": rows}):
+        with (
+            patch.object(feed, "ensure_ready", return_value="https://example.test"),
+            patch.object(feed, "_config", return_value=("key", None, "account", None, object())),
+            patch.object(feed, "_get_json", return_value={"candles": rows}),
+        ):
             result = feed.candles("BTCUSD", "M15", 500)
 
         self.assertEqual(result["count"], 2)
