@@ -397,7 +397,7 @@ class ExnessMarketFeed:
             self._api_limits_at = time.time()
             self._tick_subscription_rate = tick_rate
         if tick_rate:
-            logging.info("Loaded Exness ticks subscription limit: %s", json.dumps(tick_rate, sort_keys=True))
+            logging.warning("Loaded Exness ticks subscription token bucket: %s", json.dumps(tick_rate, sort_keys=True))
         else:
             logging.warning("Exness account limits did not include a ticks subscription rate; conservative backoff will be used")
         return limits
@@ -538,6 +538,8 @@ class ExnessMarketFeed:
                     except Exception as exc:
                         self._last_ws_error = "Could not send watchlist subscription (" + type(exc).__name__ + ")"
                         self._subscribed.difference_update(new_symbols)
+                        logging.warning("Could not send Exness watchlist subscription: %s", type(exc).__name__)
+                        self._schedule_subscription_retry(self._ws_retry_delay_seconds)
                 return
             self._ws_state = "connecting"
 
@@ -551,11 +553,20 @@ class ExnessMarketFeed:
                     instruments = sorted(self._desired_symbols)
                     self._subscribed.update(instruments)
             if instruments:
-                app.send(json.dumps({
-                    "id": "dxb-initial-" + str(int(time.time() * 1000)),
-                    "subscribe": {"event": "ticks", "instruments": instruments,
-                                  "send-last-ticks-on-subscribe": True}
-                }))
+                try:
+                    app.send(json.dumps({
+                        "id": "dxb-initial-" + str(int(time.time() * 1000)),
+                        "subscribe": {"event": "ticks", "instruments": instruments,
+                                      "send-last-ticks-on-subscribe": True}
+                    }))
+                    logging.warning("Sent Exness initial tick subscription for %s instruments", len(instruments))
+                except Exception as exc:
+                    with self._lock:
+                        self._ws_state = "error"
+                        self._last_ws_error = "Could not send initial tick subscription (" + type(exc).__name__ + ")"
+                        self._subscribed.clear()
+                    logging.warning("Could not send Exness initial tick subscription: %s", type(exc).__name__)
+                    self._schedule_subscription_retry(self._ws_retry_delay_seconds)
 
         def on_message(app, message):
             try:
@@ -571,8 +582,8 @@ class ExnessMarketFeed:
                             with self._lock:
                                 self._last_ws_error = None
                                 self._ws_retry_delay_seconds = 5.0
-                            logging.info("Exness tick subscription acknowledged (request %s); subscribed watchlist size=%s",
-                                         row.get("id", "unknown"), len(self._subscribed))
+                            logging.warning("Exness tick subscription acknowledged (request %s); subscribed watchlist size=%s",
+                                            row.get("id", "unknown"), len(self._subscribed))
                         elif "error_message" in row or "code" in row:
                             detail = str(row.get("error_message") or row.get("description") or row.get("code"))
                             if self._is_ws_rate_limit_error(row):
@@ -606,7 +617,7 @@ class ExnessMarketFeed:
                             "price_basis": "Exness account Bid/Ask quote",
                         }
                     if first_tick:
-                        logging.info("Received first Exness live tick for %s", instrument)
+                        logging.warning("Received first Exness live tick for %s", instrument)
             except (ValueError, TypeError, json.JSONDecodeError):
                 logging.warning("Ignored malformed Exness tick payload (invalid JSON or price fields)")
 
@@ -619,6 +630,8 @@ class ExnessMarketFeed:
         def on_close(app, status_code, message):
             with self._lock:
                 self._ws_state = "disconnected"
+                if self._ws_app is app:
+                    self._ws_app = None
                 if status_code is not None:
                     self._last_ws_error = "WebSocket closed (code " + str(status_code) + ")"
 
@@ -639,6 +652,8 @@ class ExnessMarketFeed:
                 except Exception as exc:
                     logging.warning("Exness WebSocket reconnect: %s", type(exc).__name__)
                 with self._lock:
+                    if self._ws_app is app:
+                        self._ws_app = None
                     self._ws_state = "reconnecting"
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
