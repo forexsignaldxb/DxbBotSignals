@@ -380,7 +380,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     volume.setData(bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time));
     state.lines.forEach(line=>{try{instance.removeSeries(line);}catch(e){}});
     state.lines=[];
-    state.priceLines.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
+    state.priceLines.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
     state.priceLines=[];
     const addLine=(points,color,width=1,style=0)=>{
       if(!points.length)return;
@@ -388,9 +388,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       line.setData(points);
       state.lines.push(line);
     };
+    const priceLineSeries=chartType==="line"?lineSeries:chartType==="area"?areaSeries:chartType==="bars"?barSeries:candles;
     const addPrice=(price,title,color,style=2,width=1,axisLabelVisible=true)=>{
       if(!Number.isFinite(Number(price)))return;
-      state.priceLines.push(candles.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible}));
+      state.priceLines.push({series:priceLineSeries,line:priceLineSeries.createPriceLine({price:Number(price),title,lineColor:color,lineStyle:style,lineWidth:width,axisLabelVisible})});
     };
     if(data.length){
       const ema=(period)=>{
@@ -510,19 +511,19 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   useEffect(()=>{
     const state=chart.current;
     if(!state)return;
-    const {candles}=state;
-    liveQuotePriceLines.current.forEach(line=>{try{candles.removePriceLine(line);}catch(e){}});
+    const priceSeries=chartType==="line"?state.lineSeries:chartType==="area"?state.areaSeries:chartType==="bars"?state.barSeries:state.candles;
+    liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
     liveQuotePriceLines.current=[];
     if(!brokerQuote)return;
     const addLiveLine=(price,title,color,style=0,axisLabelVisible=false)=>{
       if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push(candles.createPriceLine({price,title,color,axisLabelColor:color,lineStyle:style,lineWidth:2,axisLabelVisible}));
+      liveQuotePriceLines.current.push({series:priceSeries,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:style,lineWidth:2,axisLabelVisible})});
     };
     const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
     addLiveLine(bid,"BID","#ef4444",0,true);
     addLiveLine(ask,"ASK","#3b82f6",0,true);
     return ()=>{};
-  },[brokerQuote,symbol,chartReady]);
+  },[brokerQuote,symbol,chartReady,chartType]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
@@ -635,8 +636,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <LiquidityZones bars={bars} symbol={symbol}/>
-    <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
-
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>SUGGESTED ENTRY</small><b style={{display:"block"}}>{levels.entry.toFixed(5)}</b></div>
