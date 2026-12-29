@@ -351,6 +351,12 @@ class ExnessMarketFeed:
                     "note": "Owner-only diagnostics. Tick age is measured from local receipt time; provider timestamps are shown separately."}
 
     @staticmethod
+    def _is_ws_rate_limit_error(message: dict[str, Any]) -> bool:
+        detail = str(message.get("error_message") or "").upper()
+        code = str(message.get("code") or "").strip()
+        return detail in ("REQUEST_RATE_LIMIT", "SYSTEM_RATE_LIMIT") or code in ("3015", "1")
+
+    @staticmethod
     def _subscription_refill_seconds(rate: dict[str, Any] | None, fallback: float = 30.0) -> float:
         if not isinstance(rate, dict):
             return fallback
@@ -565,7 +571,7 @@ class ExnessMarketFeed:
                                          row.get("id", "unknown"), len(self._subscribed))
                         elif "error_message" in row or "code" in row:
                             detail = str(row.get("error_message") or row.get("description") or row.get("code"))
-                            if detail == "REQUEST_RATE_LIMIT" or str(row.get("code")) == "3015":
+                            if self._is_ws_rate_limit_error(row):
                                 wait = self._subscription_refill_seconds(self._tick_subscription_rate)
                                 with self._lock:
                                     wait = max(wait, self._ws_retry_delay_seconds)
@@ -587,6 +593,7 @@ class ExnessMarketFeed:
                         continue
                     with self._lock:
                         received_at = datetime.now(timezone.utc).isoformat()
+                        first_tick = instrument not in self._quotes
                         self._quotes[instrument] = {
                             "symbol": instrument, "bid": bid, "ask": ask,
                             "price": (bid + ask) / 2, "spread": ask - bid,
@@ -594,6 +601,8 @@ class ExnessMarketFeed:
                             "received_at": received_at,
                             "price_basis": "Exness account Bid/Ask quote",
                         }
+                    if first_tick:
+                        logging.info("Received first Exness live tick for %s", instrument)
             except (ValueError, TypeError, json.JSONDecodeError):
                 logging.warning("Ignored malformed Exness tick payload (invalid JSON or price fields)")
 
