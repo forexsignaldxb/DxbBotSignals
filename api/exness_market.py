@@ -131,7 +131,7 @@ class ExnessMarketFeed:
         self._subscribed: set[str] = set()
         self._desired_symbols: set[str] = set()
         self._pending_subscriptions: dict[str, list[str]] = {}
-        self._subscription_batch_active = False
+        self._subscription_batch_app = None
         self._quotes: dict[str, dict[str, Any]] = {}
         self._ws_state = "disconnected"
         self._last_ws_error: str | None = None
@@ -389,12 +389,12 @@ class ExnessMarketFeed:
 
     def _queue_subscription_batches(self, app, instruments: list[str]):
         with self._lock:
-            if self._subscription_batch_active or self._ws_app is not app:
+            if self._subscription_batch_app is app or self._ws_app is not app:
                 return
             pending = sorted(set(instruments) - self._subscribed)
             if not pending:
                 return
-            self._subscription_batch_active = True
+            self._subscription_batch_app = app
         chunk_size, delay = self._subscription_batch_plan(self._tick_subscription_rate)
 
         def send_batches():
@@ -427,7 +427,8 @@ class ExnessMarketFeed:
                         return
             finally:
                 with self._lock:
-                    self._subscription_batch_active = False
+                    if self._subscription_batch_app is app:
+                        self._subscription_batch_app = None
                     remaining = sorted(self._desired_symbols - self._subscribed)
                     current_app = self._ws_app
                 if remaining and current_app is not None and time.monotonic() >= self._ws_retry_after:
@@ -683,7 +684,8 @@ class ExnessMarketFeed:
                     self._ws_app = None
                 self._subscribed.clear()
                 self._pending_subscriptions.clear()
-                self._subscription_batch_active = False
+                if self._subscription_batch_app is app:
+                    self._subscription_batch_app = None
                 if status_code is not None:
                     self._last_ws_error = "WebSocket closed (code " + str(status_code) + ")"
 
@@ -708,7 +710,8 @@ class ExnessMarketFeed:
                         self._ws_app = None
                     self._subscribed.clear()
                     self._pending_subscriptions.clear()
-                    self._subscription_batch_active = False
+                    if self._subscription_batch_app is app:
+                        self._subscription_batch_app = None
                     self._ws_state = "reconnecting"
                 time.sleep(delay)
                 delay = min(delay * 2, 30)
