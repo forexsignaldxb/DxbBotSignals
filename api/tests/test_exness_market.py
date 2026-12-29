@@ -137,7 +137,8 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         feed._subscribed.add("USDJPY")
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
-             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_load_api_limits", return_value={}):
             feed._start_stream("USDJPY")
             app.send.assert_not_called()
             feed._start_stream("EURUSD")
@@ -277,7 +278,8 @@ class ExnessScopeTests(unittest.TestCase):
         feed._ws_app = app
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
-             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_load_api_limits", return_value={}):
             feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
         app.send.assert_called_once()
         payload = json.loads(app.send.call_args.args[0])
