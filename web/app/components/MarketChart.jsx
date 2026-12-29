@@ -172,7 +172,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const chartPalette=chartTheme==="dark"
     ? {background:"#0b1220",text:"#cbd5e1",grid:"#172235",border:"#334155"}
     : {background:"#ffffff",text:"#334155",grid:"#e2e8f0",border:"#cbd5e1"};
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   // Keep chart indicator selections on this browser across refreshes and logout/login.
   // Hydrate before saving so the defaults never overwrite a user's saved choices.
@@ -333,6 +333,19 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
         chart.current={instance,candles,volume,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
+        const markChartInteraction=()=>{
+          autoFollowRef.current=false;
+          setAutoFollow(false);
+          if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
+          interactionTimerRef.current=setTimeout(()=>{
+            autoFollowRef.current=true;
+            setAutoFollow(true);
+          },8000);
+        };
+        const chartHost=host.current;
+        chartHost.addEventListener("wheel",markChartInteraction,{passive:true});
+        chartHost.addEventListener("pointerdown",markChartInteraction,{passive:true});
+        chartHost.addEventListener("touchstart",markChartInteraction,{passive:true});
         instance.subscribeClick(param=>{
           if(!param?.time)return;
           const candle=param.seriesData?.get(candles);
@@ -352,6 +365,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     return ()=>{
       alive=false;
       if(ro)ro.disconnect();
+      if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
+      if(host.current){
+        host.current.removeEventListener("wheel",markChartInteraction);
+        host.current.removeEventListener("pointerdown",markChartInteraction);
+        host.current.removeEventListener("touchstart",markChartInteraction);
+      }
       if(instance)instance.remove();
       chart.current=null;
       setChartReady(false);
@@ -364,7 +383,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const visibleRange=instance.timeScale().getVisibleLogicalRange();
     // Keep the chart pinned to the newest/live candle on first load and refresh.
     // If the user has deliberately panned back through history, preserve that view.
-    const followLatest=!visibleRange || visibleRange.to >= bars.length-3;
+    const followLatest=autoFollowRef.current;
     volume.applyOptions({visible:overlays.volume});
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
@@ -497,7 +516,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance.timeScale().setVisibleLogicalRange(visibleRange);
       }
     }
-  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
+  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
@@ -574,7 +593,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
   return <div style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:10,padding:12,background:"#070d18",overflowY:"auto"}:{display:"grid",gap:10,minWidth:0}}>
-    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:"#111827",border:"1px solid #263244",borderRadius:10,padding:9,minWidth:0}}>
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:"#0b1422",border:"1px solid #24364b",borderRadius:12,padding:10,minWidth:0,boxShadow:"0 8px 22px rgba(0,0,0,.18)"}}>
       <label style={{display:"flex",alignItems:"center",gap:7,color:"#cbd5e1",fontSize:11,fontWeight:800,flex:"1 1 180px",minWidth:0}}>SYMBOL
         <select aria-label="Chart instrument" value={symbol} onChange={e=>onSymbolChange(e.target.value)} style={{minWidth:0,flex:1,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 10px",fontSize:13,fontWeight:700}}>
           {instruments.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
@@ -585,6 +604,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       </div>
       <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:chartTheme==="dark"?"#7dd3fc":"#475569",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{chartTheme==="dark"?"DAY · DARK":"NIGHT · WHITE"}</span>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:700,cursor:"pointer",flex:"0 0 auto"}}>{expanded?"✕ Exit":"⛶ Expand"}</button>
+      <button type="button" onClick={()=>{autoFollowRef.current=true;setAutoFollow(true);if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);chart.current?.instance.timeScale().scrollToRealTime();}} aria-pressed={autoFollow} style={{background:autoFollow?"rgba(16,185,129,.16)":"#172437",color:autoFollow?"#6ee7b7":"#cbd5e1",border:"1px solid "+(autoFollow?"#0f766e":"#334155"),borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{autoFollow?"● LIVE FOLLOW":"↗ Go live"}</button>
     </div>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:8,background:"#111827",padding:10,border:"1px solid #263244",borderRadius:10}}>
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS BID · LIVE</small><b style={{fontSize:16,color:"#fb7185"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
