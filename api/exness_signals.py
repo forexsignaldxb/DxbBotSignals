@@ -23,7 +23,12 @@ from push_notifications import send_signal_event
 
 
 DEFAULT_SYMBOLS = ("EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "XAGUSD", "BTCUSD", "ETHUSD")
-DEFAULT_TIMEFRAMES = ("M15", "H1")
+DEFAULT_TIMEFRAMES = ("M15",)
+# H1 has repeatedly returned fewer than the 50 required closed candles for
+# five of the seven default markets in the latest live Exness scanner reports.
+# Keep H1 available for chart viewing and historical signal records, but do
+# not create new H1 signals until live feed health is confirmed again.
+DISABLED_SIGNAL_TIMEFRAMES = {"H1"}
 ALLOWED_TIMEFRAMES = {"M5", "M15", "M30", "H1", "H4", "D1"}
 ALLOWED_STATUSES = {"ACTIVE", "TP_HIT", "SL_HIT", "CLOSED", "CANCELLED", "EXPIRED"}
 
@@ -326,12 +331,20 @@ class ExnessSignalEngine:
             symbols = tuple(x.strip().upper() for x in os.getenv(
                 "DXB_SIGNAL_SYMBOLS", ",".join(DEFAULT_SYMBOLS)
             ).split(",") if x.strip())
-            timeframes = tuple(x.strip().upper() for x in os.getenv(
+            configured_timeframes = tuple(x.strip().upper() for x in os.getenv(
                 "DXB_SIGNAL_TIMEFRAMES", ",".join(DEFAULT_TIMEFRAMES)
             ).split(",") if x.strip())
-            if not symbols or not timeframes or any(tf not in ALLOWED_TIMEFRAMES for tf in timeframes):
+            if not symbols or any(tf not in ALLOWED_TIMEFRAMES for tf in configured_timeframes):
                 raise RuntimeError("Signal scanner symbols or timeframes are invalid.")
-            results = []
+            disabled = tuple(tf for tf in configured_timeframes if tf in DISABLED_SIGNAL_TIMEFRAMES)
+            timeframes = tuple(tf for tf in configured_timeframes if tf not in DISABLED_SIGNAL_TIMEFRAMES)
+            results = [
+                {"timeframe": tf, "result": "timeframe_disabled",
+                 "reason": "Disabled for new signals because recent Exness scans returned insufficient closed candles."}
+                for tf in disabled
+            ]
+            if not timeframes:
+                return {"status": "completed", "results": results, "scanned_at": _now()}
             quotes: dict[str, dict[str, Any]] = {}
             for symbol in symbols:
                 try:
