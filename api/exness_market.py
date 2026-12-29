@@ -242,8 +242,8 @@ class ExnessMarketFeed:
         """Return OPEN_24_7, EXPECTED_OPEN or CLOSED_WEEKEND (UTC, conservative)."""
         if cls.is_crypto_symbol(value):
             return "OPEN_24_7"
-        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
-        if not cls.supported_symbol(symbol):
+        symbol = cls._symbol_core(value)
+        if not cls.supported_symbol(value):
             return "UNKNOWN"
         current = now or datetime.now(timezone.utc)
         if current.tzinfo is None:
