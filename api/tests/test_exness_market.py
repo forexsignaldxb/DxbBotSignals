@@ -305,6 +305,25 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(payload["subscribe"]["send-last-ticks-on-subscribe"])
         self.assertEqual(feed._subscribed, {"EURUSD", "US500", "WTI"})
 
+    def test_118_instruments_are_split_into_25_symbol_batches(self):
+        feed = ExnessMarketFeed()
+        app = Mock()
+        feed._ws_app = app
+        feed._tick_subscription_rate = {"limit": 25, "window_seconds": 1.0, "burst": 100}
+        symbols = [f"SYMBOL{i:03d}" for i in range(118)]
+        feed._desired_symbols.update(symbols)
+        with patch("exness_market.threading.Thread") as thread_factory, \
+             patch("exness_market.time.sleep") as sleep:
+            feed._queue_subscription_batches(app, symbols)
+            send_batches = thread_factory.call_args.kwargs["target"]
+            send_batches()
+        self.assertEqual(app.send.call_count, 5)
+        sent = [json.loads(call.args[0])["subscribe"]["instruments"] for call in app.send.call_args_list]
+        self.assertEqual([len(batch) for batch in sent], [25, 25, 25, 25, 18])
+        self.assertEqual(sleep.call_count, 4)
+        self.assertEqual(sleep.call_args.args[0], 1.0)
+        self.assertEqual(len(feed._subscribed), 118)
+
     def test_crypto_is_open_24_7_including_weekends(self):
         saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
         for symbol in ("BTCUSD", "ETHUSD", "BTCUSDT"):
