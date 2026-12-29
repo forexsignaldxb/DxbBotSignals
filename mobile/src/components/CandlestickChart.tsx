@@ -24,6 +24,17 @@ function ema(values: number[], period: number): Point[] {
   return out;
 }
 
+function sma(values: number[], period: number): Point[] {
+  if (values.length < period) return [];
+  const out: Point[] = [];
+  let sum = values.slice(0, period).reduce((a, b) => a + b, 0);
+  out.push({ index: period - 1, value: sum / period });
+  for (let i = period; i < values.length; i++) {
+    sum += values[i] - values[i - period];
+    out.push({ index: i, value: sum / period });
+  }
+  return out;
+}
 function fvg(rows: ChartCandle[]): Zone[] {
   const out: Zone[] = [];
   for (let i = Math.max(2, rows.length - 120); i < rows.length; i++) {
@@ -58,7 +69,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const [priceOffset, setPriceOffset] = useState(0);
   const [crosshair, setCrosshair] = useState<{ index: number; price: number } | null>(null);
   const previousLength = useRef(candles.length);
-  const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
+  const [visible, setVisible] = useState({ ema9: true, sma9: true, ema20: false, ema50: false, ema200: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
   const [chartType, setChartType] = useState<'candles' | 'line'>('candles');
@@ -109,7 +120,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     const periods: ChartLevel[] = [];
     const add = (list: ChartCandle[], prefix: string, color: string) => { if (list.length < 2) return; const p = list[list.length - 2]; periods.push({ label: prefix+'H', price:p.high, color }, { label:prefix+'L', price:p.low, color }, { label:prefix+'C', price:p.close, color }); };
     add(dailyCandles,'PD','#60a5fa'); add(weeklyCandles,'PW','#c084fc'); add(monthlyCandles,'PM','#f472b6');
-    return { e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
+    return { e9: ema(allCloses,9), s9: sma(allCloses,9), e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
   }, [candles, allCloses, dailyCandles, weeklyCandles, monthlyCandles]);
 
   const commitPan = useCallback((translationX: number, translationY: number) => {
@@ -198,9 +209,9 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     </View>
     {settingsOpen && <View style={{ padding:10,backgroundColor:'#0b1b2c',borderWidth:1,borderColor:'#267aa5',borderRadius:10,marginBottom:8,gap:8 }}>
       <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between' }}><Text style={{ color:C.text,fontSize:11,fontWeight:'900' }}>CHART STYLE</Text><View style={{ flexDirection:'row',gap:6 }}><Pressable onPress={() => setChartType('candles')} style={{ paddingHorizontal:11,paddingVertical:7,borderRadius:7,borderWidth:1,borderColor:chartType==='candles'?'#267aa5':C.grid,backgroundColor:chartType==='candles'?'#102d43':C.bg }}><Text style={{ color:chartType==='candles'?'#7dd3fc':C.text,fontSize:10,fontWeight:'800' }}>CANDLES</Text></Pressable><Pressable onPress={() => setChartType('line')} style={{ paddingHorizontal:11,paddingVertical:7,borderRadius:7,borderWidth:1,borderColor:chartType==='line'?'#267aa5':C.grid,backgroundColor:chartType==='line'?'#102d43':C.bg }}><Text style={{ color:chartType==='line'?'#7dd3fc':C.text,fontSize:10,fontWeight:'800' }}>LINE</Text></Pressable></View></View>
-      <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between' }}><Text style={{ color:C.text,fontSize:11,fontWeight:'900' }}>INDICATORS & OVERLAYS</Text><Pressable onPress={() => setVisible({ ema20:false,ema50:false,ema200:false,fib:false,fvg:false,pivots:false,sr:false,periods:false,volume:true,levels:false })}><Text style={{ color:'#7dd3fc',fontSize:10,fontWeight:'800' }}>RESET DEFAULTS</Text></Pressable></View>
+      <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between' }}><Text style={{ color:C.text,fontSize:11,fontWeight:'900' }}>INDICATORS & OVERLAYS</Text><Pressable onPress={() => setVisible({ ema9:true,sma9:true,ema20:false,ema50:false,ema200:false,fib:false,fvg:false,pivots:false,sr:false,periods:false,volume:true,levels:false })}><Text style={{ color:'#7dd3fc',fontSize:10,fontWeight:'800' }}>RESET DEFAULTS</Text></Pressable></View>
       <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6 }}>
-        {toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
+        {toggle('ema9','EMA 9')}{toggle('sma9','SMA 9')}{toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
       </View>
       <Text style={{ color:C.text,fontSize:9 }}>Selections are saved on this device and restored when the chart is reopened.</Text>
     </View>}
@@ -216,7 +227,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
             {Array.from({length:6},(_,i)=>{ const value=max+pad-(range+pad*2)*i/5, yy=y(value);return <React.Fragment key={'g'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={C.grid} strokeDasharray="3 5"/><SvgText x={left+3} y={yy-3} fill={C.text} fontSize="7">{''}</SvgText></React.Fragment>; })}
             {visible.fvg && indicators.fvg.map((z,i)=>{ if(z.start<safeStart||z.start>=safeStart+safeCount)return null;const x=left+slot*(z.start-safeStart);return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={Math.max(2,left+plotWidth-x)} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.14} stroke={z.bullish?C.up:C.down}/>; })}
             {levelNodes}
-            {visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}
+            {visible.ema9 && lineNodes(indicators.e9,'#a78bfa','e9')}{visible.sma9 && lineNodes(indicators.s9,'#f59e0b','s9')}{visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}
             {chartType==='candles' ? rows.map((c,i)=>{const x=left+slot*i+slot/2,up=c.close>=c.open,color=up?C.up:C.down,yOpen=y(c.open),yClose=y(c.close),vol=(Number(c.volume||0)/maxVol)*volumeHeight;return <React.Fragment key={String(c.timestamp)+'-'+i}><Line x1={x} y1={y(c.high)} x2={x} y2={y(c.low)} stroke={color} strokeWidth={1.2}/><Rect x={x-body/2} y={Math.min(yOpen,yClose)} width={body} height={Math.max(1.5,Math.abs(yOpen-yClose))} fill={color} rx={0.7}/>{visible.volume&&<Rect x={x-body/2} y={chartHeight-bottom-vol} width={body} height={vol} fill={color} opacity={0.42}/>}</React.Fragment>;}) : <>{rows.slice(1).map((c,i)=>{const previous=rows[i],x1=left+slot*i+slot/2,x2=left+slot*(i+1)+slot/2;return <Line key={'line-'+c.timestamp} x1={x1} y1={y(previous.close)} x2={x2} y2={y(c.close)} stroke="#38bdf8" strokeWidth={2.2}/>;})}{visible.volume&&rows.map((c,i)=>{const x=left+slot*i+slot/2,vol=(Number(c.volume||0)/maxVol)*volumeHeight;return <Rect key={'line-vol-'+c.timestamp} x={x-body/2} y={chartHeight-bottom-vol} width={body} height={vol} fill="#38bdf8" opacity={0.3}/>;})}</>}
             {crosshair!==null&&crosshair.index>=safeStart&&crosshair.index<safeStart+safeCount&&(()=>{const i=crosshair.index-safeStart,x=left+slot*i+slot/2,yy=y(crosshair.price);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
             {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
