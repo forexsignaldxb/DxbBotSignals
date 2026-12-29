@@ -883,17 +883,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS SPREAD</small><b style={{fontSize:isMobile?12:16,color:"#facc15",overflowWrap:"anywhere"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Exness live quote · updates every 3 seconds":"Quote currently unavailable · market may be closed or this symbol feed may not be enabled."}</div>
     </div>
-    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/>
-      {isMobile&&<div
-        aria-label="Drag vertically to zoom the price scale; double tap to reset"
-        title="Drag up or down to resize candles. Double tap to reset."
-        onPointerDown={handlePriceScaleTouchStart}
-        onPointerMove={handlePriceScaleTouchMove}
-        onPointerUp={handlePriceScaleTouchEnd}
-        onPointerCancel={handlePriceScaleTouchEnd}
-        onLostPointerCapture={handlePriceScaleTouchEnd}
-        style={{position:"absolute",right:0,top:0,bottom:22,width:58,zIndex:5,touchAction:"none",background:"transparent",cursor:"ns-resize"}}
-      />}<DxbChartBrand/></div>
+    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/><DxbChartBrand/></div>
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
@@ -1001,6 +991,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · {indicatorSettings.macdFast} / {indicatorSettings.macdSlow} / {indicatorSettings.macdSignal}</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
+      {isMobile&&<div
+        aria-label="Drag vertically to zoom the price scale; double tap to reset"
+        title="Drag up or down to resize candles. Double tap to reset."
+        onPointerDown={handlePriceScaleTouchStart}
+        onPointerMove={handlePriceScaleTouchMove}
+        onPointerUp={handlePriceScaleTouchEnd}
+        onPointerCancel={handlePriceScaleTouchEnd}
+        onLostPointerCapture={handlePriceScaleTouchEnd}
+        style={{position:"absolute",right:0,top:0,bottom:22,width:58,zIndex:5,touchAction:"none",background:"transparent",cursor:"ns-resize"}}
+      />}
       <div aria-label="Global market session zones" style={{position:"absolute",inset:"0 0 22px",pointerEvents:"none",zIndex:2,overflow:"hidden"}}>
         {sessionBands.map(band=><div key={band.key} style={{position:"absolute",top:0,bottom:0,left:band.left,width:band.width,background:band.color+"12",borderLeft:"1px solid "+band.color+"38",borderRight:"1px solid "+band.color+"38"}}>
           <span style={{position:"absolute",top:7,left:4,fontSize:9,fontWeight:800,letterSpacing:.25,color:band.color,background:"rgba(7,17,31,.62)",borderRadius:4,padding:"3px 5px",whiteSpace:"nowrap"}}>{band.name}</span>
