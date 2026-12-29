@@ -229,6 +229,11 @@ class ExnessMarketFeed:
             return symbol[:-1]
         return symbol
 
+    @staticmethod
+    def _is_success_ws_ack(message: dict[str, Any]) -> bool:
+        code = str(message.get("code", "")).strip().upper()
+        return not message.get("error_message") and code in ("200", "OK", "SUCCESS", "0")
+
     @classmethod
     def is_crypto_symbol(cls, value: str) -> bool:
         symbol = cls._symbol_core(value)
@@ -464,7 +469,11 @@ class ExnessMarketFeed:
                     # Subscription acknowledgements and other control responses
                     # are valid WebSocket messages, but are not price ticks.
                     if not all(key in row for key in ("instrument", "bid", "ask")):
-                        if "error_message" in row or "code" in row:
+                        if self._is_success_ws_ack(row):
+                            with self._lock:
+                                self._last_ws_error = None
+                            logging.info("Exness tick subscription acknowledged (request %s)", row.get("id", "unknown"))
+                        elif "error_message" in row or "code" in row:
                             detail = str(row.get("error_message") or row.get("description") or row.get("code"))
                             with self._lock:
                                 self._last_ws_error = "Exness tick stream error: " + detail[:160]
