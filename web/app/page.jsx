@@ -380,7 +380,7 @@ export default function Home() {
       await load(session);
     }catch(e){bad(e);}finally{setBusy(false);}
   }
-  const nav=[["terminal","Trading Desk"],["market-watch","Market Watch"],["positions","Positions"],["charts","Charts"],["live-signals","Signals"],["settings","Settings"]].filter(([id])=>(id!=="positions"||profile?.role==="admin")&&(id!=="terminal"||profile?.role==="admin"));
+  const nav=[["terminal","Trading Desk"],["market-watch","Market Watch"],["positions","Positions"],["charts","Chart"],["live-signals","Signals"],["settings","Settings"]].filter(([id])=>(id!=="positions"||profile?.role==="admin")&&(id!=="terminal"||profile?.role==="admin"));
   const title={fontSize:20,margin:"0 0 14px"};
   return <main style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
@@ -510,24 +510,8 @@ export default function Home() {
       </section>}
       {tab==="prices"&&<MarketWatch api={API} token={session.access_token}/>}
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
-      {tab==="charts"&&<section className="terminal-workspace">
-        <aside className="terminal-watchlist">
-          <div className="terminal-section-heading"><span>MARKET WATCH</span><span className="terminal-live-dot">LIVE</span></div>
-          <label className="terminal-search"><span>⌕</span><input value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search markets"/></label>
-          <select className="terminal-category" value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)} aria-label="Market category">{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select>
-          <div className="terminal-watchlist-items">{visibleInstruments.slice(0,24).map(item=><button type="button" key={item.symbol} onClick={()=>setSymbol(item.symbol)} className={"terminal-market-item"+(symbol===item.symbol?" selected":"")} aria-pressed={symbol===item.symbol}><span><b>{item.symbol}</b><small>{item.display_name&&item.display_name!==item.symbol?item.display_name:item.category||"Exness market"}</small></span><span className="terminal-market-tag">EX</span></button>)}</div>
-          <div className="terminal-watchlist-foot">Exness instrument catalogue</div>
-        </aside>
-        <section className="terminal-chart-area">
-          <div className="terminal-chart-heading"><div><div className="terminal-eyebrow">ACTIVE MARKET</div><h2>{symbol}</h2><span>{selectedInstrument?.display_name||selectedInstrument?.category||"Exness instrument"} · {timeframe} timeframe</span></div><div className="terminal-status-stack"><span className="terminal-live-pill"><i/> EXNESS LIVE</span><span className="terminal-readonly-pill">READ ONLY · NO ORDERS</span></div></div>
-          <MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/>
-        </section>
-        <aside className="terminal-inspector">
-          <div className="terminal-inspector-card"><div className="terminal-eyebrow">DXB WORKSPACE</div><h3>Market overview</h3><p>Live Exness quotes and candles. Your chart tools and signal rules stay independent.</p></div>
-          <div className="terminal-inspector-card"><div className="terminal-eyebrow">DATA CONNECTION</div><div className="terminal-metric"><span>Provider</span><b>Exness</b></div><div className="terminal-metric"><span>Data source</span><b>Quotes + candles</b></div><div className="terminal-metric"><span>Execution</span><b>Disabled</b></div></div>
-          <div className="terminal-inspector-card"><div className="terminal-eyebrow">YOUR TOOLS</div><button className="terminal-action" onClick={()=>setTab("live-signals")}>Open live signals <span>↗</span></button><button className="terminal-action" onClick={()=>setTab("positions")}>Positions & history <span>↗</span></button><button className="terminal-action" onClick={()=>setTab("market-watch")}>Full market watch <span>↗</span></button></div>
-          <div className="terminal-inspector-card terminal-note"><b>Chart behaviour</b><p>Manual pan and zoom are preserved. Live follow resumes after 8 seconds without chart interaction, or immediately with Go live.</p></div>
-        </aside>
+      {tab==="charts"&&<section aria-label="Chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:8}}>
+        <MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/>
       </section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
       {tab==="live-signals"&&profile?.role==="admin"&&<ExnessSignalFeed api={API} token={session.access_token}/>}
