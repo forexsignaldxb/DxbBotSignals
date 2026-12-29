@@ -259,7 +259,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[indicatorChartsReady]);
 
 
-  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
+
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   const [drawingsReady,setDrawingsReady]=useState(false),[savedLayouts,setSavedLayouts]=useState([]),[layoutName,setLayoutName]=useState(""),[selectedLayoutId,setSelectedLayoutId]=useState("");
   const drawingsHydratedKey=useRef("");
