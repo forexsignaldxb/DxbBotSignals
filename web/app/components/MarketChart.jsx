@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 
+const NOOP_QUOTE_CHANGE=()=>{};
+
 const PERIODS = {
   M1:{span:1,type:"minute"}, M3:{span:3,type:"minute"}, M5:{span:5,type:"minute"},
   M10:{span:10,type:"minute"}, M15:{span:15,type:"minute"}, M30:{span:30,type:"minute"},
@@ -198,7 +200,7 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
   return {macd,signal,histogram};
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=()=>{},previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=NOOP_QUOTE_CHANGE,previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
