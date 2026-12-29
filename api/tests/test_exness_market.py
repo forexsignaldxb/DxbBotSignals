@@ -138,8 +138,8 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         def fake_get_json(host, path, api_key, private_key):
             calls.append(path)
             if "tradable_only=true" in path:
-                return {"instruments": ["EURUSD", "XAUUSD"]}
-            return {"instruments": ["EURUSD", "XAUUSD", "US500", "AAPL", "EURUSD"]}
+                return {"instruments": ["EURUSD", "XAUUSD", "US500", "WTI"]}
+            return {"instruments": ["EURUSD", "XAUUSD", "US500", "AAPL", "WTI", "EURUSD"]}
 
         with patch.dict("os.environ", {
             "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
@@ -148,14 +148,19 @@ class ExnessDiagnosticsTests(unittest.TestCase):
             with patch.object(feed, "ensure_ready", return_value="https://example.test"):
                 with patch.object(feed, "_config", return_value=("key", None, "123456", None, object())):
                     with patch.object(feed, "_get_json", side_effect=fake_get_json):
-                        result = feed.instrument_catalogue()
+                        with patch.object(feed, "_start_streams") as subscribe:
+                            result = feed.instrument_catalogue()
+                            subscribe.assert_called_once_with(["EURUSD", "US500", "WTI", "XAUUSD"])
 
-        self.assertEqual(result["count"], 4)
-        self.assertEqual(result["tradable_count"], 2)
+        self.assertEqual(result["count"], 5)
+        self.assertEqual(result["tradable_count"], 4)
+        self.assertEqual(result["market_data_supported_count"], 4)
         self.assertEqual(
-            [(item["symbol"], item["tradable"]) for item in result["instruments"]],
-            [("AAPL", False), ("EURUSD", True), ("US500", False), ("XAUUSD", True)]
+            [(item["symbol"], item["tradable"], item["market_data_supported"]) for item in result["instruments"]],
+            [("AAPL", False, False), ("EURUSD", True, True), ("US500", True, True),
+             ("WTI", True, True), ("XAUUSD", True, True)]
         )
+        self.assertEqual(result["market_data_instruments"], ["EURUSD", "US500", "WTI", "XAUUSD"])
         self.assertEqual(len(calls), 2)
         self.assertTrue(any("tradable_only=false" in path for path in calls))
         self.assertTrue(any("tradable_only=true" in path for path in calls))
@@ -172,8 +177,10 @@ class ExnessDiagnosticsTests(unittest.TestCase):
                     with patch.object(feed, "_get_json", side_effect=[
                         {"instruments": ["EURUSD"]}, {"instruments": ["EURUSD"]}
                     ]) as request:
-                        first = feed.instrument_catalogue()
-                        second = feed.instrument_catalogue()
+                        with patch.object(feed, "_start_streams") as subscribe:
+                            first = feed.instrument_catalogue()
+                            second = feed.instrument_catalogue()
+                            self.assertEqual(subscribe.call_count, 2)
 
         self.assertFalse(first["cached"])
         self.assertTrue(second["cached"])
@@ -187,9 +194,30 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("XAGUSD"))
         self.assertTrue(ExnessMarketFeed.supported_symbol("BTCUSD"))
         self.assertTrue(ExnessMarketFeed.supported_symbol("ETHUSDT"))
-        self.assertFalse(ExnessMarketFeed.supported_symbol("US500"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("US500"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("USTEC"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("WTI"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("USOIL"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSDm"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("BTCUSDc"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
-        self.assertFalse(ExnessMarketFeed.supported_symbol("WTI"))
+
+    def test_tick_watchlist_subscribes_all_supported_symbols_in_one_operation(self):
+        feed = ExnessMarketFeed()
+        thread = Mock()
+        thread.is_alive.return_value = True
+        app = Mock()
+        feed._ws_thread = thread
+        feed._ws_app = app
+        with patch("exness_market.websocket", object()), \
+             patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())):
+            feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
+        app.send.assert_called_once()
+        payload = json.loads(app.send.call_args.args[0])
+        self.assertEqual(payload["subscribe"]["event"], "ticks")
+        self.assertEqual(payload["subscribe"]["instruments"], ["EURUSD", "US500", "WTI"])
+        self.assertTrue(payload["subscribe"]["send-last-ticks-on-subscribe"])
 
     def test_crypto_is_open_24_7_including_weekends(self):
         saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
