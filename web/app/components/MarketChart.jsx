@@ -295,6 +295,15 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
     let alive=true, ro=null, library=null, instance=null;
+    const markChartInteraction=()=>{
+      autoFollowRef.current=false;
+      setAutoFollow(false);
+      if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
+      interactionTimerRef.current=setTimeout(()=>{
+        autoFollowRef.current=true;
+        setAutoFollow(true);
+      },8000);
+    };
     async function startChart(){
       try {
         library=await import("lightweight-charts");
@@ -321,15 +330,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
         chart.current={instance,candles,volume,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
-        const markChartInteraction=()=>{
-          autoFollowRef.current=false;
-          setAutoFollow(false);
-          if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
-          interactionTimerRef.current=setTimeout(()=>{
-            autoFollowRef.current=true;
-            setAutoFollow(true);
-          },8000);
-        };
         const chartHost=host.current;
         chartHost.addEventListener("wheel",markChartInteraction,{passive:true});
         chartHost.addEventListener("pointerdown",markChartInteraction,{passive:true});
