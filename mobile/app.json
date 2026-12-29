@@ -3,8 +3,8 @@
     "name": "DXB BOT SIGNALS",
     "slug": "dxb-bot-signals",
     "scheme": "dxbbotsignals",
-    "version": "1.0.3",
-    "orientation": "portrait",
+    "version": "1.0.4",
+    "orientation": "landscape",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
     "plugins": [
@@ -24,7 +24,7 @@
     ],
     "android": {
       "package": "com.dxbbotsignals.mobile",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#020817"
