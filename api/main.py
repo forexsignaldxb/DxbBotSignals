@@ -5,6 +5,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from indicators import analyse, atr
+from position_monitor import evaluate_demo_exit, validate_position_levels
 from exness_market import exness_feed, ExnessAPIError
 from exness_signals import exness_signal_engine
 from push_notifications import register_device, get_preferences, update_preferences, send_test_notification
@@ -717,6 +718,7 @@ class ManualPositionCreate(BaseModel):
     stop_loss: float | None = Field(default=None, gt=0)
     take_profit: float | None = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
+    position_type: Literal["DEMO", "MANUAL"] = "MANUAL"
 
 class ManualPositionUpdate(BaseModel):
     symbol: str | None = Field(default=None, min_length=1, max_length=40)
@@ -727,6 +729,7 @@ class ManualPositionUpdate(BaseModel):
     stop_loss: float | None = Field(default=None, gt=0)
     take_profit: float | None = Field(default=None, gt=0)
     notes: str | None = Field(default=None, max_length=1000)
+    position_type: Literal["DEMO", "MANUAL"] | None = None
 
 def _manual_positions_rest(path: str, method: str = "GET", payload: Any = None):
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
@@ -754,9 +757,76 @@ def _manual_positions_rest(path: str, method: str = "GET", payload: Any = None):
         logging.exception("Manual position storage unavailable")
         raise HTTPException(503, "Manual position storage is unavailable.")
 
+def _monitor_demo_positions(uid: str):
+    query = urllib.parse.urlencode({"user_id": "eq." + uid, "position_type": "eq.DEMO",
+                                    "status": "eq.OPEN", "select": "*", "limit": "500"})
+    positions = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query) or []
+    quotes = {}
+    for position in positions:
+        symbol = str(position.get("symbol", "")).upper()
+        if not symbol:
+            continue
+        if symbol not in quotes:
+            try:
+                quotes[symbol] = exness_feed.quote(symbol)
+            except Exception as exc:
+                logging.debug("Demo position monitor: Exness quote unavailable for %s: %s", symbol, exc)
+                quotes[symbol] = None
+        quote = quotes[symbol]
+        if not quote:
+            continue
+        event = evaluate_demo_exit(position, quote)
+        if not event:
+            continue
+        now = datetime.now(timezone.utc).isoformat()
+        close_query = urllib.parse.urlencode({"id": "eq." + str(position["id"]),
+            "user_id": "eq." + uid, "status": "eq.OPEN", "position_type": "eq.DEMO",
+            "updated_at": "eq." + str(position.get("updated_at", ""))})
+        try:
+            closed = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + close_query, "PATCH", {
+                "status": "CLOSED", "close_price": event["close_price"],
+                "close_reason": event["reason"], "closed_at": now, "updated_at": now
+            })
+            if closed:
+                logging.warning("Demo position auto-closed: %s %s at %s (%s)", symbol,
+                                position.get("direction"), event["close_price"], event["reason"])
+        except Exception:
+            logging.exception("Could not auto-close demo position %s", position.get("id"))
+
+_DEMO_POSITION_WORKER_STARTED = False
+
+def _run_demo_position_worker():
+    logging.warning("Demo position SL/TP monitor started; polling Exness quotes every 2.5 seconds.")
+    while True:
+        try:
+            owner_query = urllib.parse.urlencode({"role": "eq.admin", "account_status": "eq.active",
+                                                   "select": "id", "limit": "1"})
+            owners = _manual_positions_rest("/rest/v1/profiles?" + owner_query) or []
+            if owners and owners[0].get("id"):
+                _monitor_demo_positions(str(owners[0]["id"]))
+        except Exception:
+            logging.exception("Demo position monitor cycle failed")
+        time.sleep(2.5)
+
+@app.on_event("startup")
+def start_demo_position_worker():
+    global _DEMO_POSITION_WORKER_STARTED
+    if _DEMO_POSITION_WORKER_STARTED:
+        return
+    if not SUPABASE_URL or not os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip():
+        logging.warning("Demo position monitor not started: private Supabase storage is not configured.")
+        return
+    if os.getenv("DXB_DEMO_POSITION_MONITOR_ENABLED", "true").strip().lower() != "true":
+        logging.warning("Demo position monitor disabled by configuration.")
+        return
+    thread = threading.Thread(target=_run_demo_position_worker, name="dxb-demo-position-monitor", daemon=True)
+    thread.start()
+    _DEMO_POSITION_WORKER_STARTED = True
+
 @app.get("/v1/positions")
 def list_manual_positions(authorization: str | None = Header(default=None)):
     uid = require_admin(authorization)
+    _monitor_demo_positions(uid)
     query = urllib.parse.urlencode({"user_id": "eq." + uid, "select": "*",
                                     "order": "created_at.desc", "limit": "500"})
     return {"items": _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query) or []}
@@ -766,6 +836,12 @@ def create_manual_position(payload: ManualPositionCreate,
                            authorization: str | None = Header(default=None)):
     uid = require_admin(authorization)
     row = payload.model_dump()
+    try:
+        validate_position_levels(row["direction"], row["entry_price"], row.get("stop_loss"), row.get("take_profit"))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if row["position_type"] == "DEMO" and row.get("stop_loss") is None and row.get("take_profit") is None:
+        raise HTTPException(400, "A demo position needs a stop loss or take profit for automatic closure.")
     row.update({"user_id": uid, "status": "OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions", "POST", row)
     if not rows:
@@ -779,6 +855,23 @@ def update_manual_position(position_id: str, payload: ManualPositionUpdate,
     updates = payload.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(400, "No position changes were supplied.")
+    current_query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
+                                            "status": "eq.OPEN", "select": "*", "limit": "1"})
+    current_rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + current_query)
+    if not current_rows:
+        raise HTTPException(404, "Open manual position not found.")
+    current = current_rows[0]
+    try:
+        effective_direction = updates.get("direction", current["direction"])
+        effective_entry = updates.get("entry_price", current["entry_price"])
+        effective_stop = updates.get("stop_loss", current.get("stop_loss"))
+        effective_target = updates.get("take_profit", current.get("take_profit"))
+        validate_position_levels(effective_direction, effective_entry, effective_stop, effective_target)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    if updates.get("position_type", current.get("position_type", "MANUAL")) == "DEMO" and effective_stop is None and effective_target is None:
+        raise HTTPException(400, "A demo position needs a stop loss or take profit for automatic closure.")
+    updates["updated_at"] = datetime.now(timezone.utc).isoformat()
     query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
                                     "status": "eq.OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", updates)
@@ -796,7 +889,7 @@ def close_manual_position(position_id: str, payload: ManualPositionClose,
     query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
                                     "status": "eq.OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", {
-        "status": "CLOSED", "close_price": payload.close_price,
+        "status": "CLOSED", "close_price": payload.close_price, "close_reason": "MANUAL",
         "closed_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat()
     })
@@ -811,6 +904,7 @@ def delete_manual_position(position_id: str,
     query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "DELETE")
     return {"deleted": True, "items": rows or []}
+
 
 @app.get("/v1/market/exness/candles")
 def exness_market_candles(

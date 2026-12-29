@@ -39,7 +39,7 @@ export default function ManualPositions({ api, token }) {
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("OPEN");
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ symbol: "XAUUSD", direction: "BUY", entry_price: "", volume: "0.01", contract_size: "100", stop_loss: "", take_profit: "", notes: "" });
+  const [form, setForm] = useState({ symbol: "XAUUSD", direction: "BUY", position_type: "DEMO", entry_price: "", volume: "0.01", contract_size: "100", stop_loss: "", take_profit: "", notes: "" });
 
   const load = useCallback(async () => {
     if (!api || !token) return;
@@ -96,18 +96,21 @@ export default function ManualPositions({ api, token }) {
 
   function startNew() {
     setEditing(null);
-    setForm({ symbol: "XAUUSD", direction: "BUY", entry_price: "", volume: "0.01", contract_size: "100", stop_loss: "", take_profit: "", notes: "" });
+    setForm({ symbol: "XAUUSD", direction: "BUY", position_type: "DEMO", entry_price: "", volume: "0.01", contract_size: "100", stop_loss: "", take_profit: "", notes: "" });
     setError(""); setMessage("");
   }
   function edit(item) {
     setEditing(item.id);
-    setForm({ symbol: item.symbol, direction: item.direction, entry_price: String(item.entry_price), volume: String(item.volume), contract_size: String(item.contract_size), stop_loss: item.stop_loss ? String(item.stop_loss) : "", take_profit: item.take_profit ? String(item.take_profit) : "", notes: item.notes || "" });
+    setForm({ symbol: item.symbol, direction: item.direction, position_type: item.position_type || "MANUAL", entry_price: String(item.entry_price), volume: String(item.volume), contract_size: String(item.contract_size), stop_loss: item.stop_loss ? String(item.stop_loss) : "", take_profit: item.take_profit ? String(item.take_profit) : "", notes: item.notes || "" });
   }
   async function save(e) {
     e.preventDefault(); setSaving(true); setError(""); setMessage("");
     try {
-      const payload = { symbol: form.symbol.trim().toUpperCase(), direction: form.direction, entry_price: Number(form.entry_price), volume: Number(form.volume), contract_size: Number(form.contract_size), stop_loss: form.stop_loss ? Number(form.stop_loss) : null, take_profit: form.take_profit ? Number(form.take_profit) : null, notes: form.notes };
+      const payload = { symbol: form.symbol.trim().toUpperCase(), direction: form.direction, position_type: form.position_type, entry_price: Number(form.entry_price), volume: Number(form.volume), contract_size: Number(form.contract_size), stop_loss: form.stop_loss ? Number(form.stop_loss) : null, take_profit: form.take_profit ? Number(form.take_profit) : null, notes: form.notes };
       if (!payload.symbol || ![payload.entry_price, payload.volume, payload.contract_size].every(x => Number.isFinite(x) && x > 0)) throw new Error("Enter a valid symbol, entry price, volume and contract size.");
+      if (payload.position_type === "DEMO" && payload.stop_loss == null && payload.take_profit == null) throw new Error("Add a stop loss or take profit to enable automatic demo closure.");
+      if (payload.direction === "BUY" && ((payload.stop_loss != null && payload.stop_loss >= payload.entry_price) || (payload.take_profit != null && payload.take_profit <= payload.entry_price))) throw new Error("For BUY, stop loss must be below entry and take profit above entry.");
+      if (payload.direction === "SELL" && ((payload.stop_loss != null && payload.stop_loss <= payload.entry_price) || (payload.take_profit != null && payload.take_profit >= payload.entry_price))) throw new Error("For SELL, stop loss must be above entry and take profit below entry.");
       const response = await fetch(api + (editing ? "/v1/positions/" + editing : "/v1/positions"), { method: editing ? "PATCH" : "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
       const body = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(body.detail || "Could not save the position.");
@@ -146,7 +149,7 @@ export default function ManualPositions({ api, token }) {
     <div style={card}>
       <div style={{ color: "#7dd3fc", fontSize: 11, fontWeight: 900, letterSpacing: 2 }}>MANUAL POSITION JOURNAL</div>
       <h2 style={{ fontSize: 23, margin: "7px 0" }}>Positions & live P/L</h2>
-      <p style={muted}>Enter the trades you open manually in your broker app. This journal does not connect to broker positions or place orders. Live exit prices use Exness Bid for BUY and Ask for SELL.</p>
+      <p style={muted}>Demo positions are practice records monitored against live Exness quotes. They automatically close in this journal when Bid/Ask reaches SL or TP, then appear in History. This does not place, modify or close broker orders. Manual journal entries never auto-close.</p>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 10, marginTop: 14 }}>
         <div><div style={muted}>OPEN P/L · GROSS</div>{Object.entries(totals.open).length ? Object.entries(totals.open).map(([currency, value]) => <b key={currency} style={{ display: "block", color: value >= 0 ? "#34d399" : "#fb7185", fontSize: 20 }}>{value >= 0 ? "+" : ""}{fmt(value)} {currency}</b>) : <b style={{ fontSize: 20 }}>—</b>}<div style={muted}>{totals.count} positions with fresh quotes</div></div>
         <div><div style={muted}>CLOSED P/L · GROSS</div>{Object.entries(totals.closed).length ? Object.entries(totals.closed).map(([currency, value]) => <b key={currency} style={{ display: "block", color: value >= 0 ? "#34d399" : "#fb7185", fontSize: 20 }}>{value >= 0 ? "+" : ""}{fmt(value)} {currency}</b>) : <b style={{ fontSize: 20 }}>—</b>}<div style={muted}>Historical results grouped by quote currency</div></div>
@@ -159,6 +162,7 @@ export default function ManualPositions({ api, token }) {
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(145px,1fr))", gap: 10 }}>
         <label style={muted}>Instrument<input required value={form.symbol} onChange={e => setForm({ ...form, symbol: e.target.value, contract_size: String(defaultContractSize(e.target.value)) })} placeholder="XAUUSD" style={input}/></label>
         <label style={muted}>Direction<select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} style={input}><option>BUY</option><option>SELL</option></select></label>
+        <label style={muted}>Position mode<select value={form.position_type} onChange={e => setForm({ ...form, position_type: e.target.value })} style={input}><option value="DEMO">Demo · auto close at SL/TP</option><option value="MANUAL">Manual journal · no auto close</option></select></label>
         <label style={muted}>Entry price<input required type="number" step="any" min="0" value={form.entry_price} onChange={e => setForm({ ...form, entry_price: e.target.value })} style={input}/></label>
         <label style={muted}>Volume (lots)<input required type="number" step="any" min="0.00000001" value={form.volume} onChange={e => setForm({ ...form, volume: e.target.value })} style={input}/></label>
         <label style={muted}>Contract size per lot<input required type="number" step="any" min="0.00000001" value={form.contract_size} onChange={e => setForm({ ...form, contract_size: e.target.value })} style={input}/></label>
@@ -167,7 +171,7 @@ export default function ManualPositions({ api, token }) {
       </div>
       <label style={muted}>Notes<input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} style={input}/></label>
       <button disabled={saving} style={{ ...primary, opacity: saving ? .6 : 1 }}>{saving ? "Saving…" : editing ? "Save position changes" : "Save open position"}</button>
-      <p style={{ ...muted, margin: 0 }}>Contract-size defaults are editable estimates. Verify each instrument's Exness contract specification before relying on P/L. Gross P/L excludes commission, swaps, financing and currency conversion.</p>
+      <p style={{ ...muted, margin: 0 }}>{form.position_type === "DEMO" ? "Demo auto-close uses Exness Bid for BUY exits and Ask for SELL exits. Monitoring runs on the API service while it is online; if the service or Exness feed is unavailable, automatic closure can be delayed. A gap may close beyond your SL/TP." : "Manual journal entries remain open until you record a close yourself."} Contract-size defaults are editable estimates. Verify each instrument's Exness contract specification before relying on P/L. Gross P/L excludes commission, swaps, financing and currency conversion.</p>
     </form>
     <div style={{ ...card, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <button type="button" style={filter === "OPEN" ? primary : secondary} onClick={() => setFilter("OPEN")}>Open ({items.filter(x => x.status === "OPEN").length})</button>
@@ -190,15 +194,16 @@ export default function ManualPositions({ api, token }) {
           <div><div style={muted}>{item.status === "OPEN" ? "LIVE EXIT" : "CLOSE PRICE"}</div><b>{livePrice > 0 ? fmt(livePrice, 5) : "—"}</b></div>
           <div><div style={muted}>STOP LOSS</div><b>{item.stop_loss ? fmt(item.stop_loss, 5) : "—"}</b></div>
           <div><div style={muted}>TAKE PROFIT</div><b>{item.take_profit ? fmt(item.take_profit, 5) : "—"}</b></div>
+          <div><div style={muted}>MODE / EXIT</div><b>{item.position_type === "DEMO" ? "DEMO" : "MANUAL"}{item.close_reason ? " · " + item.close_reason.replaceAll("_", " ") : ""}</b></div>
           {item.status === "OPEN" && <div><div style={muted}>BID / ASK</div><b>{q && !q.error ? fmt(q.bid, 5) + " / " + fmt(q.ask, 5) : q?.error || "Waiting…"}</b></div>}
         </div>
         {item.notes && <p style={muted}>{item.notes}</p>}
         <div style={{ display: "flex", gap: 8, marginTop: 13, flexWrap: "wrap" }}>
-          {item.status === "OPEN" && <><button type="button" style={secondary} onClick={() => edit(item)}>Edit</button><button type="button" style={primary} disabled={saving || !(livePrice > 0)} onClick={() => close(item)}>Record close at live exit</button></>}
+          {item.status === "OPEN" && <><button type="button" style={secondary} onClick={() => edit(item)}>Edit</button><button type="button" style={primary} disabled={saving || !(livePrice > 0)} onClick={() => close(item)}>Close position now</button></>}
           <button type="button" style={{ ...secondary, color: "#fda4af" }} disabled={saving} onClick={() => remove(item)}>Delete record</button>
         </div>
-        <div style={{ ...muted, marginTop: 8 }}>{item.status === "OPEN" ? q?.updated_at ? "Exness quote: " + new Date(q.updated_at).toLocaleTimeString() : q?.error || "Waiting for a quote" : "Closed " + (item.closed_at ? new Date(item.closed_at).toLocaleString() : "")}</div>
+        <div style={{ ...muted, marginTop: 8 }}>{item.status === "OPEN" ? q?.updated_at ? "Exness quote: " + new Date(q.updated_at).toLocaleTimeString() + (item.position_type === "DEMO" ? " · automatic SL/TP monitor active" : "") : q?.error || "Waiting for a quote" : "Closed " + (item.closed_at ? new Date(item.closed_at).toLocaleString() : "")}</div>
       </article>;
-    }) : <div style={card}><b>{loading ? "Loading your position journal…" : filter === "OPEN" ? "No open positions yet" : "No closed positions yet"}</b><p style={muted}>Add a position after opening it manually in your broker app. The journal is shared between the website and Android app.</p></div>}
+    }) : <div style={card}><b>{loading ? "Loading your position journal…" : filter === "OPEN" ? "No open positions yet" : "No closed positions yet"}</b><p style={muted}>Add a demo practice position or a manual journal entry. Demo SL/TP exits are recorded automatically; the journal does not place broker orders.</p></div>}
   </section>;
 }
