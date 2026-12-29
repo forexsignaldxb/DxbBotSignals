@@ -502,7 +502,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       };
       if(overlays.weekly)addPeriodLevels("weekly",dailyBars);
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
-      if(followLatest){
+      if(followLatest||!visibleRange){
         if(!visibleRange)instance.timeScale().fitContent();
         instance.timeScale().scrollToRealTime();
       }else{
