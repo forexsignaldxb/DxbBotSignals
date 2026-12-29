@@ -1,5 +1,6 @@
 """Pure rules for automatically closing demo journal positions from executable quotes."""
 from typing import Any
+from datetime import datetime, timezone
 
 def validate_position_levels(direction: str, entry_price: float, stop_loss: float | None, take_profit: float | None) -> None:
     direction = str(direction).upper()
@@ -26,6 +27,18 @@ def evaluate_demo_exit(position: dict[str, Any], quote: dict[str, Any]) -> dict[
     except (TypeError, ValueError, KeyError):
         return None
     if bid <= 0 or ask <= 0 or ask < bid:
+        return None
+    received_at = quote.get("received_at")
+    if not received_at:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(received_at).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        if age < -5 or age > 30:
+            return None
+    except (TypeError, ValueError):
         return None
     direction = str(position.get("direction", "")).upper()
     if direction == "BUY":
