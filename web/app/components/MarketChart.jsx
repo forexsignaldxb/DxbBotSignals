@@ -160,11 +160,11 @@ function buildRsiSeries(data,period=14) {
   let gains=0,losses=0;
   for(let i=0;i<period;i++){gains+=Math.max(0,changes[i]);losses+=Math.max(0,-changes[i]);}
   let avgGain=gains/period,avgLoss=losses/period;
-  const points=[{time:data[period].time,value:avgLoss===0?100:100-(100/(1+avgGain/avgLoss))}];
+  const points=[{time:data[period].time,value:avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss))}];
   for(let i=period;i<changes.length;i++){
     avgGain=(avgGain*(period-1)+Math.max(0,changes[i]))/period;
     avgLoss=(avgLoss*(period-1)+Math.max(0,-changes[i]))/period;
-    points.push({time:data[i+1].time,value:avgLoss===0?100:100-(100/(1+avgGain/avgLoss))});
+    points.push({time:data[i+1].time,value:avgLoss===0?(avgGain===0?50:100):100-(100/(1+avgGain/avgLoss))});
   }
   return points;
 }
@@ -173,10 +173,17 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
   if(data.length<slow+signalPeriod)return {macd:[],signal:[],histogram:[]};
   const ema=(period)=>{const alpha=2/(period+1);let value=null;return data.map(bar=>{value=value===null?bar.close:bar.close*alpha+value*(1-alpha);return value;});};
   const fastEma=ema(fast),slowEma=ema(slow),raw=fastEma.map((value,i)=>value-slowEma[i]);
-  const alpha=2/(signalPeriod+1);let signal=null;
-  const macd=[],signalPoints=[],histogram=[];
-  raw.forEach((value,i)=>{if(i<slow-1)return;signal=signal===null?value:value*alpha+signal*(1-alpha);const time=data[i].time;macd.push({time,value});signalPoints.push({time,value:signal});histogram.push({time,value:value-signal,color:value>=signal?"rgba(34,197,94,.62)":"rgba(239,68,68,.62)"});});
-  return {macd,signal:signalPoints,histogram};
+  const macd=raw.slice(slow-1).map((value,index)=>({time:data[index+slow-1].time,value}));
+  const alpha=2/(signalPeriod+1),signal=[],histogram=[];
+  if(macd.length<signalPeriod)return {macd,signal,histogram};
+  let signalValue=macd.slice(0,signalPeriod).reduce((sum,point)=>sum+point.value,0)/signalPeriod;
+  for(let i=signalPeriod-1;i<macd.length;i++){
+    if(i>signalPeriod-1)signalValue=macd[i].value*alpha+signalValue*(1-alpha);
+    signal.push({time:macd[i].time,value:signalValue});
+    const difference=macd[i].value-signalValue;
+    histogram.push({time:macd[i].time,value:difference,color:difference>=0?"rgba(34,197,94,.62)":"rgba(239,68,68,.62)"});
+  }
+  return {macd,signal,histogram};
 }
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
@@ -235,8 +242,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[indicatorChartsReady]);
 
 
-  const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
-  const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   const drawingToolRef=useRef("cursor"),drawingDraftRef=useRef(null);
