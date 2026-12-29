@@ -858,6 +858,9 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
                 },
                 "duration_seconds": round((finished - started).total_seconds(), 1),
             })
+    # Feed the completed per-symbol/per-timeframe health result into the signal
+    # engine. Only healthy pairs are eligible for non-baseline intervals.
+    exness_signal_engine.set_timeframe_eligibility(results)
 
 @app.post("/v1/admin/market/exness/timeframe-health/scan")
 def start_exness_timeframe_health_scan(authorization: str | None = Header(default=None)):
