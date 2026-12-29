@@ -230,6 +230,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const renderedBarsTimeRef=useRef(null);
   barsRef.current=bars;
   const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
+  const [indicatorSettings,setIndicatorSettings]=useState({rsiPeriod:14,rsiUpper:70,rsiMiddle:50,rsiLower:30,rsiColor:"#a78bfa",macdFast:12,macdSlow:26,macdSignal:9,macdColor:"#38bdf8",signalColor:"#f59e0b"});
+  const [indicatorSettingsReady,setIndicatorSettingsReady]=useState(false);
+  useEffect(()=>{try{const saved=JSON.parse(window.localStorage.getItem("dxb-indicator-settings-v1")||"null");if(saved&&typeof saved==="object"){setIndicatorSettings(current=>({...current,...Object.fromEntries(Object.entries(saved).filter(([key,value])=>key in current && (typeof current[key]==="string"?/^#[0-9a-f]{6}$/i.test(value):Number.isFinite(Number(value)))))}));}}catch{}setIndicatorSettingsReady(true);},[]);
+  useEffect(()=>{if(indicatorSettingsReady){try{window.localStorage.setItem("dxb-indicator-settings-v1",JSON.stringify(indicatorSettings));}catch{}}},[indicatorSettings,indicatorSettingsReady]);
   const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
   useEffect(()=>{
     let alive=true;
@@ -242,17 +246,17 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       const mounted={rsi:null,macd:null};
       if(indicatorPanels.rsi&&rsiHost.current){
         const instance=library.createChart(rsiHost.current,{...common,width:rsiHost.current.clientWidth,height:142,rightPriceScale:{borderColor:"#26384d",scaleMargins:{top:.12,bottom:.12}}});
-        const line=instance.addSeries(library.LineSeries,{color:"#a78bfa",lineWidth:2,priceLineVisible:false,lastValueVisible:true,crosshairMarkerVisible:false});
-        line.createPriceLine({price:70,color:"rgba(239,68,68,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:"70"});
-        line.createPriceLine({price:30,color:"rgba(34,197,94,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:"30"});
-        line.createPriceLine({price:50,color:"rgba(148,163,184,.35)",lineStyle:3,lineWidth:1,axisLabelVisible:false,title:"50"});
+        const line=instance.addSeries(library.LineSeries,{color:indicatorSettings.rsiColor,lineWidth:2,priceLineVisible:false,lastValueVisible:true,crosshairMarkerVisible:false});
+        line.createPriceLine({price:indicatorSettings.rsiUpper,color:"rgba(239,68,68,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:String(indicatorSettings.rsiUpper)});
+        line.createPriceLine({price:indicatorSettings.rsiLower,color:"rgba(34,197,94,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:String(indicatorSettings.rsiLower)});
+        line.createPriceLine({price:indicatorSettings.rsiMiddle,color:"rgba(148,163,184,.35)",lineStyle:3,lineWidth:1,axisLabelVisible:false,title:String(indicatorSettings.rsiMiddle)});
         mounted.rsi={instance,line};created.push(instance);
       }
       if(indicatorPanels.macd&&macdHost.current){
         const instance=library.createChart(macdHost.current,{...common,width:macdHost.current.clientWidth,height:152,rightPriceScale:{borderColor:"#26384d",scaleMargins:{top:.12,bottom:.12}}});
         const histogram=instance.addSeries(library.HistogramSeries,{priceLineVisible:false,lastValueVisible:false});
-        const macd=instance.addSeries(library.LineSeries,{color:"#38bdf8",lineWidth:2,priceLineVisible:false,lastValueVisible:true});
-        const signal=instance.addSeries(library.LineSeries,{color:"#f59e0b",lineWidth:1,priceLineVisible:false,lastValueVisible:true});
+        const macd=instance.addSeries(library.LineSeries,{color:indicatorSettings.macdColor,lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+        const signal=instance.addSeries(library.LineSeries,{color:indicatorSettings.signalColor,lineWidth:1,priceLineVisible:false,lastValueVisible:true});
         mounted.macd={instance,histogram,macd,signal};created.push(instance);
       }
       if(!alive){created.forEach(instance=>instance.remove());return;}
@@ -260,16 +264,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     }
     mountPanels().catch(error=>{if(alive)console.warn("Momentum panels unavailable",error);});
     return ()=>{alive=false;created.forEach(instance=>{try{instance.remove();}catch(e){}});indicatorCharts.current={rsi:null,macd:null};};
-  },[indicatorPanels.rsi,indicatorPanels.macd,symbol,timeframe]);
+  },[indicatorPanels.rsi,indicatorPanels.macd,symbol,timeframe,indicatorSettings.rsiPeriod,indicatorSettings.rsiUpper,indicatorSettings.rsiMiddle,indicatorSettings.rsiLower,indicatorSettings.rsiColor,indicatorSettings.macdFast,indicatorSettings.macdSlow,indicatorSettings.macdSignal,indicatorSettings.macdColor,indicatorSettings.signalColor]);
 
   useEffect(()=>{
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),close:Number(k.close)})).filter(k=>Number.isFinite(k.time)&&Number.isFinite(k.close)).sort((a,b)=>a.time-b.time);
     const rsi=indicatorCharts.current.rsi;
-    if(rsi){const points=buildRsiSeries(data,14);rsi.line.setData(points);if(points.length)rsi.instance.timeScale().fitContent();}
+    if(rsi){const points=buildRsiSeries(data,indicatorSettings.rsiPeriod);rsi.line.setData(points);if(points.length)rsi.instance.timeScale().fitContent();}
     const macd=indicatorCharts.current.macd;
-    if(macd){const values=buildMacdSeries(data,12,26,9);macd.macd.setData(values.macd);macd.signal.setData(values.signal);macd.histogram.setData(values.histogram);if(values.macd.length)macd.instance.timeScale().fitContent();}
-  },[bars,indicatorChartsReady]);
+    if(macd){const values=buildMacdSeries(data,indicatorSettings.macdFast,indicatorSettings.macdSlow,indicatorSettings.macdSignal);macd.macd.setData(values.macd);macd.signal.setData(values.signal);macd.histogram.setData(values.histogram);if(values.macd.length)macd.instance.timeScale().fitContent();}
+  },[bars,indicatorChartsReady,indicatorSettings.rsiPeriod,indicatorSettings.macdFast,indicatorSettings.macdSlow,indicatorSettings.macdSignal]);
 
   useEffect(()=>{
     const resize=()=>{const rsi=indicatorCharts.current.rsi,macd=indicatorCharts.current.macd;if(rsi&&rsiHost.current)rsi.instance.applyOptions({width:rsiHost.current.clientWidth});if(macd&&macdHost.current)macd.instance.applyOptions({width:macdHost.current.clientWidth});};
@@ -837,13 +841,28 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           <button type="button" onClick={()=>{setDrawings(items=>items.filter(item=>item.id!==selectedDrawingId));setSelectedDrawingId(null);}} style={{background:"#25151b",color:"#fda4af",border:"1px solid #7f1d1d",borderRadius:7,padding:"7px 10px",fontSize:10}}>Remove object</button>
         </div>}
       </div>}<small style={{color:"#64748b"}}>*VWAP is estimated using Exness candle tick-volume weighting; it is not centralized exchange volume.</small></div>
+    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8,padding:"10px",border:"1px solid #26384d",borderRadius:10,background:"#0a111b"}}>
+      <div style={{gridColumn:"1 / -1",display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:10,color:"#cbd5e1",letterSpacing:.8}}>INDICATOR PARAMETERS · SAVED ON THIS DEVICE</b><button type="button" onClick={()=>setIndicatorSettings({rsiPeriod:14,rsiUpper:70,rsiMiddle:50,rsiLower:30,rsiColor:"#a78bfa",macdFast:12,macdSlow:26,macdSignal:9,macdColor:"#38bdf8",signalColor:"#f59e0b"})} style={{background:"#172235",border:"1px solid #34465d",color:"#cbd5e1",borderRadius:6,padding:"5px 8px",fontSize:10}}>Reset defaults</button></div>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>RSI period<input type="number" min="2" max="100" value={indicatorSettings.rsiPeriod} onChange={e=>setIndicatorSettings(v=>({...v,rsiPeriod:Math.max(2,Math.min(100,Number(e.target.value)||2))}))} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>RSI upper level<input type="number" min="1" max="99" value={indicatorSettings.rsiUpper} onChange={e=>setIndicatorSettings(v=>({...v,rsiUpper:Math.max(1,Math.min(99,Number(e.target.value)||1))}))} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>RSI middle level<input type="number" min="1" max="99" value={indicatorSettings.rsiMiddle} onChange={e=>setIndicatorSettings(v=>({...v,rsiMiddle:Math.max(1,Math.min(99,Number(e.target.value)||1))}))} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>RSI lower level<input type="number" min="1" max="99" value={indicatorSettings.rsiLower} onChange={e=>setIndicatorSettings(v=>({...v,rsiLower:Math.max(1,Math.min(99,Number(e.target.value)||1))}))} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>RSI line colour<input type="color" value={indicatorSettings.rsiColor} onChange={e=>setIndicatorSettings(v=>({...v,rsiColor:e.target.value}))} style={{width:"100%",height:34,background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:3}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>MACD fast period<input type="number" min="2" max="100" value={indicatorSettings.macdFast} onChange={e=>setIndicatorSettings(v=>{const fast=Math.max(2,Math.min(99,Number(e.target.value)||2));return {...v,macdFast:fast,macdSlow:Math.max(v.macdSlow,fast+1)};})} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>MACD slow period<input type="number" min="3" max="200" value={indicatorSettings.macdSlow} onChange={e=>setIndicatorSettings(v=>{const slow=Math.max(3,Math.min(200,Number(e.target.value)||3));return {...v,macdSlow:slow,macdFast:Math.min(v.macdFast,slow-1)};})} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>MACD signal period<input type="number" min="2" max="100" value={indicatorSettings.macdSignal} onChange={e=>setIndicatorSettings(v=>({...v,macdSignal:Math.max(2,Math.min(100,Number(e.target.value)||2))}))} style={{width:"100%",background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:7,color:"#e2e8f0"}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>MACD line colour<input type="color" value={indicatorSettings.macdColor} onChange={e=>setIndicatorSettings(v=>({...v,macdColor:e.target.value}))} style={{width:"100%",height:34,background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:3}}/></label>
+      <label style={{display:"grid",gap:4,color:"#aebdce",fontSize:10}}>Signal line colour<input type="color" value={indicatorSettings.signalColor} onChange={e=>setIndicatorSettings(v=>({...v,signalColor:e.target.value}))} style={{width:"100%",height:34,background:"#08111f",border:"1px solid #34465d",borderRadius:6,padding:3}}/></label>
+      {indicatorSettings.macdFast>=indicatorSettings.macdSlow&&<small style={{gridColumn:"1 / -1",color:"#fbbf24"}}>MACD fast period should be lower than slow period. The chart will use the selected values until corrected.</small>}
+      {(indicatorSettings.rsiLower>=indicatorSettings.rsiMiddle||indicatorSettings.rsiMiddle>=indicatorSettings.rsiUpper)&&<small style={{gridColumn:"1 / -1",color:"#fbbf24"}}>RSI levels should be ordered lower, middle, upper.</small>}
+    </div>
     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"9px 11px",background:"#0b1422",border:"1px solid #26384d",borderRadius:10}}>
       <b style={{fontSize:11,color:"#cbd5e1",marginRight:4}}>SEPARATE MOMENTUM PANELS</b>
-      {[[ "rsi","RSI 14" ],[ "macd","MACD 12·26·9" ]].map(([key,label])=><button key={key} type="button" aria-pressed={indicatorPanels[key]} onClick={()=>setIndicatorPanels(v=>({...v,[key]:!v[key]}))} style={{background:indicatorPanels[key]?"#243b53":"#0b1220",color:indicatorPanels[key]?"#7dd3fc":"#cbd5e1",border:"1px solid "+(indicatorPanels[key]?"#38bdf8":"#334155"),borderRadius:7,padding:"7px 10px",fontSize:11,fontWeight:800}}>{indicatorPanels[key]?"✓ ":""}{label}</button>)}
+      {[[ "rsi","RSI "+indicatorSettings.rsiPeriod ],[ "macd","MACD "+indicatorSettings.macdFast+"·"+indicatorSettings.macdSlow+"·"+indicatorSettings.macdSignal ]].map(([key,label])=><button key={key} type="button" aria-pressed={indicatorPanels[key]} onClick={()=>setIndicatorPanels(v=>({...v,[key]:!v[key]}))} style={{background:indicatorPanels[key]?"#243b53":"#0b1220",color:indicatorPanels[key]?"#7dd3fc":"#cbd5e1",border:"1px solid "+(indicatorPanels[key]?"#38bdf8":"#334155"),borderRadius:7,padding:"7px 10px",fontSize:11,fontWeight:800}}>{indicatorPanels[key]?"✓ ":""}{label}</button>)}
       <small style={{color:"#64748b"}}>Independent panels · do not change existing chart overlays or signal rules.</small>
     </div>
-    {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · 14 · WILDER</span><span>70 / 50 / 30 reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
-    {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · 12 / 26 / 9</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
+    {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · {indicatorSettings.rsiPeriod} · WILDER</span><span>{indicatorSettings.rsiUpper} / {indicatorSettings.rsiMiddle} / {indicatorSettings.rsiLower} reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
+    {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · {indicatorSettings.macdFast} / {indicatorSettings.macdSlow} / {indicatorSettings.macdSignal}</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
     <section aria-label="Forex market trading sessions" style={{border:"1px solid #263548",borderRadius:10,background:"#0b1420",padding:"9px 11px",display:"grid",gap:8}}>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
         <b style={{fontSize:10,letterSpacing:1.1,color:"#cbd5e1"}}>GLOBAL MARKET SESSIONS</b>
