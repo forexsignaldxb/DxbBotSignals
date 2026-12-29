@@ -378,9 +378,9 @@ export default function Home() {
   }
   const nav=[["market-watch","Market Watch"],["positions","Positions"],["charts","Charts"],["live-signals","Signals"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
   const title={fontSize:20,margin:"0 0 14px"};
-  return <main style={{maxWidth:1880,minHeight:"100vh",margin:"0 auto",padding:"22px clamp(12px,2.4vw,32px) 64px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(14,165,233,.09),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.06),transparent 28%)"}}>
+  return <main style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
-      <div><div style={{display:"flex",alignItems:"center",gap:9}}><span style={{display:"inline-grid",placeItems:"center",width:34,height:34,borderRadius:11,background:"linear-gradient(135deg,#38bdf8,#0f766e)",color:"#04111d",fontWeight:950}}>DX</span><div style={{color:"#7dd3fc",fontSize:11,letterSpacing:2.5,fontWeight:900}}>DXB BOT SIGNALS</div></div><h1 style={{fontSize:"clamp(22px,3vw,30px)",margin:"8px 0 4px",letterSpacing:"-.7px"}}>DXB Trading Terminal</h1><div style={muted}>EXNESS LIVE DATA · MARKET ANALYSIS · DEMO & MANUAL POSITIONS</div></div>
+      <div><div style={{display:"flex",alignItems:"center",gap:9}}><span style={{display:"inline-grid",placeItems:"center",width:42,height:42,borderRadius:12,background:"linear-gradient(145deg,#f6d36b,#a66a16)",color:"#171006",fontWeight:1000,fontSize:17,boxShadow:"0 0 22px rgba(212,163,64,.18)"}}>DX</span><div style={{color:"#f0c45a",fontSize:12,letterSpacing:2.5,fontWeight:950}}>DXB BOT SIGNALS</div></div><h1 style={{fontSize:"clamp(22px,3vw,30px)",margin:"8px 0 4px",letterSpacing:"-.7px"}}>DXB Trading Terminal</h1><div style={muted}>EXNESS LIVE DATA · MARKET ANALYSIS · DEMO & MANUAL POSITIONS</div></div>
       {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>PRIVATE ACCESS</span>}
     </header>
     {message&&<div style={{...panel,borderColor:"#166534",color:"#86efac",marginBottom:14}}>{message}</div>}
@@ -401,7 +401,24 @@ export default function Home() {
         {mobileNavOpen&&<nav id="mobile-workspace-menu" className="mobile-workspace-menu" aria-label="Mobile workspace navigation">{nav.map(([id,label])=><button type="button" key={id} aria-current={tab===id?"page":undefined} onClick={()=>{setTab(id);setMobileNavOpen(false);}}>{label}{tab===id?" ✓":""}</button>)}</nav>}
       </div>
       <style jsx>{`
-        .workspace-navigation{margin-bottom:18px}
+        .workspace-navigation{margin-bottom:12px}
+        header{border-color:#2d2a20!important;background:linear-gradient(180deg,rgba(13,17,24,.98),rgba(7,11,18,.98))!important;border-radius:12px!important}
+        .desktop-workspace-nav{border-color:#292b31;background:#090f18;border-radius:12px;padding:7px;gap:6px}
+        .desktop-workspace-nav button[aria-selected="true"]{border-color:#b58a35!important;background:linear-gradient(135deg,rgba(199,151,53,.22),rgba(27,107,76,.16))!important;color:#f6d477!important;box-shadow:inset 0 0 0 1px rgba(230,190,92,.12),0 0 16px rgba(212,163,64,.08)!important}
+        .terminal-workspace{grid-template-columns:220px minmax(0,1fr) 258px;gap:10px}
+        .terminal-watchlist,.terminal-inspector,.terminal-chart-area{border-color:#242b35;border-radius:11px;background:linear-gradient(180deg,#0b121c,#070d15);box-shadow:0 14px 34px rgba(0,0,0,.28)}
+        .terminal-section-heading{color:#e8d49e;letter-spacing:1.35px}
+        .terminal-live-dot{color:#69e6a6;border-color:#176344;background:rgba(10,65,43,.25)}
+        .terminal-market-item:hover,.terminal-market-item.selected{background:rgba(24,91,65,.22);border-color:#24734f;color:#f1f5f9}
+        .terminal-market-tag{color:#e8c76e;background:#2b2413}
+        .terminal-chart-heading h2{color:#f8fafc}
+        .terminal-live-pill{background:#0b2a1e;border-color:#176344;color:#75e8a9}
+        .terminal-inspector-card{border-color:#252d37;background:linear-gradient(145deg,#0d1621,#09111b)}
+        .terminal-action{border-color:#34313a;background:#121923;color:#e8d49e}
+        .terminal-action:hover{border-color:#a47b2c;background:#1a1d20}
+        @media(max-width:1180px){.terminal-workspace{grid-template-columns:190px minmax(0,1fr)}}
+        @media(max-width:760px){.terminal-workspace{grid-template-columns:minmax(0,1fr)}}
+
         .terminal-workspace{display:grid;grid-template-columns:205px minmax(0,1fr) 238px;gap:12px;align-items:start;min-width:0}
         .terminal-watchlist,.terminal-inspector{min-width:0;border:1px solid #26384d;border-radius:14px;background:linear-gradient(180deg,#0d1828,#091321);padding:12px;box-shadow:0 12px 30px rgba(0,0,0,.18)}
         .terminal-section-heading{display:flex;align-items:center;justify-content:space-between;color:#dbeafe;font-size:11px;font-weight:900;letter-spacing:1.2px;margin:2px 1px 12px}
@@ -452,6 +469,24 @@ export default function Home() {
           .mobile-workspace-menu button{min-height:48px;padding:11px 10px;border:1px solid #26384d;border-radius:10px;background:#101e30;color:#dbeafe;text-align:left;font-size:13px;font-weight:700}
           .mobile-workspace-menu button[aria-current="page"]{border-color:#0ea5e9;background:#12304a;color:#bae6fd}
         }
+
+        /* Premium terminal skin: keep these overrides after the component defaults. */
+        header{border-color:#2d2a20!important;background:linear-gradient(180deg,rgba(13,17,24,.98),rgba(7,11,18,.98))!important;border-radius:12px!important}
+        .desktop-workspace-nav{border-color:#292b31!important;background:#090f18!important;border-radius:12px!important;padding:7px!important;gap:6px!important}
+        .desktop-workspace-nav button[aria-selected="true"]{border-color:#b58a35!important;background:linear-gradient(135deg,rgba(199,151,53,.22),rgba(27,107,76,.16))!important;color:#f6d477!important;box-shadow:inset 0 0 0 1px rgba(230,190,92,.12),0 0 16px rgba(212,163,64,.08)!important}
+        .terminal-workspace{grid-template-columns:220px minmax(0,1fr) 258px;gap:10px}
+        .terminal-watchlist,.terminal-inspector,.terminal-chart-area{border-color:#242b35!important;border-radius:11px!important;background:linear-gradient(180deg,#0b121c,#070d15)!important;box-shadow:0 14px 34px rgba(0,0,0,.28)!important}
+        .terminal-section-heading{color:#e8d49e!important;letter-spacing:1.35px}
+        .terminal-live-dot{color:#69e6a6!important;border-color:#176344!important;background:rgba(10,65,43,.25)!important}
+        .terminal-market-item:hover,.terminal-market-item.selected{background:rgba(24,91,65,.22)!important;border-color:#24734f!important;color:#f1f5f9!important}
+        .terminal-market-tag{color:#e8c76e!important;background:#2b2413!important}
+        .terminal-chart-heading h2{color:#f8fafc}
+        .terminal-live-pill{background:#0b2a1e!important;border-color:#176344!important;color:#75e8a9!important}
+        .terminal-inspector-card{border-color:#252d37!important;background:linear-gradient(145deg,#0d1621,#09111b)!important}
+        .terminal-action{border-color:#34313a!important;background:#121923!important;color:#e8d49e!important}
+        .terminal-action:hover{border-color:#a47b2c!important;background:#1a1d20!important}
+        @media(max-width:1180px){.terminal-workspace{grid-template-columns:190px minmax(0,1fr)}}
+        @media(max-width:760px){.terminal-workspace{grid-template-columns:minmax(0,1fr)}}
       `}</style>
       {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
       {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["exness","Exness connection"],["calculator","P/L calculator"],["pairs","Instrument directory"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
