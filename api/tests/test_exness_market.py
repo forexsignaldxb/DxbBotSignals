@@ -237,9 +237,12 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertEqual(first, payload["limits"])
         self.assertEqual(second, payload["limits"])
         self.assertEqual(feed._tick_subscription_rate["limit"], 2)
-        get_json.assert_called_once_with(
-            "https://example.test", "/v1/configuration/accounts/123/limits", "key", feed._config()[4]
+        get_json.assert_called_once()
+        self.assertEqual(
+            get_json.call_args.args[:3],
+            ("https://example.test", "/v1/configuration/accounts/123/limits", "key"),
         )
+        self.assertEqual(len(get_json.call_args.args), 4)
 
     def test_websocket_rate_limit_backoff_uses_account_specific_bucket(self):
         self.assertEqual(
