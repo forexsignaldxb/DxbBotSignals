@@ -89,6 +89,18 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         self.assertFalse(quote["fresh_within_120_seconds"])
 
 
+    def test_quote_preserves_exact_broker_suffix_for_live_lookup(self):
+        feed = ExnessMarketFeed()
+        received = datetime.now(timezone.utc).isoformat()
+        feed._quotes["EURUSD.PRO"] = {
+            "symbol": "EURUSD.PRO", "bid": 1.08, "ask": 1.0801,
+            "price": 1.08005, "received_at": received,
+        }
+        with patch.object(feed, "_start_stream") as start, patch.object(feed, "market_session", return_value="EXPECTED_OPEN"):
+            result = feed.quote("eurusd.pro")
+        start.assert_called_once_with("EURUSD.PRO")
+        self.assertEqual(result["symbol"], "EURUSD.PRO")
+
     def test_quote_marks_old_cached_tick_stale(self):
         feed = ExnessMarketFeed()
         received = (datetime.now(timezone.utc) - timedelta(seconds=30)).isoformat()
@@ -200,6 +212,7 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("USOIL"))
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSDm"))
         self.assertTrue(ExnessMarketFeed.supported_symbol("BTCUSDc"))
+        self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD.pro"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
 
     def test_tick_watchlist_subscribes_all_supported_symbols_in_one_operation(self):
@@ -306,6 +319,7 @@ class ExnessScopeTests(unittest.TestCase):
         expected_start = start - timedelta(minutes=15 * 100)
         self.assertEqual(query["from"][0], expected_start.isoformat(timespec="seconds"))
         self.assertEqual(query["to"][0], end.isoformat(timespec="seconds"))
+        self.assertEqual(query["instrument"][0], "EURUSD")
         self.assertNotIn("count", query)
         self.assertEqual(query["price_type"][0], "bid")
 
