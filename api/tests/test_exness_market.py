@@ -307,7 +307,7 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(all(payload["subscribe"]["send-last-ticks-on-subscribe"] for payload in payloads))
         self.assertEqual(feed._subscribed, {"EURUSD", "US500", "WTI"})
 
-    def test_118_instruments_are_split_into_25_symbol_batches(self):
+    def test_118_instruments_use_single_symbol_rate_limited_operations(self):
         feed = ExnessMarketFeed()
         app = Mock()
         feed._ws_app = app
