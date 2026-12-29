@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Line, Rect, Text as SvgText } from 'react-native-svg';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -22,22 +23,7 @@ function ema(values: number[], period: number): Point[] {
   for (let i = period; i < values.length; i++) { value = values[i] * alpha + value * (1 - alpha); out.push({ index: i, value }); }
   return out;
 }
-function supertrend(rows: ChartCandle[], period = 20, multiplier = 2): Point[] {
-  if (rows.length < period) return [];
-  const tr = rows.map((c, i) => { const p = i ? rows[i - 1].close : c.close; return Math.max(c.high - c.low, Math.abs(c.high - p), Math.abs(c.low - p)); });
-  const atr: number[] = Array(period - 1).fill(NaN);
-  let a = tr.slice(0, period).reduce((x, y) => x + y, 0) / period; atr.push(a);
-  for (let i = period; i < tr.length; i++) { a = (a * (period - 1) + tr[i]) / period; atr.push(a); }
-  let upper = 0, lower = 0, direction: 'UP' | 'DOWN' = 'UP';
-  const out: Point[] = [];
-  for (let i = period - 1; i < rows.length; i++) {
-    const c = rows[i], mid = (c.high + c.low) / 2, bu = mid + multiplier * atr[i], bl = mid - multiplier * atr[i];
-    if (i === period - 1) { upper = bu; lower = bl; direction = c.close >= mid ? 'UP' : 'DOWN'; }
-    else { const pc = rows[i - 1].close, ou = upper, ol = lower; upper = bu < ou || pc > ou ? bu : ou; lower = bl > ol || pc < ol ? bl : ol; if (direction === 'DOWN' && c.close > upper) direction = 'UP'; else if (direction === 'UP' && c.close < lower) direction = 'DOWN'; }
-    out.push({ index: i, value: direction === 'UP' ? lower : upper });
-  }
-  return out;
-}
+
 function fvg(rows: ChartCandle[]): Zone[] {
   const out: Zone[] = [];
   for (let i = Math.max(2, rows.length - 120); i < rows.length; i++) {
@@ -72,7 +58,24 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
   const [priceOffset, setPriceOffset] = useState(0);
   const [crosshair, setCrosshair] = useState<{ index: number; price: number } | null>(null);
   const previousLength = useRef(candles.length);
-  const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, st: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
+  const [visible, setVisible] = useState({ ema20: false, ema50: false, ema200: false, fib: false, fvg: false, pivots: false, sr: false, periods: false, volume: true, levels: false });
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const SETTINGS_KEY = 'dxb-chart-indicators-v2';
+  useEffect(() => {
+    let mounted = true;
+    AsyncStorage.getItem(SETTINGS_KEY).then(raw => {
+      if (!mounted || !raw) return;
+      try {
+        const saved = JSON.parse(raw);
+        setVisible(current => ({ ...current, ...Object.fromEntries(Object.keys(current).filter(key => typeof saved[key] === 'boolean').map(key => [key, saved[key]])) }));
+      } catch {}
+    }).catch(() => {}).finally(() => { if (mounted) setSettingsReady(true); });
+    return () => { mounted = false; };
+  }, []);
+  useEffect(() => {
+    if (settingsReady) AsyncStorage.setItem(SETTINGS_KEY, JSON.stringify(visible)).catch(() => {});
+  }, [visible, settingsReady]);
   useEffect(() => {
     const previous = previousLength.current;
     setStartIndex(current => {
@@ -103,7 +106,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
     const periods: ChartLevel[] = [];
     const add = (list: ChartCandle[], prefix: string, color: string) => { if (list.length < 2) return; const p = list[list.length - 2]; periods.push({ label: prefix+'H', price:p.high, color }, { label:prefix+'L', price:p.low, color }, { label:prefix+'C', price:p.close, color }); };
     add(dailyCandles,'PD','#60a5fa'); add(weeklyCandles,'PW','#c084fc'); add(monthlyCandles,'PM','#f472b6');
-    return { e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), st: supertrend(candles), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
+    return { e20: ema(allCloses,20), e50: ema(allCloses,50), e200: ema(allCloses,200), fib, fvg: fvg(candles), pivots: pivots(dailyCandles), sr: swingLevels(candles), periods };
   }, [candles, allCloses, dailyCandles, weeklyCandles, monthlyCandles]);
 
   const commitPan = useCallback((translationX: number, translationY: number) => {
@@ -185,13 +188,18 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
       <View><Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>DXB PRICE ACTION · {candles.length} BARS</Text><Text style={{ color:C.text,fontSize:9,marginTop:3 }}>Drag anywhere X/Y · Pinch zoom · Hold crosshair</Text></View>
       <View style={{ flexDirection:'row',gap:6 }}>
         <Pressable onPress={() => zoomBy(1.25)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>＋</Text></Pressable>
-        <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:15 }}>－</Text></Pressable>
+        <Pressable onPress={() => zoomBy(0.8)} style={{ paddingHorizontal:11,paddingVertical:7,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>－</Text></Pressable>
+        <Pressable onPress={() => setSettingsOpen(value => !value)} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:settingsOpen?'#123b56':'#1a2b40',borderRadius:7,borderWidth:1,borderColor:settingsOpen?'#267aa5':C.grid }}><Text style={{ color:'#7dd3fc',fontSize:9,fontWeight:'900' }}>CHART SETTINGS</Text></Pressable>
         <Pressable onPress={() => { setVisibleCount(64);setStartIndex(Math.max(0,candles.length-64));setYZoom(1);setPriceOffset(0);setCrosshair(null); }} style={{ paddingHorizontal:9,paddingVertical:8,backgroundColor:'#1a2b40',borderRadius:7 }}><Text style={{ color:C.text,fontSize:9,fontWeight:'800' }}>RESET</Text></Pressable>
       </View>
     </View>
-    <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6,marginBottom:8 }}>
-      {toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('st','SUPERTREND 20/2')}{toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
-    </View>
+    {settingsOpen && <View style={{ padding:10,backgroundColor:'#0b1b2c',borderWidth:1,borderColor:'#267aa5',borderRadius:10,marginBottom:8,gap:8 }}>
+      <View style={{ flexDirection:'row',alignItems:'center',justifyContent:'space-between' }}><Text style={{ color:C.text,fontSize:11,fontWeight:'900' }}>INDICATORS & OVERLAYS</Text><Pressable onPress={() => setVisible({ ema20:false,ema50:false,ema200:false,fib:false,fvg:false,pivots:false,sr:false,periods:false,volume:true,levels:false })}><Text style={{ color:'#7dd3fc',fontSize:10,fontWeight:'800' }}>RESET DEFAULTS</Text></Pressable></View>
+      <View style={{ flexDirection:'row',flexWrap:'wrap',gap:6 }}>
+        {toggle('ema20','EMA 20')}{toggle('ema50','EMA 50')}{toggle('ema200','EMA 200')}{toggle('fib','FIB')}{toggle('fvg','FVG')}{toggle('pivots','PIVOTS')}{toggle('sr','S/R')}{toggle('periods','D/W/M')}{toggle('levels','TRADE LEVELS')}{toggle('volume','VOLUME')}
+      </View>
+      <Text style={{ color:C.text,fontSize:9 }}>Selections are saved on this device and restored when the chart is reopened.</Text>
+    </View>}
     {!!selected && <View style={{ flexDirection:'row',flexWrap:'wrap',gap:10,padding:9,backgroundColor:'#0b1b2c',borderRadius:8,marginBottom:7 }}>
       <Text style={{ color:C.text,fontSize:10,fontWeight:'900' }}>{new Date(selected.timestamp*1000).toLocaleString()}</Text>
       <Text style={{ color:C.up,fontSize:10 }}>O {formatPrice(selected.open)}</Text><Text style={{ color:C.up,fontSize:10 }}>H {formatPrice(selected.high)}</Text><Text style={{ color:C.down,fontSize:10 }}>L {formatPrice(selected.low)}</Text><Text style={{ color:C.text,fontSize:10 }}>C {formatPrice(selected.close)}</Text>
@@ -204,7 +212,7 @@ export default function CandlestickChart({ candles, dailyCandles = [], weeklyCan
             {Array.from({length:6},(_,i)=>{ const value=max+pad-(range+pad*2)*i/5, yy=y(value);return <React.Fragment key={'g'+i}><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke={C.grid} strokeDasharray="3 5"/><SvgText x={left+3} y={yy-3} fill={C.text} fontSize="7">{''}</SvgText></React.Fragment>; })}
             {visible.fvg && indicators.fvg.map((z,i)=>{ if(z.start<safeStart||z.start>=safeStart+safeCount)return null;const x=left+slot*(z.start-safeStart);return <Rect key={'fvg'+i} x={x} y={y(z.high)} width={Math.max(2,left+plotWidth-x)} height={Math.max(2,y(z.low)-y(z.high))} fill={z.bullish?C.up:C.down} opacity={0.14} stroke={z.bullish?C.up:C.down}/>; })}
             {levelNodes}
-            {visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}{visible.st && lineNodes(indicators.st,C.st,'st')}
+            {visible.ema20 && lineNodes(indicators.e20,C.ema20,'e20')}{visible.ema50 && lineNodes(indicators.e50,C.ema50,'e50')}{visible.ema200 && lineNodes(indicators.e200,C.ema200,'e200')}
             {rows.map((c,i)=>{const x=left+slot*i+slot/2,up=c.close>=c.open,color=up?C.up:C.down,yOpen=y(c.open),yClose=y(c.close),vol=(Number(c.volume||0)/maxVol)*volumeHeight;return <React.Fragment key={String(c.timestamp)+'-'+i}><Line x1={x} y1={y(c.high)} x2={x} y2={y(c.low)} stroke={color} strokeWidth={1.2}/><Rect x={x-body/2} y={Math.min(yOpen,yClose)} width={body} height={Math.max(1.5,Math.abs(yOpen-yClose))} fill={color} rx={0.7}/>{visible.volume&&<Rect x={x-body/2} y={chartHeight-bottom-vol} width={body} height={vol} fill={color} opacity={0.42}/>}</React.Fragment>;})}
             {crosshair!==null&&crosshair.index>=safeStart&&crosshair.index<safeStart+safeCount&&(()=>{const i=crosshair.index-safeStart,x=left+slot*i+slot/2,yy=y(crosshair.price);return <><Line x1={x} y1={top} x2={x} y2={chartHeight-bottom} stroke="#dbeafe" strokeDasharray="4 4"/><Line x1={left} y1={yy} x2={left+plotWidth} y2={yy} stroke="#dbeafe" strokeDasharray="4 4"/><Rect x={Math.max(left,x-2)} y={top} width={4} height={chartHeight-top-bottom} fill="#dbeafe" opacity={0.12}/></>;})()}
             {[0,Math.floor(rows.length/3),Math.floor(rows.length*2/3),rows.length-1].map(i=>{const c=rows[i];if(!c)return null;return <SvgText key={'t'+i} x={left+slot*i+slot/2} y={chartHeight-8} fill={C.text} fontSize="8" textAnchor="middle">{new Date(c.timestamp*1000).toLocaleDateString([],{month:'short',day:'numeric'})}</SvgText>;})}
