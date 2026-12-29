@@ -196,6 +196,23 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertEqual(latest["close"], 101)
         self.assertEqual(latest["high"], 102)
 
+    def test_crypto_candles_reject_extreme_ohlc_outliers(self):
+        feed = ExnessMarketFeed()
+        rows = [
+            {"time": "2026-12-28T10:00:00Z", "open": 48900, "high": 49000, "low": 48800, "close": 48950},
+            {"time": "2026-12-28T10:01:00Z", "open": 3603, "high": 48920, "low": 3602, "close": 48910},
+            {"time": "2026-12-28T10:02:00Z", "open": 48950, "high": 50200, "low": 48800, "close": 50000},
+        ]
+
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \\
+             patch.object(feed, "_config", return_value=("key", None, "account", None, object())), \\
+             patch.object(feed, "_get_json", return_value={"candles": rows}):
+            result = feed.candles("BTCUSD", "M15", 500)
+
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["rejected_candles"], 1)
+        self.assertEqual([candle["open"] for candle in result["candles"]], [48900, 48950])
+
     def test_historical_candles_are_anchored_to_requested_period(self):
         from urllib.parse import parse_qs, urlparse
 
