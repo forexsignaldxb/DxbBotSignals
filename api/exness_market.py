@@ -110,8 +110,9 @@ class ExnessMarketFeed:
     }
     FIAT = {
         "USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD",
-        "CNY", "HKD", "SGD", "AED", "SAR", "INR", "MXN", "ZAR",
-        "TRY", "NOK", "SEK", "DKK", "PLN", "CZK", "HUF",
+        "CNY", "CNH", "HKD", "SGD", "AED", "SAR", "QAR", "INR", "MXN", "ZAR",
+        "TRY", "NOK", "SEK", "DKK", "PLN", "CZK", "HUF", "RUB", "ILS",
+        "THB", "KRW", "TWD", "BRL", "CLP", "COP", "PEN", "IDR", "MYR", "PHP", "VND",
     }
     INDEX_PREFIXES = (
         "US30", "US500", "USTEC", "NAS100", "SPX500", "UK100", "DE30",
@@ -218,7 +219,12 @@ class ExnessMarketFeed:
 
     @staticmethod
     def _symbol_core(value: str) -> str:
-        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        raw = str(value or "").strip().upper()
+        # Broker symbols may carry a suffix after a separator (for example,
+        # EURUSD.pro) or an account suffix (EURUSDm). Classify the underlying
+        # market while retaining the exact symbol for Exness requests.
+        symbol = re.split(r"[._-]", raw, maxsplit=1)[0]
+        symbol = re.sub(r"[^A-Z0-9]", "", symbol)
         if len(symbol) > 6 and symbol[-1] in ("M", "C", "R", "Z"):
             return symbol[:-1]
         return symbol
@@ -243,6 +249,7 @@ class ExnessMarketFeed:
         if current.tzinfo is None:
             current = current.replace(tzinfo=timezone.utc)
         current = current.astimezone(timezone.utc)
+        symbol = cls._symbol_core(value)
         weekday = current.weekday()  # Monday=0, Sunday=6
         minute = current.hour * 60 + current.minute
         # Conservative weekend window: Friday 22:00 UTC through Sunday 21:00 UTC.
@@ -403,7 +410,7 @@ class ExnessMarketFeed:
 
     def _start_streams(self, symbols: list[str] | tuple[str, ...]):
         requested = sorted({
-            str(item).strip() for item in symbols
+            str(item).strip().upper() for item in symbols
             if isinstance(item, str) and self.supported_symbol(item)
             and self.market_session(item) != "CLOSED_WEEKEND"
         }, key=str.upper)
@@ -516,9 +523,9 @@ class ExnessMarketFeed:
         thread.start()
 
     def quote(self, symbol: str) -> dict[str, Any]:
-        requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
-        if not self.supported_symbol(requested):
-            raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        requested = str(symbol or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9._-]{1,11}", requested) or not self.supported_symbol(requested):
+            raise ExnessAPIError(400, "This instrument is outside the supported Exness market-data scope.")
         if self.market_session(requested) == "CLOSED_WEEKEND":
             raise ExnessAPIError(423, "MARKET_CLOSED: This forex or precious-metals market is closed for the weekend. Bid/Ask quotes are unavailable until trading reopens.")
         self._start_stream(requested)
@@ -543,10 +550,10 @@ class ExnessMarketFeed:
         self, symbol: str, timeframe: str, limit: int,
         start: datetime | None = None, end: datetime | None = None,
     ) -> dict[str, Any]:
-        requested = re.sub(r"[^A-Z0-9]", "", (symbol or "").upper())
+        requested = str(symbol or "").strip().upper()
         tf = (timeframe or "").upper()
-        if not self.supported_symbol(requested):
-            raise ExnessAPIError(400, "This instrument is outside the supported DXB scope (forex, crypto, gold and silver).")
+        if not re.fullmatch(r"[A-Z0-9._-]{1,11}", requested) or not self.supported_symbol(requested):
+            raise ExnessAPIError(400, "This instrument is outside the supported Exness market-data scope.")
         if start is None and end is None and self.market_session(requested) == "CLOSED_WEEKEND":
             raise ExnessAPIError(423, "MARKET_CLOSED: Live candles are unavailable while this forex or precious-metals market is closed for the weekend.")
         if tf not in self.TIMEFRAMES:
