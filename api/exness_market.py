@@ -342,7 +342,10 @@ class ExnessMarketFeed:
             cache_age = time.time() - self._instrument_catalogue_at
             if cached is not None and cache_age < 300 and not force_refresh:
                 result = {**cached, "cached": True, "cache_age_seconds": round(cache_age, 1)}
-                self._start_streams(result.get("market_data_instruments", []))
+                try:
+                    self._start_streams(result.get("market_data_instruments", []))
+                except ExnessAPIError as exc:
+                    logging.warning("Exness cached watchlist subscription could not start: %s", exc.detail)
                 return result
 
         access_point = self.ensure_ready()
