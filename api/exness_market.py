@@ -374,10 +374,13 @@ class ExnessMarketFeed:
         path = "/v1/server-events/accounts/" + account_id + "/ws/ticks"
         ws_url = "wss://" + urllib.parse.urlsplit(access_point).netloc + path
         with self._lock:
+            already_subscribed = symbol in self._subscribed
             self._subscribed.add(symbol)
             if self._ws_thread and self._ws_thread.is_alive():
                 app = self._ws_app
-                if app:
+                # A quote request may arrive every second. Subscribe only once per
+                # symbol; reconnects resubscribe the complete set in on_open().
+                if app and not already_subscribed:
                     try:
                         app.send(json.dumps({
                             "id": "dxb-" + str(int(time.time() * 1000)),
@@ -479,7 +482,17 @@ class ExnessMarketFeed:
             state = self._ws_state
         if not quote:
             raise ExnessAPIError(503, "Exness live tick stream is " + state + "; waiting for the first quote.")
-        return dict(quote)
+        result = dict(quote)
+        try:
+            received = datetime.fromisoformat(str(result.get("received_at", "")).replace("Z", "+00:00"))
+            if received.tzinfo is None:
+                received = received.replace(tzinfo=timezone.utc)
+            age = max(0.0, (datetime.now(timezone.utc) - received.astimezone(timezone.utc)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            age = None
+        result["age_seconds"] = round(age, 1) if age is not None else None
+        result["stale"] = age is None or age > 15
+        return result
 
     def candles(
         self, symbol: str, timeframe: str, limit: int,
