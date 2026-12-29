@@ -22,9 +22,9 @@ function categoryFor(value) {
   return "Other";
 }
 function precision(symbol) {
-  const clean = String(symbol || "").toUpperCase();
+  const clean = String(symbol || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[MCRZ]$/, "");
   if (clean.includes("JPY")) return 3;
-  if (/XAU|XAG|BTC|ETH/.test(clean)) return 2;
+  if (/XAU|XAG|BTC|ETH/.test(clean) || /^(US30|US500|USTEC|NAS100|SPX500|UK100|DE30|DE40|GER40|FRA40|FR40|JP225|HK50|AUS200|EU50|STOXX50|CH20|ES35|IT40|SA40|DXY|USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(clean)) return 2;
   return 5;
 }
 export default function MarketWatch({api,token,onOpenChart}) {
