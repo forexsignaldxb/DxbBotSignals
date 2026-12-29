@@ -318,7 +318,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const supportResistance=useMemo(()=>barsTimeframe===timeframe?detectSupportResistance(bars):{support:null,resistance:null},[bars,barsTimeframe,timeframe]);
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   useEffect(()=>{liveCandleRef.current=null;setLiveCandle(null);setSelectedCandle(null);},[symbol,timeframe]);
-  const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
+  const chartInstrument=instruments.find(item=>item.symbol===symbol);
+  const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")||chartInstrument?.category==="Indices"||chartInstrument?.category==="Energies"?2:5);
   const inspectedCandle=selectedCandle??(bars.length?{...bars[bars.length-1],previousClose:bars.length>1?bars[bars.length-2].close:null}:null);
   const candleChange=inspectedCandle&&Number.isFinite(Number(inspectedCandle.previousClose))?Number(inspectedCandle.close)-Number(inspectedCandle.previousClose):null;
   const candleChangePct=candleChange!==null&&Number(inspectedCandle.previousClose)!==0?candleChange/Number(inspectedCandle.previousClose)*100:null;
