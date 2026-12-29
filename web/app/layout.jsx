@@ -1,3 +1,5 @@
+import "./design.css";
+
 export const metadata = {
   title: "DXB BOT SIGNALS",
   description: "Private single-owner trading workspace for market charts, MT5 connectivity and strategy research."
