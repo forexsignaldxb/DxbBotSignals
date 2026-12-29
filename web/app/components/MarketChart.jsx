@@ -362,6 +362,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     if(!state)return;
     const {instance,candles,volume,LineSeries}=state;
     const visibleRange=instance.timeScale().getVisibleLogicalRange();
+    // Keep the chart pinned to the newest/live candle on first load and refresh.
+    // If the user has deliberately panned back through history, preserve that view.
+    const followLatest=!visibleRange || visibleRange.to >= bars.length-3;
     volume.applyOptions({visible:overlays.volume});
     const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
@@ -487,7 +490,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       };
       if(overlays.weekly)addPeriodLevels("weekly",dailyBars);
       if(overlays.monthly)addPeriodLevels("monthly",dailyBars);
-      if(visibleRange)instance.timeScale().setVisibleLogicalRange(visibleRange);else instance.timeScale().fitContent();
+      if(followLatest){
+        if(!visibleRange)instance.timeScale().fitContent();
+        instance.timeScale().scrollToRealTime();
+      }else{
+        instance.timeScale().setVisibleLogicalRange(visibleRange);
+      }
     }
   },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
