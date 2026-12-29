@@ -415,6 +415,10 @@ class ExnessMarketFeed:
                 desired = sorted(self._desired_symbols)
             if desired:
                 try:
+                    self._load_api_limits(force_refresh=True)
+                except ExnessAPIError as exc:
+                    logging.warning("Could not refresh Exness limits after tick rate limit: %s", exc.detail)
+                try:
                     self._start_streams(desired)
                 except ExnessAPIError as exc:
                     logging.warning("Exness delayed tick subscription retry failed: %s", exc.detail)
