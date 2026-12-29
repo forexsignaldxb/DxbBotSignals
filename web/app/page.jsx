@@ -26,14 +26,17 @@ const button = {background:"linear-gradient(135deg,#38bdf8,#0ea5e9)",color:"#041
 const muted = {color:"#94a3b8",fontSize:13};
 const timeframes = ["M1","M3","M5","M10","M15","M30","H1","H2","H4","D1","W1","MN1"];
 
-const instrumentCategories = ["All","Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"];
+const instrumentCategories = ["All","Forex","Commodities","Metals","Precious Metals","Crypto","Indices","Energies"];
 const majorForexPairs = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD","NZDUSD"]);
-const supportedInstrumentCategories = new Set(["Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"]);
+const supportedInstrumentCategories = new Set(["Forex","Commodities","Metals","Precious Metals","Crypto","Indices","Energies"]);
 
 function instrumentCategoryFor(value) {
-  const symbol=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const rawSymbol=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const symbol=rawSymbol.length>6?rawSymbol.replace(/[MCRZ]$/,""):rawSymbol;
   if(/^(XAU|GOLD|XAG|SILVER)/.test(symbol)) return "Precious Metals";
-  if(/^(BTC|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB|ETC)/.test(symbol)) return "Crypto";
+  if(/^(BTC|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB|ETC|NEAR|ATOM|UNI|APT|FIL|ICP|SUI|TON|SHIB|TRX|XLM)/.test(symbol)) return "Crypto";
+  if(/^(US30|US500|USTEC|NAS100|SPX500|UK100|DE30|DE40|GER40|FRA40|FR40|JP225|HK50|AUS200|EU50|STOXX50|CH20|ES35|IT40|SA40|DXY)/.test(symbol)) return "Indices";
+  if(/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(symbol)) return "Energies";
   return "Forex";
 }
 
@@ -308,7 +311,7 @@ export default function Home() {
     let active=true;
     fetch(API+"/v1/market/exness/instruments",{headers:{Authorization:"Bearer "+session.access_token,Accept:"application/json"},cache:"no-store"})
       .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Exness account instrument catalogue unavailable");return body;})
-      .then(body=>{if(active&&Array.isArray(body.instruments))setExnessInstruments(body.instruments.filter(item=>item.tradable===true).map(item=>({...item,category:instrumentCategoryFor(item.symbol),display_name:item.display_name||item.symbol,provider:"Exness"})));})
+      .then(body=>{if(active&&Array.isArray(body.instruments))setExnessInstruments(body.instruments.filter(item=>item.tradable===true&&item.market_data_supported===true).map(item=>({...item,category:instrumentCategoryFor(item.symbol),display_name:item.display_name||item.symbol,provider:"Exness"})));})
       .catch(error=>{if(active)console.warn("Could not load Exness account instrument catalogue",error);});
     return()=>{active=false;};
   },[profile?.role,session?.access_token]);
