@@ -294,8 +294,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
+    autoFollowRef.current=true;
+    setAutoFollow(true);
     let alive=true, ro=null, library=null, instance=null;
-    const markChartInteraction=()=>{
+    const markChartInteraction=(event)=>{
+      if(event?.type==="pointermove"&&event.buttons===0)return;
       autoFollowRef.current=false;
       setAutoFollow(false);
       if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
@@ -333,6 +336,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const chartHost=host.current;
         chartHost.addEventListener("wheel",markChartInteraction,{passive:true});
         chartHost.addEventListener("pointerdown",markChartInteraction,{passive:true});
+        chartHost.addEventListener("pointermove",markChartInteraction,{passive:true});
         chartHost.addEventListener("touchstart",markChartInteraction,{passive:true});
         instance.subscribeClick(param=>{
           if(!param?.time)return;
@@ -357,6 +361,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(host.current){
         host.current.removeEventListener("wheel",markChartInteraction);
         host.current.removeEventListener("pointerdown",markChartInteraction);
+        host.current.removeEventListener("pointermove",markChartInteraction);
         host.current.removeEventListener("touchstart",markChartInteraction);
       }
       if(instance)instance.remove();
