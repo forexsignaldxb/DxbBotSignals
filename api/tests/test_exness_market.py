@@ -215,6 +215,32 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD.pro"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
 
+    def test_account_websocket_limits_are_loaded_and_cached(self):
+        feed = ExnessMarketFeed()
+        payload = {
+            "limits": {
+                "websocket": {
+                    "endpoints": [{
+                        "path": "/v1/server-events/accounts/{account_id}/ws/ticks",
+                        "subscription_operation_rate": {
+                            "ticks": {"limit": 2, "window_seconds": 10, "burst": 2}
+                        },
+                    }]
+                }
+            }
+        }
+        with patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+             patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
+             patch.object(feed, "_get_json", return_value=payload) as get_json:
+            first = feed._load_api_limits()
+            second = feed._load_api_limits()
+        self.assertEqual(first, payload["limits"])
+        self.assertEqual(second, payload["limits"])
+        self.assertEqual(feed._tick_subscription_rate["limit"], 2)
+        get_json.assert_called_once_with(
+            "https://example.test", "/v1/configuration/accounts/123/limits", "key", feed._config()[4]
+        )
+
     def test_websocket_rate_limit_backoff_uses_account_specific_bucket(self):
         self.assertEqual(
             ExnessMarketFeed._subscription_refill_seconds(
