@@ -706,7 +706,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       </div>
       <small style={{fontSize:10,color:"#64748b"}}>Change is measured against the previous candle close. Tick volume is provider-reported candle volume, not centralized exchange volume. Live spread is the current Exness Bid/Ask spread, not a historical candle value.</small>
     </div>
-    </div>
     {marketAnalysis&&<div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:14,display:"grid",gap:8}}>
       <div style={{display:"flex",justifyContent:"space-between",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <b style={{fontSize:14}}>DXB independent market analysis</b>
