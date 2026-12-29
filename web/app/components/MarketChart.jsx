@@ -160,8 +160,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
   const chartPalette={background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
+  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
+  const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   // Keep chart indicator selections on this browser across refreshes and logout/login.
   // Hydrate before saving so the defaults never overwrite a user's saved choices.
   useEffect(()=>{
@@ -186,24 +188,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const currentPrice=Number.isFinite(livePrice)?livePrice:(bars.length?bars[bars.length-1].close:null);
   useEffect(()=>{liveCandleRef.current=null;setLiveCandle(null);setSelectedCandle(null);},[symbol,timeframe]);
   const pricePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
-  useEffect(()=>{
-    try {
-      const saved=window.localStorage.getItem("dxb-manual-positions-v1");
-      if(saved){const parsed=JSON.parse(saved);if(Array.isArray(parsed))setManualPositions(parsed);}
-    } catch(e) { console.warn("Could not restore virtual positions",e); }
-    setManualPositionsReady(true);
-  },[]);
-  useEffect(()=>{
-    if(!manualPositionsReady)return;
-    try { window.localStorage.setItem("dxb-manual-positions-v1",JSON.stringify(manualPositions)); }
-    catch(e) { console.warn("Could not save virtual positions",e); }
-  },[manualPositions,manualPositionsReady]);
-  const addManualPosition=()=>{
-    const entry=Number(positionEntry),lots=Number(positionLots);
-    if(!Number.isFinite(entry)||entry<=0||!Number.isFinite(lots)||lots<=0)return;
-    setManualPositions(items=>[...items,{id:Date.now()+"-"+Math.random(),symbol,accountType,side:positionSide,entry,lots}]);
-    setPositionEntry("");
-  };
   useEffect(()=>{
     let alive=true, timer=null;
     async function loadQuote(){
@@ -332,7 +316,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           priceFormat:{type:"volume"},priceScaleId:"volume",lastValueVisible:false,priceLineVisible:false
         });
         volume.priceScale().applyOptions({scaleMargins:{top:0.82,bottom:0},visible:false});
-        chart.current={instance,candles,volume,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
+        const lineSeries=instance.addSeries(library.LineSeries,{color:"#38bdf8",lineWidth:2,priceLineVisible:false,lastValueVisible:false,visible:false});
+        const areaSeries=instance.addSeries(library.AreaSeries,{lineColor:"#38bdf8",topColor:"rgba(56,189,248,.28)",bottomColor:"rgba(56,189,248,.015)",lineWidth:2,priceLineVisible:false,lastValueVisible:false,visible:false});
+        const barSeries=instance.addSeries(library.BarSeries,{upColor:"#22c55e",downColor:"#ef4444",openVisible:true,thinBars:false,priceLineVisible:false,lastValueVisible:false,visible:false});
+        chart.current={instance,candles,volume,lineSeries,areaSeries,barSeries,LineSeries:library.LineSeries,BaselineSeries:library.BaselineSeries,lines:[],priceLines:[]};
         const chartHost=host.current;
         chartHost.addEventListener("wheel",markChartInteraction,{passive:true});
         chartHost.addEventListener("pointerdown",markChartInteraction,{passive:true});
@@ -341,9 +328,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance.subscribeClick(param=>{
           if(!param?.time)return;
           const candle=param.seriesData?.get(candles);
-          if(!candle)return;
-          const timestamp=typeof param.time==="number"?param.time*1000:Date.UTC(param.time.year,param.time.month-1,param.time.day);
-          setSelectedCandle({timestamp,open:Number(candle.open),high:Number(candle.high),low:Number(candle.low),close:Number(candle.close)});
+          if(candle){const timestamp=typeof param.time==="number"?param.time*1000:Date.UTC(param.time.year,param.time.month-1,param.time.day);setSelectedCandle({timestamp,open:Number(candle.open),high:Number(candle.high),low:Number(candle.low),close:Number(candle.close)});}
+          if(drawingTool!=="cursor"&&param.point){const price=candles.coordinateToPrice(param.point.y),time=instance.timeScale().coordinateToTime(param.point.x);if(!Number.isFinite(price)||!time)return;const point={time,price};
+            if(drawingTool==="horizontal"){setDrawings(items=>[...items,{id:Date.now(),type:"horizontal",price}]);setDrawingTool("cursor");}
+            else if(drawingTool==="trend"){if(!drawingDraft)setDrawingDraft(point);else{setDrawings(items=>[...items,{id:Date.now(),type:"trend",from:drawingDraft,to:point}]);setDrawingDraft(null);setDrawingTool("cursor");}}
+            else if(drawingTool==="measure"){if(!drawingDraft){setDrawingDraft(point);setMeasurement(null);}else{const diff=price-drawingDraft.price;setMeasurement({difference:diff,percent:drawingDraft.price?diff/drawingDraft.price*100:0});setDrawingDraft(null);setDrawingTool("cursor");}}
+          }
         });
         setChartReady(true);
         ro=new ResizeObserver(()=>{if(host.current)instance.applyOptions({width:host.current.clientWidth,height:host.current.clientHeight});});
@@ -372,7 +362,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   useEffect(()=>{
     const state=chart.current;
     if(!state)return;
-    const {instance,candles,volume,LineSeries}=state;
+    const {instance,candles,volume,lineSeries,areaSeries,barSeries,LineSeries}=state;
     const visibleRange=instance.timeScale().getVisibleLogicalRange();
     // Keep the chart pinned to the newest/live candle on first load and refresh.
     // If the user has deliberately panned back through history, preserve that view.
@@ -383,6 +373,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
       .sort((a,b)=>a.time-b.time);
     candles.setData(data);
+    const closeData=data.map(k=>({time:k.time,value:k.close}));lineSeries.setData(closeData);areaSeries.setData(closeData);barSeries.setData(data);
+    candles.applyOptions({visible:chartType==="candles"});lineSeries.applyOptions({visible:chartType==="line"});areaSeries.applyOptions({visible:chartType==="area"});barSeries.applyOptions({visible:chartType==="bars"});
     volume.setData(bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time));
     state.lines.forEach(line=>{try{instance.removeSeries(line);}catch(e){}});
     state.lines=[];
@@ -407,6 +399,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(overlays.ema9)addLine(ema(9),"#ff6b6b",2,0);
       const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
       if(overlays.ma9)addLine(sma(9),"#4cc9f0",2,2);
+      if(overlays.bollinger){const period=20,mid=[],upper=[],lower=[];for(let i=period-1;i<data.length;i++){const w=data.slice(i-period+1,i+1),mean=w.reduce((a,k)=>a+k.close,0)/period,sd=Math.sqrt(w.reduce((a,k)=>a+Math.pow(k.close-mean,2),0)/period);mid.push({time:data[i].time,value:mean});upper.push({time:data[i].time,value:mean+2*sd});lower.push({time:data[i].time,value:mean-2*sd});}addLine(mid,"#a78bfa",1,2);addLine(upper,"rgba(167,139,250,.8)",1,3);addLine(lower,"rgba(167,139,250,.8)",1,3);}
+      if(overlays.vwap){let pv=0,vol=0;const points=[];data.forEach((k,i)=>{const v=Math.max(0,Number(bars[i]?.volume)||0),typical=(k.high+k.low+k.close)/3;pv+=typical*(v||1);vol+=(v||1);points.push({time:k.time,value:pv/vol});});addLine(points,"#fbbf24",2,0);}
       if(overlays.pivots && pivot){
         const pivotColors={pp:"#f8f9fa",r1:"#ff9f1c",r2:"#f72585",r3:"#b5179e",s1:"#00b4d8",s2:"#4361ee",s3:"#2ec4b6"};
         Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1,false));
@@ -431,7 +425,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         });
       }
       if(!previewOnly && overlays.tradeLevels){
-        manualPositions.filter(p=>p.symbol===symbol).forEach(p=>addPrice(p.entry,"POSITION ENTRY · "+p.side,p.side==="LONG"?"#ffbe0b":"#fb5607",2,2,false));
         const signalPlan=marketAnalysis?.signal_plan;
         if(signalPlan){
           addPrice(Number(signalPlan.entry_reference),"SIGNAL ENTRY","#38bdf8",0,2,false);
@@ -492,6 +485,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           addPrice(supportResistance.resistance,"","#22c55e",0,2,false);
         }
       }
+      drawings.forEach(d=>{if(d.type==="horizontal")addPrice(d.price,"DRAWING · H-LINE","#fbbf24",0,2,true);if(d.type==="trend"&&d.from&&d.to){const line=instance.addSeries(LineSeries,{color:"#fbbf24",lineWidth:2,lineStyle:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});line.setData([{time:d.from.time,value:d.from.price},{time:d.to.time,value:d.to.price}].sort((a,b)=>a.time-b.time));state.lines.push(line);}});
       const addPeriodLevels=(kind,rows)=>{
         if(rows.length<3)return;
         const keyFor=d=>kind==="weekly"?(()=>{const day=(d.getUTCDay()+6)%7;return Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-day);})():Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),1);
@@ -509,7 +503,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance.timeScale().setVisibleLogicalRange(visibleRange);
       }
     }
-  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,manualPositions,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow]);
+  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow,chartType,drawings]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>{
     const state=chart.current;
@@ -525,10 +519,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
     addLiveLine(bid,"BID","#ef4444",0,true);
     addLiveLine(ask,"ASK","#3b82f6",0,true);
-    manualPositions.filter(p=>p.symbol===symbol).forEach(p=>{
-      const exitPrice=p.side==="LONG"?Number(brokerQuote.bid):Number(brokerQuote.ask);
-      addLiveLine(exitPrice,"LIVE EXIT · "+p.side,p.side==="LONG"?"#f97316":"#a78bfa",2);
-    });
     return ()=>{};
   },[brokerQuote,manualPositions,symbol,chartReady]);
   useEffect(()=>{
@@ -567,13 +557,14 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     }
     setLiveCandle(candle);
     try{
-      state.candles.update(candle);
+      state.candles.update(candle);state.lineSeries.update({time:bucket,value:price});state.areaSeries.update({time:bucket,value:price});state.barSeries.update(candle);
       if(state.volume)state.volume.update({time:bucket,value:0,color:candle.close>=candle.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"});
       setLivePrice(price);
       setPriceUpdatedAt(brokerQuote.updated_at||new Date().toISOString());
       setPriceStatus("Live Exness ticks · candle updating");
     }catch(error){console.warn("Exness live candle update skipped",error);}
   },[brokerQuote,bars,timeframe,chartReady]);
+  useEffect(()=>{if(!chart.current)return;chart.current.instance.applyOptions({rightPriceScale:{mode:({normal:0,log:1,percentage:2,indexed:3})[scaleMode]??0}});},[scaleMode,chartReady]);
   if(previewOnly)return <div style={{display:"grid",gap:8}}>
     <div style={{display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:isMobile?5:8,background:"#111827",padding:isMobile?7:10,border:"1px solid #263244",borderRadius:10}}>
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS BID · LIVE</small><b style={{fontSize:isMobile?12:16,color:"#fb7185",overflowWrap:"anywhere"}}>{brokerQuote?brokerQuote.bid.toFixed(pricePrecision):"—"}</b></div>
@@ -595,6 +586,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div aria-label="Chart timeframe" style={{display:"flex",alignItems:"center",gap:4,overflowX:"auto",maxWidth:"100%",flex:"2 1 360px",padding:"2px 0",WebkitOverflowScrolling:"touch"}}>
         {Object.keys(PERIODS).map(period=><button key={period} type="button" aria-pressed={timeframe===period} onClick={()=>onTimeframeChange?.(period)} style={{flex:"0 0 auto",minWidth:39,minHeight:38,padding:"7px 9px",borderRadius:6,border:"1px solid "+(timeframe===period?"#38bdf8":"#334155"),background:timeframe===period?"#123047":"#0b1220",color:timeframe===period?"#7dd3fc":"#cbd5e1",fontSize:11,fontWeight:800,cursor:"pointer"}}>{period}</button>)}
       </div>
+      <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>STYLE<select aria-label="Chart style" value={chartType} onChange={e=>setChartType(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="candles">Candles</option><option value="bars">OHLC bars</option><option value="line">Line</option><option value="area">Area</option></select></label>
+      <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>SCALE<select aria-label="Price scale mode" value={scaleMode} onChange={e=>setScaleMode(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="normal">Normal</option><option value="log">Log</option><option value="percentage">%</option><option value="indexed">Indexed 100</option></select></label>
       <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:"#7dd3fc",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{"DXB · TERMINAL"}</span>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:700,cursor:"pointer",flex:"0 0 auto"}}>{expanded?"✕ Exit":"⛶ Expand"}</button>
       <button type="button" onClick={()=>{autoFollowRef.current=true;setAutoFollow(true);if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);chart.current?.instance.timeScale().scrollToRealTime();}} aria-pressed={autoFollow} style={{background:autoFollow?"rgba(16,185,129,.16)":"#172437",color:autoFollow?"#6ee7b7":"#cbd5e1",border:"1px solid "+(autoFollow?"#0f766e":"#334155"),borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{autoFollow?"● LIVE FOLLOW":"↗ Go live"}</button>
@@ -624,7 +617,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       </div>}
       <small style={{color:"#fbbf24"}}>{marketAnalysis.price_basis||"Market data basis"} · {marketAnalysis.signal_plan?.note||marketAnalysis.warning||"Analytical candidate only; not a validated trading strategy."}</small>
     </div>}
-    <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b>{isMobile&&<button type="button" onClick={()=>setMobileToolsOpen(v=>!v)} style={{background:"#1e293b",color:"#e2e8f0",border:"1px solid #475569",borderRadius:7,padding:"7px 10px",fontSize:11}}>{mobileToolsOpen?"Hide tools":"Show tools"}</button>}<button type="button" onClick={()=>setOverlays({ema9:false,ma9:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{(!isMobile||mobileToolsOpen)&&[["ema9","EMA 9"],["ma9","MA 9"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Trade levels"],["volume","Volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div></div>
+    <div style={{background:"#111827",border:"1px solid #263244",borderRadius:12,padding:12,display:"grid",gap:9}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}><b style={{fontSize:13}}>Chart indicators & overlays</b>{isMobile&&<button type="button" onClick={()=>setMobileToolsOpen(v=>!v)} style={{background:"#1e293b",color:"#e2e8f0",border:"1px solid #475569",borderRadius:7,padding:"7px 10px",fontSize:11}}>{mobileToolsOpen?"Hide tools":"Show tools"}</button>}<button type="button" onClick={()=>setOverlays({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:false,pivots:false,daily:false,weekly:false,monthly:false,liquidity:false,tradeLevels:false,volume:false})} style={{background:"#1e293b",color:"#cbd5e1",border:"1px solid #475569",borderRadius:7,padding:"6px 9px",fontSize:11}}>Clear all</button></div><div style={{display:"flex",flexWrap:"wrap",gap:7}}>{(!isMobile||mobileToolsOpen)&&[["ema9","EMA 9"],["ma9","SMA 9"],["bollinger","Bollinger 20,2"],["vwap","VWAP*"],["fib","Fibonacci"],["fvg","FVG zones"],["sr","Support / Resistance"],["pivots","Pivot Points"],["daily","Daily OHLC"],["weekly","Weekly levels"],["monthly","Monthly levels"],["liquidity","Liquidity zones"],["tradeLevels","Signal levels"],["volume","Tick volume"]].map(([key,label])=><button key={key} type="button" aria-pressed={overlays[key]} onClick={()=>setOverlays(v=>({...v,[key]:!v[key]}))} style={{background:overlays[key]?"#123b36":"#0b1220",color:overlays[key]?"#6ee7b7":"#cbd5e1",border:"1px solid "+(overlays[key]?"#16845f":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700,cursor:"pointer"}}>{overlays[key]?"✓ ":""}{label}</button>)}</div>
+      <div style={{display:"flex",flexWrap:"wrap",gap:7,borderTop:"1px solid #263244",paddingTop:9}}><span style={{fontSize:10,color:"#94a3b8",alignSelf:"center",fontWeight:800}}>DRAW:</span>{[["cursor","Cursor"],["horizontal","Horizontal line"],["trend","Trend line"],["measure","Measure"]].map(([key,label])=><button key={key} type="button" aria-pressed={drawingTool===key} onClick={()=>{setDrawingTool(key);setDrawingDraft(null);setMeasurement(null);}} style={{background:drawingTool===key?"#243b53":"#0b1220",color:drawingTool===key?"#7dd3fc":"#cbd5e1",border:"1px solid "+(drawingTool===key?"#38bdf8":"#334155"),borderRadius:8,padding:"7px 10px",fontSize:11,fontWeight:700}}>{label}</button>)}<button type="button" onClick={()=>setDrawings(items=>items.slice(0,-1))} disabled={!drawings.length} style={{background:"#0b1220",color:"#cbd5e1",border:"1px solid #334155",borderRadius:8,padding:"7px 10px",fontSize:11}}>Undo</button><button type="button" onClick={()=>{setDrawings([]);setDrawingDraft(null);setMeasurement(null);}} style={{background:"#0b1220",color:"#fca5a5",border:"1px solid #7f1d1d",borderRadius:8,padding:"7px 10px",fontSize:11}}>Clear drawings</button><button type="button" onClick={()=>chart.current?.instance.timeScale().fitContent()} style={{background:"#0b1220",color:"#cbd5e1",border:"1px solid #334155",borderRadius:8,padding:"7px 10px",fontSize:11}}>Fit history</button></div>
+      {drawingDraft&&<small style={{color:"#fbbf24"}}>Tap the second point to finish the {drawingTool==="trend"?"trend line":"measurement"}.</small>}
+      {measurement&&<small style={{color:"#fbbf24"}}>MEASUREMENT · {measurement.difference>=0?"+":""}{measurement.difference.toFixed(pricePrecision)} ({measurement.percent>=0?"+":""}{measurement.percent.toFixed(3)}%)</small>}
+      <small style={{color:"#64748b"}}>*VWAP is estimated using Exness candle tick-volume weighting; it is not centralized exchange volume.</small></div>
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
       <DxbChartBrand/>
@@ -638,19 +635,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <LiquidityZones bars={bars} symbol={symbol}/>
     <div style={{background:"#111827",padding:14,borderRadius:10,border:"1px solid #263244"}}>
 
-      <div style={{borderTop:"1px solid #334155",marginTop:14,paddingTop:12}}>
-        <b style={{fontSize:14}}>Add a virtual position</b>
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,marginTop:10}}>
-          <label style={{fontSize:11,color:"#cbd5e1"}}>Account type<select value={accountType} onChange={e=>setAccountType(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="Standard">Standard</option><option value="Micro">Micro</option></select></label>
-          <label style={{fontSize:11,color:"#cbd5e1"}}>Direction<select value={positionSide} onChange={e=>setPositionSide(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}><option value="LONG">BUY / LONG</option><option value="SHORT">SELL / SHORT</option></select></label>
-          <label style={{fontSize:11,color:"#cbd5e1"}}>Entry price<input type="number" step="any" value={positionEntry} onChange={e=>setPositionEntry(e.target.value)} placeholder="Enter entry price" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
-          <label style={{fontSize:11,color:"#cbd5e1"}}>Lot size<input type="number" min="0" step="any" value={positionLots} onChange={e=>setPositionLots(e.target.value)} placeholder="e.g. 3.00" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:7,background:"#0b1220",color:"#fff",border:"1px solid #475569"}}/></label>
-        </div>
-        <button type="button" onClick={addManualPosition} disabled={!positionEntry||Number(positionEntry)<=0||Number(positionLots)<=0} style={{marginTop:10,background:"#1d4ed8",color:"#fff",border:0,borderRadius:8,padding:"10px 14px",fontWeight:700}}>Add virtual position</button>
-        {manualPositions.filter(p=>p.symbol===symbol).length>0&&<div style={{overflowX:"auto",marginTop:10}}><p style={{fontSize:11,color:"#94a3b8"}}>Exness indicative Bid/Ask valuation · {brokerQuote?("Bid "+brokerQuote.bid.toFixed(pricePrecision)+" / Ask "+brokerQuote.ask.toFixed(pricePrecision)):"Waiting for Exness live quote"}. These are indicative reference values, not executable broker prices. The opening price is the actual entry you entered.</p><table style={{width:"100%",minWidth:720,borderCollapse:"collapse",fontSize:12}}><thead><tr style={{textAlign:"left",color:"#94a3b8"}}>{["Type","Direction","Entry","Exit quote","Lots","Estimated P/L","Action"].map(x=><th key={x} style={{padding:8,borderBottom:"1px solid #334155"}}>{x}</th>)}</tr></thead><tbody>{manualPositions.filter(p=>p.symbol===symbol).map(p=>{const bid=Number(brokerQuote?.bid||0),ask=Number(brokerQuote?.ask||0);const exitPrice=p.side==="LONG"?bid:ask;const contract=Number(brokerQuote?.contract_size)>0?Number(brokerQuote.contract_size):(symbol==="GOLD"||symbol==="XAUUSD"?(p.accountType==="Micro"?1:100):symbol==="SILVER"||symbol==="XAGUSD"?(p.accountType==="Micro"?50:5000):symbol.includes("BTC")||symbol.includes("ETH")||symbol.includes("XRP")||symbol.includes("LTC")||symbol.includes("SOL")||symbol.includes("DOGE")||symbol.includes("ADA")||symbol.includes("BCH")?1:(p.accountType==="Micro"?1000:100000));const valid=exitPrice>0&&Number.isFinite(exitPrice);const pnl=valid?(p.side==="LONG"?exitPrice-p.entry:p.entry-exitPrice)*p.lots*contract:null;return <tr key={p.id}><td style={{padding:8}}>Virtual · {p.accountType}</td><td style={{padding:8,color:p.side==="LONG"?"#38bdf8":"#f59e0b"}}>{p.side}</td><td style={{padding:8}}>{p.entry.toFixed(pricePrecision)}</td><td style={{padding:8}}>{valid?exitPrice.toFixed(pricePrecision):"Waiting for Exness quote"}</td><td style={{padding:8}}>{p.lots.toFixed(2)}</td><td style={{padding:8,fontWeight:700,color:pnl===null?"#fbbf24":pnl>=0?"#34d399":"#fb7185"}}>{pnl===null?"—":(pnl>=0?"+":"")+pnl.toFixed(2)}</td><td style={{padding:8}}><button type="button" onClick={()=>setManualPositions(items=>items.filter(x=>x.id!==p.id))} style={{background:"#7f1d1d",color:"#fff",border:0,borderRadius:6,padding:"6px 9px"}}>Close position</button></td></tr>})}</tbody></table></div>}
-      </div>
-      <small style={{display:"block",fontSize:11,color:"#94a3b8",marginTop:10}}>Actual MT5 positions and account figures are read-only. Virtual positions are browser-only and do not place MT5 orders. Virtual P/L uses the Exness Bid/Ask quote and broker-reported contract size when available. It remains an estimate and does not place or close MT5 orders.</small>
-    </div>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>SUGGESTED ENTRY</small><b style={{display:"block"}}>{levels.entry.toFixed(5)}</b></div>
