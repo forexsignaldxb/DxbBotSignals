@@ -297,7 +297,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   chartPalette.text=appearance.text||chartPalette.text;
   chartPalette.grid=appearance.grid||chartPalette.grid;
   chartPalette.border=appearance.border||chartPalette.border;
-  const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
+  const host=useRef(null), chart=useRef(null), touchPriceScaleRef=useRef(null), lastScaleTapRef=useRef(0), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
   const renderedBarsTimeRef=useRef(null);
@@ -354,6 +354,50 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[indicatorChartsReady]);
 
 
+
+  // Android touch support for the right-hand price axis. Dragging vertically changes
+  // the visible price range (and therefore candle height) without moving candle time.
+  const handlePriceScaleTouchStart=(event)=>{
+    if(event.pointerType!=="touch"&&event.pointerType!=="pen")return;
+    const state=chart.current;
+    if(!state?.candles)return;
+    event.preventDefault();
+    const now=Date.now();
+    if(now-lastScaleTapRef.current<320){
+      state.candles.priceScale().setAutoScale(true);
+      lastScaleTapRef.current=0;
+      return;
+    }
+    lastScaleTapRef.current=now;
+    const scale=state.candles.priceScale();
+    let range=scale.getVisibleRange?.();
+    if(!range||!Number.isFinite(range.from)||!Number.isFinite(range.to)||range.to<=range.from){
+      const source=barsRef.current.slice(-100);
+      if(!source.length)return;
+      const low=Math.min(...source.map(bar=>Number(bar.low)).filter(Number.isFinite));
+      const high=Math.max(...source.map(bar=>Number(bar.high)).filter(Number.isFinite));
+      if(!Number.isFinite(low)||!Number.isFinite(high)||high<=low)return;
+      const pad=(high-low)*0.08||Math.abs(high)*0.0005||0.00001;
+      range={from:low-pad,to:high+pad};
+    }
+    scale.setAutoScale(false);
+    touchPriceScaleRef.current={pointerId:event.pointerId,startY:event.clientY,range:{from:range.from,to:range.to},scale};
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const handlePriceScaleTouchMove=(event)=>{
+    const drag=touchPriceScaleRef.current;
+    if(!drag||drag.pointerId!==event.pointerId)return;
+    event.preventDefault();
+    const height=Math.max(180,host.current?.clientHeight||420);
+    const factor=Math.max(0.12,Math.min(8,Math.exp((event.clientY-drag.startY)/height*2.4)));
+    const center=(drag.range.from+drag.range.to)/2;
+    const half=(drag.range.to-drag.range.from)*factor/2;
+    drag.scale.setVisibleRange({from:center-half,to:center+half});
+  };
+  const handlePriceScaleTouchEnd=(event)=>{
+    if(touchPriceScaleRef.current?.pointerId!==event.pointerId)return;
+    touchPriceScaleRef.current=null;
+  };
 
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null),[selectedDrawingId,setSelectedDrawingId]=useState(null);
   const [drawingsReady,setDrawingsReady]=useState(false),[savedLayouts,setSavedLayouts]=useState([]),[layoutName,setLayoutName]=useState(""),[selectedLayoutId,setSelectedLayoutId]=useState("");
@@ -533,7 +577,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           rightPriceScale:{borderColor:chartPalette.border,scaleMargins:{top:0.08,bottom:0.22}},
           timeScale:{borderColor:chartPalette.border,timeVisible:true,secondsVisible:false},
           handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
-          handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true,axisDoubleClickReset:true},
+          handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:{price:true,time:false},axisDoubleClickReset:true},
           localization:{locale:"en-US"}
         });
         const candles=instance.addSeries(library.CandlestickSeries,{
@@ -839,7 +883,17 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS SPREAD</small><b style={{fontSize:isMobile?12:16,color:"#facc15",overflowWrap:"anywhere"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Exness live quote · updates every 3 seconds":"Quote currently unavailable · market may be closed or this symbol feed may not be enabled."}</div>
     </div>
-    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/><DxbChartBrand/></div>
+    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/>
+      {isMobile&&<div
+        aria-label="Drag vertically to zoom the price scale; double tap to reset"
+        title="Drag up or down to resize candles. Double tap to reset."
+        onPointerDown={handlePriceScaleTouchStart}
+        onPointerMove={handlePriceScaleTouchMove}
+        onPointerUp={handlePriceScaleTouchEnd}
+        onPointerCancel={handlePriceScaleTouchEnd}
+        onLostPointerCapture={handlePriceScaleTouchEnd}
+        style={{position:"absolute",right:0,top:0,bottom:22,width:58,zIndex:5,touchAction:"none",background:"transparent",cursor:"ns-resize"}}
+      />}<DxbChartBrand/></div>
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
