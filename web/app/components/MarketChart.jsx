@@ -156,22 +156,10 @@ function DxbChartBrand() {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
-  const [chartTheme,setChartTheme]=useState("dark");
   const [isMobile,setIsMobile]=useState(false);
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
-  useEffect(()=>{
-    const updateTheme=()=>{
-      const hour=Number(new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Dubai",hour:"2-digit",hourCycle:"h23"}).format(new Date()));
-      setChartTheme(hour>=6&&hour<18?"dark":"light");
-    };
-    updateTheme();
-    const timer=setInterval(updateTheme,60000);
-    return ()=>clearInterval(timer);
-  },[]);
-  const chartPalette=chartTheme==="dark"
-    ? {background:"#0b1220",text:"#cbd5e1",grid:"#172235",border:"#334155"}
-    : {background:"#ffffff",text:"#334155",grid:"#e2e8f0",border:"#cbd5e1"};
+  const chartPalette={background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [manualPositions,setManualPositions]=useState([]), [manualPositionsReady,setManualPositionsReady]=useState(false), [positionSide,setPositionSide]=useState("LONG"), [positionEntry,setPositionEntry]=useState(""), [positionLots,setPositionLots]=useState("0.10"), [accountType,setAccountType]=useState("Standard"), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   // Keep chart indicator selections on this browser across refreshes and logout/login.
@@ -375,7 +363,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       chart.current=null;
       setChartReady(false);
     };
-  },[symbol,timeframe,previewOnly,chartTheme]);
+  },[symbol,timeframe,previewOnly]);
   useEffect(()=>{
     const state=chart.current;
     if(!state)return;
@@ -602,7 +590,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div aria-label="Chart timeframe" style={{display:"flex",alignItems:"center",gap:4,overflowX:"auto",maxWidth:"100%",flex:"2 1 360px",padding:"2px 0",WebkitOverflowScrolling:"touch"}}>
         {Object.keys(PERIODS).map(period=><button key={period} type="button" aria-pressed={timeframe===period} onClick={()=>onTimeframeChange?.(period)} style={{flex:"0 0 auto",minWidth:39,minHeight:38,padding:"7px 9px",borderRadius:6,border:"1px solid "+(timeframe===period?"#38bdf8":"#334155"),background:timeframe===period?"#123047":"#0b1220",color:timeframe===period?"#7dd3fc":"#cbd5e1",fontSize:11,fontWeight:800,cursor:"pointer"}}>{period}</button>)}
       </div>
-      <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:chartTheme==="dark"?"#7dd3fc":"#475569",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{chartTheme==="dark"?"DAY · DARK":"NIGHT · WHITE"}</span>
+      <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:chartTheme==="dark"?"#7dd3fc":"#475569",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{"DXB · TERMINAL"}</span>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:700,cursor:"pointer",flex:"0 0 auto"}}>{expanded?"✕ Exit":"⛶ Expand"}</button>
       <button type="button" onClick={()=>{autoFollowRef.current=true;setAutoFollow(true);if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);chart.current?.instance.timeScale().scrollToRealTime();}} aria-pressed={autoFollow} style={{background:autoFollow?"rgba(16,185,129,.16)":"#172437",color:autoFollow?"#6ee7b7":"#cbd5e1",border:"1px solid "+(autoFollow?"#0f766e":"#334155"),borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{autoFollow?"● LIVE FOLLOW":"↗ Go live"}</button>
     </div>
