@@ -527,7 +527,7 @@ class ExnessMarketFeed:
         if not re.fullmatch(r"[A-Z0-9._-]{1,11}", requested) or not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported Exness market-data scope.")
         if self.market_session(requested) == "CLOSED_WEEKEND":
-            raise ExnessAPIError(423, "MARKET_CLOSED: This forex or precious-metals market is closed for the weekend. Bid/Ask quotes are unavailable until trading reopens.")
+            raise ExnessAPIError(423, "MARKET_CLOSED: This Exness market is closed for the weekend. Bid/Ask quotes are unavailable until trading reopens.")
         self._start_stream(requested)
         with self._lock:
             quote = self._quotes.get(requested)
@@ -555,7 +555,7 @@ class ExnessMarketFeed:
         if not re.fullmatch(r"[A-Z0-9._-]{1,11}", requested) or not self.supported_symbol(requested):
             raise ExnessAPIError(400, "This instrument is outside the supported Exness market-data scope.")
         if start is None and end is None and self.market_session(requested) == "CLOSED_WEEKEND":
-            raise ExnessAPIError(423, "MARKET_CLOSED: Live candles are unavailable while this forex or precious-metals market is closed for the weekend.")
+            raise ExnessAPIError(423, "MARKET_CLOSED: Live candles are unavailable while this Exness market is closed for the weekend.")
         if tf not in self.TIMEFRAMES:
             raise ExnessAPIError(400, "Unsupported Exness candle timeframe.")
         if (start is None) != (end is None):
