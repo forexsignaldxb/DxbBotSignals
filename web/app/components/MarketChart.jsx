@@ -203,7 +203,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
-  const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
+  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
   const chartPalette=chartType==="candles"
     ? {background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}
     : {background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
