@@ -154,6 +154,31 @@ function DxbChartBrand() {
   </div>;
 }
 
+function buildRsiSeries(data,period=14) {
+  if(data.length<=period)return [];
+  const changes=data.slice(1).map((bar,i)=>bar.close-data[i].close);
+  let gains=0,losses=0;
+  for(let i=0;i<period;i++){gains+=Math.max(0,changes[i]);losses+=Math.max(0,-changes[i]);}
+  let avgGain=gains/period,avgLoss=losses/period;
+  const points=[{time:data[period].time,value:avgLoss===0?100:100-(100/(1+avgGain/avgLoss))}];
+  for(let i=period;i<changes.length;i++){
+    avgGain=(avgGain*(period-1)+Math.max(0,changes[i]))/period;
+    avgLoss=(avgLoss*(period-1)+Math.max(0,-changes[i]))/period;
+    points.push({time:data[i+1].time,value:avgLoss===0?100:100-(100/(1+avgGain/avgLoss))});
+  }
+  return points;
+}
+
+function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
+  if(data.length<slow+signalPeriod)return {macd:[],signal:[],histogram:[]};
+  const ema=(period)=>{const alpha=2/(period+1);let value=null;return data.map(bar=>{value=value===null?bar.close:bar.close*alpha+value*(1-alpha);return value;});};
+  const fastEma=ema(fast),slowEma=ema(slow),raw=fastEma.map((value,i)=>value-slowEma[i]);
+  const alpha=2/(signalPeriod+1);let signal=null;
+  const macd=[],signalPoints=[],histogram=[];
+  raw.forEach((value,i)=>{if(i<slow-1)return;signal=signal===null?value:value*alpha+signal*(1-alpha);const time=data[i].time;macd.push({time,value});signalPoints.push({time,value:signal});histogram.push({time,value:value-signal,color:value>=signal?"rgba(34,197,94,.62)":"rgba(239,68,68,.62)"});});
+  return {macd,signal:signalPoints,histogram};
+}
+
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [isMobile,setIsMobile]=useState(false);
@@ -162,6 +187,56 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const chartPalette={background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
+  const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
+  const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
+  useEffect(()=>{
+    let alive=true;
+    const created=[];
+    async function mountPanels(){
+      if(!indicatorPanels.rsi&&!indicatorPanels.macd){indicatorCharts.current={rsi:null,macd:null};setIndicatorChartsReady(v=>v+1);return;}
+      const library=await import("lightweight-charts");
+      if(!alive)return;
+      const common={layout:{background:{type:"solid",color:"#080f1b"},textColor:"#94a3b8",fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},grid:{vertLines:{color:"#162337"},horzLines:{color:"#162337"}},rightPriceScale:{borderColor:"#26384d"},timeScale:{borderColor:"#26384d",timeVisible:true,secondsVisible:false},crosshair:{mode:library.CrosshairMode?.Normal??0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}};
+      const mounted={rsi:null,macd:null};
+      if(indicatorPanels.rsi&&rsiHost.current){
+        const instance=library.createChart(rsiHost.current,{...common,width:rsiHost.current.clientWidth,height:142,rightPriceScale:{borderColor:"#26384d",scaleMargins:{top:.12,bottom:.12}}});
+        const line=instance.addSeries(library.LineSeries,{color:"#a78bfa",lineWidth:2,priceLineVisible:false,lastValueVisible:true,crosshairMarkerVisible:false});
+        line.createPriceLine({price:70,color:"rgba(239,68,68,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:"70"});
+        line.createPriceLine({price:30,color:"rgba(34,197,94,.65)",lineStyle:2,lineWidth:1,axisLabelVisible:false,title:"30"});
+        line.createPriceLine({price:50,color:"rgba(148,163,184,.35)",lineStyle:3,lineWidth:1,axisLabelVisible:false,title:"50"});
+        mounted.rsi={instance,line};created.push(instance);
+      }
+      if(indicatorPanels.macd&&macdHost.current){
+        const instance=library.createChart(macdHost.current,{...common,width:macdHost.current.clientWidth,height:152,rightPriceScale:{borderColor:"#26384d",scaleMargins:{top:.12,bottom:.12}}});
+        const histogram=instance.addSeries(library.HistogramSeries,{priceLineVisible:false,lastValueVisible:false});
+        const macd=instance.addSeries(library.LineSeries,{color:"#38bdf8",lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+        const signal=instance.addSeries(library.LineSeries,{color:"#f59e0b",lineWidth:1,priceLineVisible:false,lastValueVisible:true});
+        mounted.macd={instance,histogram,macd,signal};created.push(instance);
+      }
+      if(!alive){created.forEach(instance=>instance.remove());return;}
+      indicatorCharts.current=mounted;setIndicatorChartsReady(v=>v+1);
+    }
+    mountPanels().catch(error=>{if(alive)console.warn("Momentum panels unavailable",error);});
+    return ()=>{alive=false;created.forEach(instance=>{try{instance.remove();}catch(e){}});indicatorCharts.current={rsi:null,macd:null};};
+  },[indicatorPanels.rsi,indicatorPanels.macd,symbol,timeframe]);
+
+  useEffect(()=>{
+    const toTime=value=>Math.floor(Number(value)>1e12?Number(value)/1000:Number(value));
+    const data=bars.map(k=>({time:toTime(k.timestamp),close:Number(k.close)})).filter(k=>Number.isFinite(k.time)&&Number.isFinite(k.close)).sort((a,b)=>a.time-b.time);
+    const rsi=indicatorCharts.current.rsi;
+    if(rsi){const points=buildRsiSeries(data,14);rsi.line.setData(points);if(points.length)rsi.instance.timeScale().fitContent();}
+    const macd=indicatorCharts.current.macd;
+    if(macd){const values=buildMacdSeries(data,12,26,9);macd.macd.setData(values.macd);macd.signal.setData(values.signal);macd.histogram.setData(values.histogram);if(values.macd.length)macd.instance.timeScale().fitContent();}
+  },[bars,indicatorChartsReady]);
+
+  useEffect(()=>{
+    const resize=()=>{const rsi=indicatorCharts.current.rsi,macd=indicatorCharts.current.macd;if(rsi&&rsiHost.current)rsi.instance.applyOptions({width:rsiHost.current.clientWidth});if(macd&&macdHost.current)macd.instance.applyOptions({width:macdHost.current.clientWidth});};
+    window.addEventListener("resize",resize);return()=>window.removeEventListener("resize",resize);
+  },[indicatorChartsReady]);
+
+
+  const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
+  const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   const drawingToolRef=useRef("cursor"),drawingDraftRef=useRef(null);
@@ -625,6 +700,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       {drawingDraft&&<small style={{color:"#fbbf24"}}>Tap the second point to finish the {drawingTool==="trend"?"trend line":"measurement"}.</small>}
       {measurement&&<small style={{color:"#fbbf24"}}>MEASUREMENT · {measurement.difference>=0?"+":""}{measurement.difference.toFixed(pricePrecision)} ({measurement.percent>=0?"+":""}{measurement.percent.toFixed(3)}%)</small>}
       <small style={{color:"#64748b"}}>*VWAP is estimated using Exness candle tick-volume weighting; it is not centralized exchange volume.</small></div>
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"9px 11px",background:"#0b1422",border:"1px solid #26384d",borderRadius:10}}>
+      <b style={{fontSize:11,color:"#cbd5e1",marginRight:4}}>SEPARATE MOMENTUM PANELS</b>
+      {[[ "rsi","RSI 14" ],[ "macd","MACD 12·26·9" ]].map(([key,label])=><button key={key} type="button" aria-pressed={indicatorPanels[key]} onClick={()=>setIndicatorPanels(v=>({...v,[key]:!v[key]}))} style={{background:indicatorPanels[key]?"#243b53":"#0b1220",color:indicatorPanels[key]?"#7dd3fc":"#cbd5e1",border:"1px solid "+(indicatorPanels[key]?"#38bdf8":"#334155"),borderRadius:7,padding:"7px 10px",fontSize:11,fontWeight:800}}>{indicatorPanels[key]?"✓ ":""}{label}</button>)}
+      <small style={{color:"#64748b"}}>Independent panels · do not change existing chart overlays or signal rules.</small>
+    </div>
+    {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · 14 · WILDER</span><span>70 / 50 / 30 reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
+    {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · 12 / 26 / 9</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
       <DxbChartBrand/>
