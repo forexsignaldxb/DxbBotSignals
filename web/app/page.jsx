@@ -482,7 +482,7 @@ export default function Home() {
           {timeframeHealth.completed_at&&<div style={muted}>Completed: {new Date(timeframeHealth.completed_at).toLocaleString()} · Duration: {timeframeHealth.duration_seconds}s</div>}
         </div>}
       </section>
-      <div style={{borderTop:"1px solid #26384d",paddingTop:12,...muted}}>SiftingIO and Exness provide market data independently of MT5. Exness is not shown to members by this diagnostic panel.</div></section>
+      <div style={{borderTop:"1px solid #26384d",paddingTop:12,...muted}}>SiftingIO and Exness provide market data independently of MT5. Exness is not shown to members by this diagnostic panel.</div></section>}
           <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not exchange-wide traded volume · Live signal publication is analytical only · Automatic broker trade execution remains disabled.</p>
     </>}
   </main>;
