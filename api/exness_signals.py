@@ -56,6 +56,34 @@ def _parse_quote_time(value: Any) -> float | None:
 class ExnessSignalEngine:
     def __init__(self) -> None:
         self._scan_lock = __import__("threading").Lock()
+        self._timeframe_eligibility: dict[tuple[str, str], str] = {}
+        self._timeframe_eligibility_updated_at = 0.0
+
+    def set_timeframe_eligibility(self, results: list[dict[str, Any]]) -> None:
+        """Apply the latest completed Exness data-health scan to signal scanning."""
+        eligibility: dict[tuple[str, str], str] = {}
+        for row in results:
+            symbol = str(row.get("symbol") or "").upper()
+            timeframe = str(row.get("timeframe") or "").upper()
+            status = str(row.get("status") or "unknown")
+            if symbol and timeframe:
+                eligibility[(symbol, timeframe)] = status
+        self._timeframe_eligibility = eligibility
+        self._timeframe_eligibility_updated_at = time.time()
+
+    def _timeframe_eligibility_reason(self, symbol: str, timeframe: str) -> str | None:
+        # M15 remains the established baseline when diagnostics have not yet run.
+        # Any additional interval must be explicitly healthy in a recent Exness scan.
+        age = time.time() - self._timeframe_eligibility_updated_at
+        has_scan = self._timeframe_eligibility_updated_at > 0
+        if not has_scan or age > 1800:
+            return None if timeframe == "M15" else "awaiting_recent_completed_exness_health_scan"
+        status = self._timeframe_eligibility.get((symbol, timeframe))
+        if status == "healthy":
+            return None
+        if status is None:
+            return "not_in_latest_exness_health_scan"
+        return "exness_data_health_" + status
 
     def _config(self) -> tuple[str, str]:
         base = os.getenv("SUPABASE_URL", "").rstrip("/")
@@ -364,6 +392,14 @@ class ExnessSignalEngine:
                 if symbol not in quotes:
                     continue
                 for timeframe in timeframes:
+                    eligibility_reason = self._timeframe_eligibility_reason(symbol, timeframe)
+                    if eligibility_reason:
+                        results.append({
+                            "symbol": symbol, "timeframe": timeframe,
+                            "result": "timeframe_not_eligible",
+                            "reason": eligibility_reason,
+                        })
+                        continue
                     try:
                         # Use the already-cached live quote for this symbol so a
                         # single WebSocket tick subscription is shared per scan.
