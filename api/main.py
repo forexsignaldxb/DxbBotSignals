@@ -718,6 +718,7 @@ class ManualPositionCreate(BaseModel):
     stop_loss: float | None = Field(default=None, gt=0)
     take_profit: float | None = Field(default=None, gt=0)
     notes: str = Field(default="", max_length=1000)
+    position_type: Literal["DEMO", "MANUAL"] = "DEMO"
 
 class ManualPositionUpdate(BaseModel):
     symbol: str | None = Field(default=None, min_length=1, max_length=40)
@@ -838,6 +839,8 @@ def create_manual_position(payload: ManualPositionCreate,
         validate_position_levels(row["direction"], row["entry_price"], row.get("stop_loss"), row.get("take_profit"))
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    if row["position_type"] == "DEMO" and row.get("stop_loss") is None and row.get("take_profit") is None:
+        raise HTTPException(400, "A demo position needs a stop loss or take profit for automatic closure.")
     row.update({"user_id": uid, "status": "OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions", "POST", row)
     if not rows:
@@ -858,12 +861,15 @@ def update_manual_position(position_id: str, payload: ManualPositionUpdate,
         raise HTTPException(404, "Open manual position not found.")
     current = current_rows[0]
     try:
-        validate_position_levels(updates.get("direction", current["direction"]),
-                                 updates.get("entry_price", current["entry_price"]),
-                                 updates.get("stop_loss", current.get("stop_loss")),
-                                 updates.get("take_profit", current.get("take_profit")))
+        effective_direction = updates.get("direction", current["direction"])
+        effective_entry = updates.get("entry_price", current["entry_price"])
+        effective_stop = updates.get("stop_loss", current.get("stop_loss"))
+        effective_target = updates.get("take_profit", current.get("take_profit"))
+        validate_position_levels(effective_direction, effective_entry, effective_stop, effective_target)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+    if updates.get("position_type", current.get("position_type", "MANUAL")) == "DEMO" and effective_stop is None and effective_target is None:
+        raise HTTPException(400, "A demo position needs a stop loss or take profit for automatic closure.")
     query = urllib.parse.urlencode({"id": "eq." + position_id, "user_id": "eq." + uid,
                                     "status": "eq.OPEN"})
     rows = _manual_positions_rest("/rest/v1/dxb_manual_positions?" + query, "PATCH", updates)
