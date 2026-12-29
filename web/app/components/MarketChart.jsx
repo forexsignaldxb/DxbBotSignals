@@ -198,7 +198,7 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
   return {macd,signal,histogram};
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=()=>{},previewOnly=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
@@ -350,24 +350,41 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[api,token,symbol,previewOnly]);
   useEffect(()=>{
     let alive=true,timer=null;
+    setBrokerQuote(null);
+    onQuoteChange(null,"Waiting for a fresh Exness quote…");
     async function loadXmQuote(){
       try {
         const response=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(marketSymbol),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
         const body=await response.json();
         if(!response.ok) throw new Error(body.detail||"Exness live quote unavailable");
-        const bid=Number(body.bid),ask=Number(body.ask),contractSize=0;
+        const bid=Number(body.bid),ask=Number(body.ask);
         if(!(bid>0&&ask>0&&ask>=bid)) throw new Error("Exness Bid/Ask quote is not valid");
-        const price=(bid+ask)/2, baseline=liveCandleRef.current?.close??barsRef.current[barsRef.current.length-1]?.close;
-        if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
-          if(alive){setBrokerQuote(null);setPriceStatus("Rejected anomalous Exness crypto quote · waiting for a consistent tick");}
+        if(body.stale){
+          const age=Number.isFinite(Number(body.age_seconds))?Math.round(Number(body.age_seconds))+"s":"unknown age";
+          if(alive){setPriceStatus("Exness tick is stale ("+age+") · waiting for a fresh market price");onQuoteChange(null,"Exness tick is stale ("+age+"). Waiting for a fresh "+symbol+" market price.");}
           return;
         }
-        if(alive)setBrokerQuote({...body,bid,ask,contract_size:contractSize,received_at:Date.now()});
-      } catch(e) { if(alive)setBrokerQuote(null); }
+        const price=(bid+ask)/2, baseline=liveCandleRef.current?.close??barsRef.current[barsRef.current.length-1]?.close;
+        if(isCryptoChartSymbol(symbol)&&Number.isFinite(baseline)&&baseline>0&&Math.abs(price-baseline)/baseline>0.25){
+          if(alive){setPriceStatus("Rejected anomalous Exness crypto quote · waiting for a consistent tick");onQuoteChange(null,"Anomalous crypto quote rejected; waiting for a consistent tick.");}
+          return;
+        }
+        if(alive){
+          const fresh={...body,bid,ask,contract_size:0,received_at:Date.now()};
+          setBrokerQuote(fresh);
+          setPriceStatus("Live Exness ticks · candle updating");
+          onQuoteChange(fresh,"");
+        }
+      } catch(e) {
+        if(alive){
+          setPriceStatus("Exness quote temporarily unavailable · retaining last valid price");
+          onQuoteChange(null,e.message||"Exness quote unavailable.");
+        }
+      }
     }
-    loadXmQuote();timer=setInterval(loadXmQuote,1000);
+    loadXmQuote();timer=setInterval(loadXmQuote,1500);
     return()=>{alive=false;if(timer)clearInterval(timer);};
-  },[api,token,symbol,feedSymbol]);
+  },[api,token,symbol,feedSymbol,onQuoteChange]);
   useEffect(()=>{
     let alive=true, timer=null;
     async function load(){
