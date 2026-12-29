@@ -129,9 +129,16 @@ class ExnessMarketFeed:
         self._ws_app = None
         self._ws_thread: threading.Thread | None = None
         self._subscribed: set[str] = set()
+        self._desired_symbols: set[str] = set()
         self._quotes: dict[str, dict[str, Any]] = {}
         self._ws_state = "disconnected"
         self._last_ws_error: str | None = None
+        self._ws_retry_after = 0.0
+        self._ws_retry_delay_seconds = 5.0
+        self._subscription_retry_scheduled = False
+        self._api_limits: dict[str, Any] | None = None
+        self._api_limits_at = 0.0
+        self._tick_subscription_rate: dict[str, Any] | None = None
         self._instrument_catalogue: dict[str, Any] | None = None
         self._instrument_catalogue_at: float = 0.0
 
@@ -335,10 +342,78 @@ class ExnessMarketFeed:
                     "fresh_quotes": sum(1 for item in quote_diagnostics if item["tick_age_seconds"] is not None and item["tick_age_seconds"] <= 15),
                     "stale_quotes": sum(1 for item in quote_diagnostics if item["tick_age_seconds"] is None or item["tick_age_seconds"] > 15),
                     "subscribed_count": len(self._subscribed),
+                    "desired_subscription_count": len(self._desired_symbols),
+                    "subscription_retry_after_seconds": round(max(0.0, self._ws_retry_after - time.monotonic()), 1),
+                    "tick_subscription_rate": self._tick_subscription_rate,
                     "subscribed_symbols": sorted(self._subscribed),
                     "quotes": quote_diagnostics,
                     "checked_at": now.isoformat(),
                     "note": "Owner-only diagnostics. Tick age is measured from local receipt time; provider timestamps are shown separately."}
+
+    @staticmethod
+    def _subscription_refill_seconds(rate: dict[str, Any] | None, fallback: float = 30.0) -> float:
+        if not isinstance(rate, dict):
+            return fallback
+        try:
+            limit = float(rate.get("limit", 0))
+            window = float(rate.get("window_seconds", 0))
+            if limit > 0 and window > 0 and math.isfinite(limit) and math.isfinite(window):
+                return max(0.25, window / limit + 0.25)
+        except (TypeError, ValueError):
+            pass
+        return fallback
+
+    def _load_api_limits(self, force_refresh: bool = False) -> dict[str, Any]:
+        with self._lock:
+            if self._api_limits is not None and time.time() - self._api_limits_at < 300 and not force_refresh:
+                return self._api_limits
+        access_point = self.ensure_ready()
+        api_key, _, account_id, _, private_key = self._config()
+        path = "/v1/configuration/accounts/" + account_id + "/limits"
+        payload = self._get_json(access_point, path, api_key, private_key)
+        limits = payload.get("limits", payload)
+        if not isinstance(limits, dict):
+            raise ExnessAPIError(502, "Exness returned invalid account rate limits")
+        websocket_limits = limits.get("websocket", {})
+        endpoints = websocket_limits.get("endpoints", []) if isinstance(websocket_limits, dict) else []
+        tick_rate = None
+        for endpoint in endpoints if isinstance(endpoints, list) else []:
+            if not isinstance(endpoint, dict) or not str(endpoint.get("path", "")).endswith("/ws/ticks"):
+                continue
+            rates = endpoint.get("subscription_operation_rate", {})
+            if isinstance(rates, dict):
+                candidate = rates.get("ticks") or rates.get("subscribe") or rates.get("subscription")
+                if isinstance(candidate, dict):
+                    tick_rate = candidate
+                    break
+        with self._lock:
+            self._api_limits = limits
+            self._api_limits_at = time.time()
+            self._tick_subscription_rate = tick_rate
+        if tick_rate:
+            logging.info("Loaded Exness ticks subscription limit: %s", json.dumps(tick_rate, sort_keys=True))
+        else:
+            logging.warning("Exness account limits did not include a ticks subscription rate; conservative backoff will be used")
+        return limits
+
+    def _schedule_subscription_retry(self, wait_seconds: float):
+        with self._lock:
+            if self._subscription_retry_scheduled:
+                return
+            self._subscription_retry_scheduled = True
+
+        def retry():
+            time.sleep(max(0.25, wait_seconds))
+            with self._lock:
+                self._subscription_retry_scheduled = False
+                desired = sorted(self._desired_symbols)
+            if desired:
+                try:
+                    self._start_streams(desired)
+                except ExnessAPIError as exc:
+                    logging.warning("Exness delayed tick subscription retry failed: %s", exc.detail)
+
+        threading.Thread(target=retry, name="exness-tick-subscription-retry", daemon=True).start()
 
     def instrument_catalogue(self, force_refresh: bool = False) -> dict[str, Any]:
         """Return the complete account instrument list and its currently tradable subset."""
@@ -426,13 +501,21 @@ class ExnessMarketFeed:
             return
         if websocket is None:
             raise ExnessAPIError(503, "WebSocket dependency is unavailable")
+        try:
+            self._load_api_limits()
+        except ExnessAPIError as exc:
+            logging.warning("Could not refresh Exness API limits before ticks subscription: %s", exc.detail)
         access_point = self.ensure_ready()
         api_key, _, account_id, _, private_key = self._config()
         path = "/v1/server-events/accounts/" + account_id + "/ws/ticks"
         ws_url = "wss://" + urllib.parse.urlsplit(access_point).netloc + path
         with self._lock:
-            new_symbols = [item for item in requested if item.upper() not in self._subscribed]
-            self._subscribed.update(item.upper() for item in requested)
+            self._desired_symbols.update(requested)
+            if time.monotonic() < self._ws_retry_after:
+                return
+            desired = sorted(self._desired_symbols)
+            new_symbols = [item for item in desired if item.upper() not in self._subscribed]
+            self._subscribed.update(item.upper() for item in new_symbols)
             if self._ws_thread and self._ws_thread.is_alive():
                 app = self._ws_app
                 if app and new_symbols:
@@ -444,6 +527,7 @@ class ExnessMarketFeed:
                         }))
                     except Exception as exc:
                         self._last_ws_error = "Could not send watchlist subscription (" + type(exc).__name__ + ")"
+                        self._subscribed.difference_update(new_symbols)
                 return
             self._ws_state = "connecting"
 
@@ -451,7 +535,11 @@ class ExnessMarketFeed:
             with self._lock:
                 self._ws_state = "connected"
                 self._last_ws_error = None
-                instruments = sorted(self._subscribed)
+                if time.monotonic() < self._ws_retry_after:
+                    instruments = []
+                else:
+                    instruments = sorted(self._desired_symbols)
+                    self._subscribed.update(instruments)
             if instruments:
                 app.send(json.dumps({
                     "id": "dxb-initial-" + str(int(time.time() * 1000)),
@@ -472,11 +560,24 @@ class ExnessMarketFeed:
                         if self._is_success_ws_ack(row):
                             with self._lock:
                                 self._last_ws_error = None
-                            logging.info("Exness tick subscription acknowledged (request %s)", row.get("id", "unknown"))
+                                self._ws_retry_delay_seconds = 5.0
+                            logging.info("Exness tick subscription acknowledged (request %s); subscribed watchlist size=%s",
+                                         row.get("id", "unknown"), len(self._subscribed))
                         elif "error_message" in row or "code" in row:
                             detail = str(row.get("error_message") or row.get("description") or row.get("code"))
-                            with self._lock:
-                                self._last_ws_error = "Exness tick stream error: " + detail[:160]
+                            if detail == "REQUEST_RATE_LIMIT" or str(row.get("code")) == "3015":
+                                wait = self._subscription_refill_seconds(self._tick_subscription_rate)
+                                with self._lock:
+                                    wait = max(wait, self._ws_retry_delay_seconds)
+                                    self._ws_retry_after = time.monotonic() + wait
+                                    self._ws_retry_delay_seconds = min(wait * 2, 120.0)
+                                    self._subscribed.clear()
+                                    self._last_ws_error = "Exness tick subscription rate limited; retrying in " + str(round(wait, 1)) + "s"
+                                logging.warning("Exness tick subscription rate limited; retrying after %.1fs for %s instruments", wait, len(self._desired_symbols))
+                                self._schedule_subscription_retry(wait)
+                            else:
+                                with self._lock:
+                                    self._last_ws_error = "Exness tick stream error: " + detail[:160]
                             logging.warning("Exness tick stream reported an API error: %s", detail[:160])
                         continue
                     instrument = str(row.get("instrument") or "").upper()
