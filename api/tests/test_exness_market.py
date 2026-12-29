@@ -215,6 +215,24 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD.pro"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
 
+    def test_websocket_rate_limit_backoff_uses_account_specific_bucket(self):
+        self.assertEqual(
+            ExnessMarketFeed._subscription_refill_seconds(
+                {"limit": 2, "window_seconds": 10, "burst": 2}
+            ),
+            5.25,
+        )
+        self.assertEqual(ExnessMarketFeed._subscription_refill_seconds(None), 30.0)
+        self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 3015, "error_message": "REQUEST_RATE_LIMIT"
+        }))
+        self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 1, "error_message": "SYSTEM_RATE_LIMIT"
+        }))
+        self.assertFalse(ExnessMarketFeed._is_ws_rate_limit_error({
+            "code": 4004, "error_message": "MARKET_NO_QUOTES"
+        }))
+
     def test_websocket_200_ack_is_success_not_an_api_error(self):
         self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": 200, "id": "sub-1"}))
         self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": "200"}))
