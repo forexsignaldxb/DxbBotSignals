@@ -1145,7 +1145,7 @@ def _run_exness_signal_worker():
         catalogue = exness_feed.instrument_catalogue()
         expected = len(catalogue.get("market_data_instruments", []))
         logging.warning("Exness market feed warm-up subscribed to %s eligible instruments", expected)
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 90
         fresh = 0
         while time.monotonic() < deadline:
             feed_status = exness_feed.status()
