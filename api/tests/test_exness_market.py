@@ -138,11 +138,12 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
              patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
-             patch.object(feed, "_load_api_limits", return_value={}):
+             patch.object(feed, "_load_api_limits", return_value={}), \
+             patch.object(feed, "_queue_subscription_batches") as queue:
             feed._start_stream("USDJPY")
-            app.send.assert_not_called()
+            queue.assert_not_called()
             feed._start_stream("EURUSD")
-            app.send.assert_called_once()
+            queue.assert_called_once_with(app, ["EURUSD"])
 
     def test_account_instrument_catalogue_fetches_full_and_tradable_lists(self):
         feed = ExnessMarketFeed()
@@ -253,6 +254,18 @@ class ExnessScopeTests(unittest.TestCase):
             5.25,
         )
         self.assertEqual(ExnessMarketFeed._subscription_refill_seconds(None), 30.0)
+        self.assertEqual(
+            ExnessMarketFeed._subscription_batch_plan(
+                {"limit": 25, "window_seconds": 1.0, "burst": 100}
+            ),
+            (25, 1.0),
+        )
+        self.assertEqual(
+            ExnessMarketFeed._subscription_batch_plan(
+                {"limit": 2, "window_seconds": 10.0, "burst": 10}
+            ),
+            (2, 10.0),
+        )
         self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
             "code": 3015, "error_message": "REQUEST_RATE_LIMIT"
         }))
@@ -269,23 +282,47 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertFalse(ExnessMarketFeed._is_success_ws_ack({"code": 4001, "error_message": "trade disabled"}))
         self.assertFalse(ExnessMarketFeed._is_success_ws_ack({"code": 200, "error_message": "explicit error"}))
 
-    def test_tick_watchlist_subscribes_all_supported_symbols_in_one_operation(self):
+    def test_tick_watchlist_is_sent_in_account_rate_limited_batches(self):
         feed = ExnessMarketFeed()
         thread = Mock()
         thread.is_alive.return_value = True
         app = Mock()
         feed._ws_thread = thread
         feed._ws_app = app
+        feed._tick_subscription_rate = {"limit": 25, "window_seconds": 1.0, "burst": 100}
         with patch("exness_market.websocket", object()), \
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
              patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
-             patch.object(feed, "_load_api_limits", return_value={}):
+             patch.object(feed, "_load_api_limits", return_value={}), \
+             patch("exness_market.threading.Thread") as thread_factory:
             feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
+            send_batches = thread_factory.call_args.kwargs["target"]
+            send_batches()
         app.send.assert_called_once()
         payload = json.loads(app.send.call_args.args[0])
         self.assertEqual(payload["subscribe"]["event"], "ticks")
         self.assertEqual(payload["subscribe"]["instruments"], ["EURUSD", "US500", "WTI"])
         self.assertTrue(payload["subscribe"]["send-last-ticks-on-subscribe"])
+        self.assertEqual(feed._subscribed, {"EURUSD", "US500", "WTI"})
+
+    def test_118_instruments_are_split_into_25_symbol_batches(self):
+        feed = ExnessMarketFeed()
+        app = Mock()
+        feed._ws_app = app
+        feed._tick_subscription_rate = {"limit": 25, "window_seconds": 1.0, "burst": 100}
+        symbols = [f"SYMBOL{i:03d}" for i in range(118)]
+        feed._desired_symbols.update(symbols)
+        with patch("exness_market.threading.Thread") as thread_factory, \
+             patch("exness_market.time.sleep") as sleep:
+            feed._queue_subscription_batches(app, symbols)
+            send_batches = thread_factory.call_args.kwargs["target"]
+            send_batches()
+        self.assertEqual(app.send.call_count, 5)
+        sent = [json.loads(call.args[0])["subscribe"]["instruments"] for call in app.send.call_args_list]
+        self.assertEqual([len(batch) for batch in sent], [25, 25, 25, 25, 18])
+        self.assertEqual(sleep.call_count, 4)
+        self.assertEqual(sleep.call_args.args[0], 1.0)
+        self.assertEqual(len(feed._subscribed), 118)
 
     def test_crypto_is_open_24_7_including_weekends(self):
         saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
