@@ -699,7 +699,7 @@ def exness_market_quote(
     symbol: str = Query(min_length=1, max_length=40),
     authorization: str | None = Header(default=None)
 ):
-    require_member(authorization)
+    require_admin(authorization)
     try:
         return exness_feed.quote(symbol)
     except ExnessAPIError as exc:
@@ -914,7 +914,7 @@ def exness_market_candles(
     limit: int = Query(default=300, ge=60, le=1000),
     authorization: str | None = Header(default=None)
 ):
-    require_member(authorization)
+    require_admin(authorization)
     try:
         return exness_feed.candles(symbol, timeframe, limit)
     except ExnessAPIError as exc:
@@ -1031,7 +1031,7 @@ def _exness_scanner_status_payload() -> dict[str, Any]:
 
 @app.get("/v1/signals/exness-scanner-status")
 def exness_scanner_status(authorization: str | None = Header(default=None)):
-    require_member(authorization)
+    require_admin(authorization)
     return _exness_scanner_status_payload()
 
 # Persistent Exness-only signal feed.
