@@ -247,15 +247,17 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   const [drawingsReady,setDrawingsReady]=useState(false),[savedLayouts,setSavedLayouts]=useState([]),[layoutName,setLayoutName]=useState(""),[selectedLayoutId,setSelectedLayoutId]=useState("");
+  const drawingsHydratedKey=useRef("");
   const drawingToolRef=useRef("cursor"),drawingDraftRef=useRef(null);
   drawingToolRef.current=drawingTool;drawingDraftRef.current=drawingDraft;
   const drawingStorageKey="dxb-chart-drawings-v2:"+encodeURIComponent(symbol)+":"+encodeURIComponent(timeframe);
   useEffect(()=>{
     setDrawingsReady(false);
     try{const raw=window.localStorage.getItem(drawingStorageKey);const parsed=raw?JSON.parse(raw):[];setDrawings(Array.isArray(parsed)?parsed.filter(item=>item&&typeof item==="object"&&["horizontal","trend"].includes(item.type)&&((item.type==="horizontal"&&Number.isFinite(Number(item.price)))||(item.type==="trend"&&item.from&&item.to&&Number.isFinite(Number(item.from.price))&&Number.isFinite(Number(item.to.price))))).slice(0,500):[]);}catch(error){console.warn("Could not restore chart drawings",error);setDrawings([]);}
+    drawingsHydratedKey.current=drawingStorageKey;
     setDrawingDraft(null);setMeasurement(null);setDrawingsReady(true);
   },[drawingStorageKey]);
-  useEffect(()=>{if(!drawingsReady)return;try{window.localStorage.setItem(drawingStorageKey,JSON.stringify(drawings));}catch(error){console.warn("Could not save chart drawings",error);}},[drawings,drawingStorageKey,drawingsReady]);
+  useEffect(()=>{if(!drawingsReady||drawingsHydratedKey.current!==drawingStorageKey)return;try{window.localStorage.setItem(drawingStorageKey,JSON.stringify(drawings));}catch(error){console.warn("Could not save chart drawings",error);}},[drawings,drawingStorageKey,drawingsReady]);
   useEffect(()=>{try{const raw=window.localStorage.getItem("dxb-chart-layouts-v1");const parsed=raw?JSON.parse(raw):[];if(Array.isArray(parsed))setSavedLayouts(parsed.filter(x=>x&&typeof x.id==="string"&&typeof x.name==="string"&&x.settings&&typeof x.settings==="object").slice(0,20));}catch(error){console.warn("Could not restore saved chart layouts",error);}},[]);
   const persistLayouts=items=>{setSavedLayouts(items);try{window.localStorage.setItem("dxb-chart-layouts-v1",JSON.stringify(items));}catch(error){console.warn("Could not save chart layouts",error);}};
   const saveCurrentLayout=()=>{const name=layoutName.trim().slice(0,40);if(!name)return;const layout={id:String(Date.now()),name,updatedAt:new Date().toISOString(),settings:{symbol,timeframe,chartType,scaleMode,overlays,indicatorPanels,drawings}};const next=[layout,...savedLayouts.filter(item=>item.name.toLowerCase()!==name.toLowerCase())].slice(0,20);persistLayouts(next);setSelectedLayoutId(layout.id);setLayoutName("");};
