@@ -113,6 +113,12 @@ class ExnessMarketFeed:
         "CNY", "HKD", "SGD", "AED", "SAR", "INR", "MXN", "ZAR",
         "TRY", "NOK", "SEK", "DKK", "PLN", "CZK", "HUF",
     }
+    INDEX_PREFIXES = (
+        "US30", "US500", "USTEC", "NAS100", "SPX500", "UK100", "DE30",
+        "DE40", "GER40", "FRA40", "FR40", "JP225", "HK50", "AUS200",
+        "EU50", "STOXX50", "CH20", "ES35", "IT40", "SA40", "DXY",
+    )
+    ENERGY_PREFIXES = ("USOIL", "UKOIL", "XNG", "NATGAS", "BRENT", "WTI", "NGAS", "GAS")
 
     def __init__(self):
         self._lock = threading.RLock()
@@ -210,9 +216,16 @@ class ExnessMarketFeed:
             self._last_error = None
         return access_point
 
+    @staticmethod
+    def _symbol_core(value: str) -> str:
+        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        if len(symbol) > 6 and symbol[-1] in ("M", "C", "R", "Z"):
+            return symbol[:-1]
+        return symbol
+
     @classmethod
     def is_crypto_symbol(cls, value: str) -> bool:
-        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        symbol = cls._symbol_core(value)
         for quote in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
             if symbol.endswith(quote) and symbol[:-len(quote)] in cls.CRYPTO_BASES:
                 return True
@@ -240,16 +253,16 @@ class ExnessMarketFeed:
 
     @classmethod
     def supported_symbol(cls, value: str) -> bool:
-        symbol = re.sub(r"[^A-Z0-9]", "", (value or "").upper())
+        symbol = cls._symbol_core(value)
         if symbol in ("XAUUSD", "XAGUSD"):
             return True
         if len(symbol) == 6 and symbol[:3] in cls.FIAT and symbol[3:] in cls.FIAT and symbol[:3] != symbol[3:]:
             return True
         for quote in ("USDT", "USD", "EUR", "GBP", "BTC", "ETH"):
-            if symbol.endswith(quote):
-                base = symbol[:-len(quote)]
-                if base in cls.CRYPTO_BASES:
-                    return True
+            if symbol.endswith(quote) and symbol[:-len(quote)] in cls.CRYPTO_BASES:
+                return True
+        if symbol.startswith(cls.INDEX_PREFIXES) or symbol.startswith(cls.ENERGY_PREFIXES):
+            return True
         return False
 
     def status(self) -> dict[str, Any]:
@@ -299,6 +312,7 @@ class ExnessMarketFeed:
                     "provider_tick_timestamp": quote.get("updated_at") if quote else None,
                     "received_at": received_at,
                     "tick_age_seconds": age_seconds,
+                    "fresh_within_15_seconds": age_seconds is not None and age_seconds <= 15,
                     "fresh_within_120_seconds": age_seconds is not None and age_seconds <= 120,
                 })
             return {"provider": "Exness", "configured": True, "connected": True,
@@ -306,6 +320,9 @@ class ExnessMarketFeed:
                     "websocket_error": self._last_ws_error,
                     "last_api_error": self._last_error,
                     "cached_quotes": len(self._quotes),
+                    "fresh_quotes": sum(1 for item in quote_diagnostics if item["tick_age_seconds"] is not None and item["tick_age_seconds"] <= 15),
+                    "stale_quotes": sum(1 for item in quote_diagnostics if item["tick_age_seconds"] is None or item["tick_age_seconds"] > 15),
+                    "subscribed_count": len(self._subscribed),
                     "subscribed_symbols": sorted(self._subscribed),
                     "quotes": quote_diagnostics,
                     "checked_at": now.isoformat(),
@@ -317,7 +334,9 @@ class ExnessMarketFeed:
             cached = self._instrument_catalogue
             cache_age = time.time() - self._instrument_catalogue_at
             if cached is not None and cache_age < 300 and not force_refresh:
-                return {**cached, "cached": True, "cache_age_seconds": round(cache_age, 1)}
+                result = {**cached, "cached": True, "cache_age_seconds": round(cache_age, 1)}
+                self._start_streams(result.get("market_data_instruments", []))
+                return result
 
         access_point = self.ensure_ready()
         api_key, _, account_id, _, private_key = self._config()
@@ -347,26 +366,49 @@ class ExnessMarketFeed:
         tradable_instruments = fetch_list(True)
         tradable = {item.upper() for item in tradable_instruments}
         now = datetime.now(timezone.utc).isoformat()
+        market_data_instruments = [
+            item for item in tradable_instruments
+            if self.supported_symbol(item) and self.market_session(item) != "CLOSED_WEEKEND"
+        ]
         result = {
             "provider": "Exness",
             "source": "Exness Trading API account instrument catalogue",
             "account_verified": True,
             "tradable_only_filter": False,
-            "instruments": [{"symbol": item, "tradable": item.upper() in tradable}
-                            for item in all_instruments],
+            "instruments": [
+                {"symbol": item, "tradable": item.upper() in tradable,
+                 "market_data_supported": self.supported_symbol(item)}
+                for item in all_instruments
+            ],
             "count": len(all_instruments),
             "tradable_count": len(tradable),
+            "market_data_supported_count": sum(1 for item in all_instruments if self.supported_symbol(item)),
+            "market_data_instruments": market_data_instruments,
             "tradable_instruments": tradable_instruments,
             "stocks_api_restricted": True,
             "updated_at": now,
             "cache_ttl_seconds": 300,
         }
+        try:
+            self._start_streams(market_data_instruments)
+        except ExnessAPIError as exc:
+            logging.warning("Exness watchlist subscription could not start: %s", exc.detail)
         with self._lock:
             self._instrument_catalogue = result
             self._instrument_catalogue_at = time.time()
         return {**result, "cached": False, "cache_age_seconds": 0}
 
     def _start_stream(self, symbol: str):
+        self._start_streams([symbol])
+
+    def _start_streams(self, symbols: list[str] | tuple[str, ...]):
+        requested = sorted({
+            str(item).strip() for item in symbols
+            if isinstance(item, str) and self.supported_symbol(item)
+            and self.market_session(item) != "CLOSED_WEEKEND"
+        }, key=str.upper)
+        if not requested:
+            return
         if websocket is None:
             raise ExnessAPIError(503, "WebSocket dependency is unavailable")
         access_point = self.ensure_ready()
@@ -374,21 +416,19 @@ class ExnessMarketFeed:
         path = "/v1/server-events/accounts/" + account_id + "/ws/ticks"
         ws_url = "wss://" + urllib.parse.urlsplit(access_point).netloc + path
         with self._lock:
-            already_subscribed = symbol in self._subscribed
-            self._subscribed.add(symbol)
+            new_symbols = [item for item in requested if item.upper() not in self._subscribed]
+            self._subscribed.update(item.upper() for item in requested)
             if self._ws_thread and self._ws_thread.is_alive():
                 app = self._ws_app
-                # A quote request may arrive every second. Subscribe only once per
-                # symbol; reconnects resubscribe the complete set in on_open().
-                if app and not already_subscribed:
+                if app and new_symbols:
                     try:
                         app.send(json.dumps({
-                            "id": "dxb-" + str(int(time.time() * 1000)),
-                            "subscribe": {"event": "ticks", "instruments": [symbol],
+                            "id": "dxb-watchlist-" + str(int(time.time() * 1000)),
+                            "subscribe": {"event": "ticks", "instruments": new_symbols,
                                           "send-last-ticks-on-subscribe": True}
                         }))
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        self._last_ws_error = "Could not send watchlist subscription (" + type(exc).__name__ + ")"
                 return
             self._ws_state = "connecting"
 
@@ -414,6 +454,11 @@ class ExnessMarketFeed:
                     # Subscription acknowledgements and other control responses
                     # are valid WebSocket messages, but are not price ticks.
                     if not all(key in row for key in ("instrument", "bid", "ask")):
+                        if "error_message" in row or "code" in row:
+                            detail = str(row.get("error_message") or row.get("description") or row.get("code"))
+                            with self._lock:
+                                self._last_ws_error = "Exness tick stream error: " + detail[:160]
+                            logging.warning("Exness tick stream reported an API error: %s", detail[:160])
                         continue
                     instrument = str(row.get("instrument") or "").upper()
                     bid, ask = float(row["bid"]), float(row["ask"])
