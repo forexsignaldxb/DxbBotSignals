@@ -232,13 +232,17 @@ export default function Home() {
     }catch(e){bad(e);}
     finally{setExnessQuoteLoading(false);}
   };
-  const copyTimeframeHealthReport=async()=>{
-    if(!timeframeHealth){setTimeframeHealthCopyStatus("No scan report is available yet.");return;}
-    const report={
+  const buildTimeframeHealthReport=()=>{
+    if(!timeframeHealth)return null;
+    return {
       report_type:"DXB BOT SIGNALS · Exness timeframe health scan",
       exported_at:new Date().toISOString(),
       scan:timeframeHealth
     };
+  };
+  const copyTimeframeHealthReport=async()=>{
+    const report=buildTimeframeHealthReport();
+    if(!report){setTimeframeHealthCopyStatus("No scan report is available yet.");return;}
     const text=JSON.stringify(report,null,2);
     try{
       if(navigator.clipboard?.writeText){
@@ -258,6 +262,26 @@ export default function Home() {
       setTimeframeHealthCopyStatus("Complete report copied. Paste it into your ChatGPT message.");
     }catch(error){
       setTimeframeHealthCopyStatus("Could not copy automatically. Please expand the results and try again, or use your browser's clipboard permissions.");
+    }
+  };
+  const downloadTimeframeHealthReport=()=>{
+    const report=buildTimeframeHealthReport();
+    if(!report){setTimeframeHealthCopyStatus("No scan report is available yet.");return;}
+    try{
+      const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json;charset=utf-8"});
+      const objectUrl=URL.createObjectURL(blob);
+      const link=document.createElement("a");
+      const stamp=new Date().toISOString().replace(/[:.]/g,"-");
+      link.href=objectUrl;
+      link.download="dxb-exness-timeframe-health-"+stamp+".json";
+      link.style.display="none";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+      setTimeframeHealthCopyStatus("JSON report download started.");
+    }catch(error){
+      setTimeframeHealthCopyStatus("Could not create the JSON download in this browser.");
     }
   };
   const startTimeframeHealthScan=async()=>{
@@ -502,7 +526,10 @@ export default function Home() {
       {tab==="exness"&&profile?.role==="admin"&&<section style={{...panel,display:"grid",gap:14}}><div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>OWNER-ONLY DIAGNOSTICS</div><h2 style={title}>Exness read-only market connection</h2><p style={{...muted,lineHeight:1.65}}>Check whether the configured Exness API key can access the Trading API. This check only verifies account access; it cannot place, modify or close trades. Your API key and private signing key are never displayed.</p></div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><button type="button" disabled={exnessLoading} onClick={checkExness} style={{...button,opacity:exnessLoading?0.65:1}}>{exnessLoading?"Checking Exness…":"Check connection"}</button><button type="button" disabled={exnessQuoteLoading} onClick={testExnessQuote} style={{...button,background:"#0f766e",color:"#ecfdf5",opacity:exnessQuoteLoading?0.65:1}}>{exnessQuoteLoading?"Requesting EURUSD…":"Test Exness live quote"}</button><span style={muted}>Requests EURUSD and waits briefly for the first live tick.</span></div>{exnessQuote&&<div style={{padding:14,borderRadius:12,border:"1px solid #166534",background:"rgba(6,78,59,.18)"}}><div style={{fontWeight:850,color:"#6ee7b7",marginBottom:8}}>LIVE EXNESS QUOTE · {exnessQuote.symbol||"EURUSD"}</div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10}}><div><div style={muted}>BID</div><div style={{fontSize:20,fontWeight:850,color:"#fb7185",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.bid).toFixed(5)}</div></div><div><div style={muted}>ASK</div><div style={{fontSize:20,fontWeight:850,color:"#34d399",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.ask).toFixed(5)}</div></div><div><div style={muted}>SPREAD</div><div style={{fontSize:16,fontWeight:800,fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.spread??(exnessQuote.ask-exnessQuote.bid)).toFixed(5)}</div></div></div><div style={{...muted,marginTop:8}}>Source: Exness · Updated: {exnessQuote.updated_at||"just now"}</div></div>}{exnessStatus&&<div style={{padding:14,borderRadius:12,border:"1px solid "+(exnessStatus.connected?"#166534":"#854d0e"),background:exnessStatus.connected?"rgba(6,78,59,.18)":"rgba(120,53,15,.14)"}}><div style={{fontWeight:850,color:exnessStatus.connected?"#6ee7b7":"#fbbf24",marginBottom:8}}>{exnessStatus.connected?"CONNECTED":"NOT CONNECTED"}</div><div style={{...muted,color:"#cbd5e1"}}>Status: {exnessStatus.status||"unknown"}</div>{exnessStatus.http_status&&<div style={muted}>HTTP status: {exnessStatus.http_status}</div>}{exnessStatus.message&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13,lineHeight:1.6}}>{exnessStatus.message}</p>}{Array.isArray(exnessStatus.missing)&&exnessStatus.missing.length>0&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13}}>Missing Render settings: {exnessStatus.missing.join(", ")}</p>}{exnessStatus.websocket&&<div style={muted}>Live tick stream: {exnessStatus.websocket}</div>}{Number.isFinite(exnessStatus.cached_quotes)&&<div style={muted}>Cached live quotes: {exnessStatus.cached_quotes}</div>}{exnessStatus.note&&<p style={{margin:"8px 0 0",color:"#94a3b8",fontSize:12,lineHeight:1.6}}>{exnessStatus.note}</p>}</div>}<section style={{borderTop:"1px solid #26384d",paddingTop:14,display:"grid",gap:10}}>
         <div><h3 style={{fontSize:16,margin:"0 0 5px",color:"#7dd3fc"}}>Complete timeframe health scan</h3><p style={{...muted,lineHeight:1.6,margin:0}}>Checks all 15 candle intervals for each of the seven configured markets (105 symbol/timeframe checks). It reads candles only; it does not publish signals or change strategy settings.</p></div>
         <button type="button" disabled={timeframeHealthLoading||timeframeHealth?.status==="running"} onClick={startTimeframeHealthScan} style={{...button,opacity:timeframeHealthLoading||timeframeHealth?.status==="running"?0.65:1}}>{timeframeHealthLoading?"Starting scan…":timeframeHealth?.status==="running"?"Scanning Exness timeframes…":"Start complete timeframe scan"}</button>
-        {timeframeHealth&&<button type="button" onClick={copyTimeframeHealthReport} style={{...button,background:"#0f766e",color:"#ecfdf5",justifySelf:"start"}}>Copy complete scan report</button>}
+        {timeframeHealth&&<div style={{display:"flex",gap:9,flexWrap:"wrap"}}>
+          <button type="button" onClick={copyTimeframeHealthReport} style={{...button,background:"#0f766e",color:"#ecfdf5"}}>Copy complete scan report</button>
+          <button type="button" onClick={downloadTimeframeHealthReport} style={{...button,background:"#1d4ed8",color:"#eff6ff"}}>Download report (JSON)</button>
+        </div>}
         {timeframeHealthCopyStatus&&<div role="status" aria-live="polite" style={{...muted,color:timeframeHealthCopyStatus.startsWith("Complete")?"#86efac":"#fbbf24"}}>{timeframeHealthCopyStatus}</div>}
         {timeframeHealth&&<div style={{display:"grid",gap:10}}>
           <div style={{...muted,color:"#cbd5e1"}}>Status: <b>{timeframeHealth.status}</b>{Number.isFinite(timeframeHealth.completed_pairs)&&<span> · {timeframeHealth.completed_pairs}/{timeframeHealth.total_pairs} checks complete</span>}</div>
