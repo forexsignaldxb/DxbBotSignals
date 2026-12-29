@@ -12,6 +12,36 @@ class ExnessSignalEngineTests(unittest.TestCase):
             {"path": path, "method": method, "payload": payload, "prefer": prefer}
         )
 
+    def test_active_signal_lookup_is_global_across_timeframes(self):
+        captured = {}
+        active = [{"id": "gold-active", "symbol": "XAUUSD", "timeframe": "H1", "status": "ACTIVE"}]
+        def request(path, method="GET", payload=None, prefer=None):
+            captured["path"] = path
+            return active
+        self.engine._request = request
+        result = self.engine._active_for("XAUUSD")
+        self.assertEqual(result, active)
+        self.assertIn("symbol=eq.XAUUSD", captured["path"])
+        self.assertIn("status=eq.ACTIVE", captured["path"])
+        self.assertNotIn("timeframe=", captured["path"])
+
+    def test_active_signal_on_other_timeframe_blocks_new_candidate(self):
+        active = [{"id": "gold-h1", "symbol": "XAUUSD", "timeframe": "H1",
+                   "direction": "BUY", "entry_price": 2650, "stop_loss": 2640,
+                   "take_profit": 2680, "status": "ACTIVE"}]
+        self.engine._active_for = lambda symbol: active
+        self.engine._update_status = lambda signal, quote: None
+        class Feed:
+            def quote(self, symbol):
+                return {"bid": 2655, "ask": 2655.5,
+                        "updated_at": datetime.now(timezone.utc).isoformat()}
+            def candles(self, symbol, timeframe, limit):
+                raise AssertionError("Candles must not be fetched while a symbol has an active signal")
+        result = self.engine._scan_pair(Feed(), "XAUUSD", "M15")
+        self.assertEqual(result["result"], "active_signal_exists")
+        self.assertEqual(result["active_signal_id"], "gold-h1")
+        self.assertEqual(result["active_signal_timeframe"], "H1")
+
     def test_quote_time_parses_iso_timestamp(self):
         value = "2026-12-26T10:00:00+00:00"
         self.assertEqual(_parse_quote_time(value), datetime(2026, 12, 26, 10, 0, tzinfo=timezone.utc).timestamp())

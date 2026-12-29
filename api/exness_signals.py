@@ -143,14 +143,14 @@ class ExnessSignalEngine:
         result = self._request(path)
         return result[0] if isinstance(result, list) and result else None
 
-    def _active_for(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
+    def _active_for(self, symbol: str) -> list[dict[str, Any]]:
+        """Return every active signal for an instrument, across all timeframes."""
         path = "/rest/v1/trading_signals?" + urllib.parse.urlencode({
-            "select": "id,direction,entry_price,stop_loss,take_profit,status",
+            "select": "id,symbol,timeframe,direction,entry_price,stop_loss,take_profit,status",
             "symbol": "eq." + symbol,
-            "timeframe": "eq." + timeframe,
             "status": "eq.ACTIVE",
-            "order": "created_at.desc",
-            "limit": "10",
+            "order": "created_at.asc",
+            "limit": "100",
         }, safe="(),.*")
         result = self._request(path)
         return result if isinstance(result, list) else []
@@ -217,12 +217,22 @@ class ExnessSignalEngine:
         if quote_stamp is None or time.time() - quote_stamp > 120 or quote_stamp - time.time() > 30:
             return {"symbol": symbol, "timeframe": timeframe, "result": "skipped", "reason": "stale_or_unverifiable_quote"}
 
-        active = self._active_for(symbol, timeframe)
+        active = self._active_for(symbol)
         transitioned = []
         for signal in active:
             new_status = self._update_status(signal, quote)
             if new_status:
                 transitioned.append({"id": signal["id"], "status": new_status})
+
+        # Enforce one open signal per instrument, not one per timeframe. This
+        # blocks a second BUY or SELL candidate until every earlier signal for
+        # this symbol has reached TP/SL or has been manually closed/cancelled.
+        still_active = self._active_for(symbol)
+        if still_active:
+            return {"symbol": symbol, "timeframe": timeframe, "result": "active_signal_exists",
+                    "active_signal_id": still_active[0].get("id"),
+                    "active_signal_timeframe": still_active[0].get("timeframe"),
+                    "status_updates": transitioned}
 
         market = feed.candles(symbol, timeframe, 120)
         # Filter by each candle's actual close boundary. This avoids using
@@ -260,13 +270,6 @@ class ExnessSignalEngine:
         if candidate not in ("BUY_CANDIDATE", "SELL_CANDIDATE") or not atr_value or atr_value <= 0:
             return {"symbol": symbol, "timeframe": timeframe, "result": "no_candidate",
                     "analysis_signal": candidate, "status_updates": transitioned}
-
-        # One active signal per instrument/timeframe. Do not stack new calls
-        # while a previous setup remains active.
-        still_active = self._active_for(symbol, timeframe)
-        if still_active:
-            return {"symbol": symbol, "timeframe": timeframe, "result": "active_signal_exists",
-                    "status_updates": transitioned}
 
         direction = "BUY" if candidate == "BUY_CANDIDATE" else "SELL"
         bid, ask = float(quote["bid"]), float(quote["ask"])
