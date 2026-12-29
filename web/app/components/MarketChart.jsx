@@ -203,7 +203,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
-  const chartPalette={background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
+  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
+  const chartPalette=chartType==="candles"
+    ? {background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}
+    : {background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
@@ -256,7 +259,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   },[indicatorChartsReady]);
 
 
-  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
+
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
   const [drawingsReady,setDrawingsReady]=useState(false),[savedLayouts,setSavedLayouts]=useState([]),[layoutName,setLayoutName]=useState(""),[selectedLayoutId,setSelectedLayoutId]=useState("");
   const drawingsHydratedKey=useRef("");
@@ -484,6 +487,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       setChartReady(false);
     };
   },[symbol,timeframe,previewOnly]);
+  useEffect(()=>{
+    const state=chart.current;
+    if(!state)return;
+    state.instance.applyOptions({
+      layout:{background:{type:"solid",color:chartPalette.background},textColor:chartPalette.text},
+      grid:{vertLines:{color:chartPalette.grid},horzLines:{color:chartPalette.grid}},
+      rightPriceScale:{borderColor:chartPalette.border},
+      timeScale:{borderColor:chartPalette.border}
+    });
+  },[chartType,chartReady]);
   useEffect(()=>{
     const state=chart.current;
     if(!state)return;
