@@ -218,6 +218,54 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     return {...session,localTime:hour.toString().padStart(2,"0")+":"+minute.toString().padStart(2,"0"),active};
   });
 
+  const [sessionBands,setSessionBands]=useState([]);
+  useEffect(()=>{
+    const state=chart.current;
+    if(!chartReady||!state||!bars.length){setSessionBands([]);return;}
+    const scale=state.instance.timeScale();
+    const definitions=[
+      {name:"Sydney",zone:"Australia/Sydney",start:8,end:17,color:"#38bdf8"},
+      {name:"Tokyo",zone:"Asia/Tokyo",start:9,end:18,color:"#f59e0b"},
+      {name:"London",zone:"Europe/London",start:8,end:17,color:"#a78bfa"},
+      {name:"New York",zone:"America/New_York",start:8,end:17,color:"#34d399"}
+    ];
+    const points=bars.map(bar=>({time:Math.floor(Number(bar.timestamp)>1e12?Number(bar.timestamp)/1000:Number(bar.timestamp))})).filter(p=>Number.isFinite(p.time)).sort((a,b)=>a.time-b.time);
+    const update=()=>{
+      const spacing=Math.max(2,Math.min(24,scale.options().barSpacing||8));
+      const bands=[];
+      for(const session of definitions){
+        let group=[];
+        const flush=()=>{
+          if(!group.length)return;
+          const first=group[0],last=group[group.length-1];
+          const x1=scale.timeToCoordinate(first.time),x2=scale.timeToCoordinate(last.time);
+          if(x1!==null&&x2!==null){
+            const left=Math.max(0,Math.min(x1,x2)-spacing/2);
+            const right=Math.min(host.current?.clientWidth||0,Math.max(x1,x2)+spacing/2);
+            if(right>left)bands.push({key:session.name+"-"+first.time,name:session.name,color:session.color,left,width:right-left});
+          }
+          group=[];
+        };
+        for(const point of points){
+          const parts=new Intl.DateTimeFormat("en-GB",{timeZone:session.zone,weekday:"short",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date(point.time*1000));
+          const get=type=>parts.find(part=>part.type===type)?.value||"";
+          const hour=Number(get("hour"));
+          const open=["Mon","Tue","Wed","Thu","Fri"].includes(get("weekday"))&&hour>=session.start&&hour<session.end;
+          if(open)group.push(point);else flush();
+        }
+        flush();
+      }
+      setSessionBands(bands);
+    };
+    update();
+    scale.subscribeVisibleLogicalRangeChange(update);
+    const observer=host.current&&typeof ResizeObserver!=="undefined"?new ResizeObserver(update):null;
+    if(observer&&host.current)observer.observe(host.current);
+    return ()=>{
+      scale.unsubscribeVisibleLogicalRangeChange(update);
+      observer?.disconnect();
+    };
+  },[chartReady,bars]);
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
@@ -897,25 +945,13 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     </div>
     {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · {indicatorSettings.rsiPeriod} · WILDER</span><span>{indicatorSettings.rsiUpper} / {indicatorSettings.rsiMiddle} / {indicatorSettings.rsiLower} reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
     {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · {indicatorSettings.macdFast} / {indicatorSettings.macdSlow} / {indicatorSettings.macdSignal}</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
-    <section aria-label="Forex market trading sessions" style={{border:"1px solid #263548",borderRadius:10,background:"#0b1420",padding:"9px 11px",display:"grid",gap:8}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-        <b style={{fontSize:10,letterSpacing:1.1,color:"#cbd5e1"}}>GLOBAL MARKET SESSIONS</b>
-        <span style={{fontSize:9,color:"#8292a5"}}>Live local clocks · DST adjusted automatically</span>
-      </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(4,minmax(0,1fr))",gap:6}}>
-        {marketSessions.map(session=><div key={session.name} style={{minWidth:0,border:"1px solid "+(session.active?session.color:"#263548"),background:session.active?"rgba(34,197,94,.07)":"#0a111b",borderRadius:8,padding:"8px 7px"}}>
-          <div style={{display:"flex",alignItems:"center",gap:5,minWidth:0}}>
-            <span style={{width:6,height:6,borderRadius:99,background:session.active?session.color:"#64748b",boxShadow:session.active?"0 0 8px "+session.color:"none",flex:"0 0 auto"}}/>
-            <b style={{fontSize:10,color:session.active?session.color:"#cbd5e1",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{session.name}</b>
-          </div>
-          <div style={{fontSize:15,fontWeight:850,color:"#f1f5f9",fontVariantNumeric:"tabular-nums",marginTop:5}}>{session.localTime}</div>
-          <div style={{fontSize:9,color:"#8493a6",marginTop:2}}>{session.hours} local</div>
-          <div style={{fontSize:9,fontWeight:800,color:session.active?"#6ee7b7":"#8995a5",marginTop:4}}>{session.active?"● OPEN":"○ CLOSED"}</div>
-        </div>)}
-      </div>
-    </section>
     <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
+      <div aria-label="Global market session zones" style={{position:"absolute",inset:"0 0 22px",pointerEvents:"none",zIndex:2,overflow:"hidden"}}>
+        {sessionBands.map(band=><div key={band.key} style={{position:"absolute",top:0,bottom:0,left:band.left,width:band.width,background:band.color+"12",borderLeft:"1px solid "+band.color+"38",borderRight:"1px solid "+band.color+"38"}}>
+          <span style={{position:"absolute",top:7,left:4,fontSize:9,fontWeight:800,letterSpacing:.25,color:band.color,background:"rgba(7,17,31,.62)",borderRadius:4,padding:"3px 5px",whiteSpace:"nowrap"}}>{band.name}</span>
+        </div>)}
+      </div>
       <DxbChartBrand/>
       {overlays.sr&&barsTimeframe===timeframe&&<div style={{position:"absolute",top:"50%",left:10,transform:"translateY(-50%)",zIndex:2,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:8,maxWidth:"min(72%,280px)",pointerEvents:"none"}}>
         {Number.isFinite(supportResistance.support)&&<span style={{background:"rgba(127,29,29,0.92)",border:"1px solid #ef4444",borderRadius:6,padding:"5px 8px",color:"#fff",fontSize:11,fontWeight:800}}>SUPPORT · {supportResistance.support.toFixed(pricePrecision)}</span>}
