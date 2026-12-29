@@ -8,6 +8,7 @@ from indicators import analyse, atr
 from position_monitor import evaluate_demo_exit, validate_position_levels
 from exness_market import exness_feed, ExnessAPIError
 from exness_signals import exness_signal_engine
+from signal_public import public_signal_payload
 from push_notifications import register_device, get_preferences, update_preferences, send_test_notification
 from backtest_admin import create_backtest_admin_router
 
@@ -698,7 +699,7 @@ def exness_market_quote(
     symbol: str = Query(min_length=1, max_length=40),
     authorization: str | None = Header(default=None)
 ):
-    require_member(authorization)
+    require_admin(authorization)
     try:
         return exness_feed.quote(symbol)
     except ExnessAPIError as exc:
@@ -913,7 +914,7 @@ def exness_market_candles(
     limit: int = Query(default=300, ge=60, le=1000),
     authorization: str | None = Header(default=None)
 ):
-    require_member(authorization)
+    require_admin(authorization)
     try:
         return exness_feed.candles(symbol, timeframe, limit)
     except ExnessAPIError as exc:
@@ -1030,7 +1031,7 @@ def _exness_scanner_status_payload() -> dict[str, Any]:
 
 @app.get("/v1/signals/exness-scanner-status")
 def exness_scanner_status(authorization: str | None = Header(default=None)):
-    require_member(authorization)
+    require_admin(authorization)
     return _exness_scanner_status_payload()
 
 # Persistent Exness-only signal feed.
@@ -1049,7 +1050,7 @@ def exness_signals_list(
         raise HTTPException(400, str(exc))
     except RuntimeError as exc:
         raise HTTPException(503, str(exc))
-    return {"items": items, "count": len(items), "limit": limit, "offset": offset,
+    return {"items": [public_signal_payload(item) for item in items], "count": len(items), "limit": limit, "offset": offset,
             "source": "DXB Exness signal engine"}
 
 
@@ -1115,7 +1116,7 @@ def exness_signal_detail(
         raise HTTPException(503, str(exc))
     if not item:
         raise HTTPException(404, "Signal not found")
-    return item
+    return public_signal_payload(item)
 
 
 @app.post("/v1/admin/signals/exness/scan")
