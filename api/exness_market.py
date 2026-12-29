@@ -430,8 +430,8 @@ class ExnessMarketFeed:
                     self._subscription_batch_active = False
                     remaining = sorted(self._desired_symbols - self._subscribed)
                     current_app = self._ws_app
-                if remaining and current_app is app and time.monotonic() >= self._ws_retry_after:
-                    self._queue_subscription_batches(app, remaining)
+                if remaining and current_app is not None and time.monotonic() >= self._ws_retry_after:
+                    self._queue_subscription_batches(current_app, remaining)
 
         threading.Thread(target=send_batches, name="exness-tick-batch-sender", daemon=True).start()
 
