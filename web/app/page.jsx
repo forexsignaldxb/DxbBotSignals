@@ -29,6 +29,13 @@ const instrumentCategories = ["All","Forex","Commodities","Metals","Precious Met
 const majorForexPairs = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","USDCAD","NZDUSD"]);
 const supportedInstrumentCategories = new Set(["Forex","Commodities","Metals","Precious Metals","Crypto","Stocks"]);
 
+function instrumentCategoryFor(value) {
+  const symbol=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(/^(XAU|GOLD|XAG|SILVER)/.test(symbol)) return "Precious Metals";
+  if(/^(BTC|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB|ETC)/.test(symbol)) return "Crypto";
+  return "Forex";
+}
+
 function canonicalInstrumentSymbol(value) {
   const raw=String(value||"").trim().toUpperCase().split(/[.#\s]/)[0].replace(/[\\/_-]/g,"");
   const aliases={GOLD:"XAUUSD",XAUUSD:"XAUUSD",SILVER:"XAGUSD",XAGUSD:"XAGUSD",};
@@ -37,7 +44,7 @@ function canonicalInstrumentSymbol(value) {
 
 function Chart({items=[]}) {
   const data=items.slice(-80);
-  if(!data.length) return <div style={{...panel,color:"#94a3b8"}}>No candles received yet. SiftingIO market data will appear when available.</div>;
+  if(!data.length) return <div style={{...panel,color:"#94a3b8"}}>No Exness candles received yet. Live market data will appear when available.</div>;
   const W=900,H=300,p=18,lo=Math.min(...data.map(x=>+x.low)),hi=Math.max(...data.map(x=>+x.high)),span=hi-lo||1;
   const y=v=>H-p-((+v-lo)/span)*(H-2*p),slot=(W-2*p)/data.length,bw=Math.max(2,slot*.55);
   return <div style={{...panel,overflowX:"auto"}}><svg viewBox={"0 0 "+W+" "+H} style={{width:"100%",minWidth:480,height:"auto"}}>
@@ -89,103 +96,6 @@ function MiniClip({kind,title,caption}) {
   </div>;
 }
 
-function BidAskPrices({api,token,instruments=[]}) {
-  const defaultSelection=["EURUSD","GBPUSD","USDJPY","XAUUSD","BTCUSD"];
-  const [selected,setSelected]=useState(defaultSelection);
-  const [quotes,setQuotes]=useState({});
-  const [errors,setErrors]=useState({});
-  const [loading,setLoading]=useState(false);
-  const [lastRefresh,setLastRefresh]=useState(null);
-  const [search,setSearch]=useState("");
-  const [category,setCategory]=useState("All");
-  const [refreshCycle,setRefreshCycle]=useState(0);
-  const [manageInstruments,setManageInstruments]=useState(false);
-  const selectedKey=selected.join(",");
-  const refreshQuotes=async(symbols)=>{
-    if(!api||!token||!symbols.length)return;
-    setLoading(true);
-    const nextErrors={};
-    await Promise.all(symbols.map(async code=>{
-      try{
-        const response=await fetch(api+"/v1/market/siftingio/quote?symbol="+encodeURIComponent(code),{headers:{Authorization:"Bearer "+token},cache:"no-store"});
-        const body=await response.json();
-        if(!response.ok)throw new Error(body.detail||"Quote unavailable");
-        if(!(Number(body.bid)>0&&Number(body.ask)>=Number(body.bid)))throw new Error("Invalid Bid / Ask quote");
-        setQuotes(previous=>({...previous,[code]:body}));
-      }catch(error){nextErrors[code]=error.message||"Quote unavailable";}
-    }));
-    setErrors(previous=>({...previous,...nextErrors}));
-    setLastRefresh(new Date());
-    setLoading(false);
-  };
-  useEffect(()=>{
-    if(!api||!token||!selectedKey)return;
-    const symbols=selectedKey.split(",");
-    refreshQuotes(symbols);
-    const timer=setInterval(()=>refreshQuotes(symbols),30*60*1000);
-    return()=>clearInterval(timer);
-  },[api,token,selectedKey,refreshCycle]);
-  const toggle=(code)=>{
-    setSelected(current=>{
-      if(current.includes(code))return current.filter(x=>x!==code);
-      if(current.length>=5)return current;
-      return [...current,code];
-    });
-  };
-  const filtered=instruments.filter(item=>(category==="All"||item.category===category)&&
-    ((item.symbol||"").toLowerCase().includes(search.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(search.trim().toLowerCase())));
-  const precision=code=>code==="XAUUSD"||code==="XAGUSD"?2:code.includes("JPY")?3:(/BTC|ETH/.test(code)?2:5);
-  const card={background:"linear-gradient(145deg,#111d2d,#0a1422)",border:"1px solid #2b4057",borderRadius:16,padding:16,minWidth:0};
-  const price=(code,key)=>quotes[code]?Number(quotes[code][key]).toFixed(precision(code)):"—";
-  return <section style={{display:"grid",gap:14}}>
-    <div style={card}>
-      <div style={{color:"#7dd3fc",fontSize:11,fontWeight:850,letterSpacing:2}}>LIVE MARKET QUOTES</div>
-      <h2 style={{fontSize:23,margin:"7px 0"}}>Bid / Ask Watchlist</h2>
-      <p style={{color:"#9aaabd",lineHeight:1.55,margin:"0 0 12px"}}>All {instruments.length} supported instruments are listed below. Choose up to five pairs to refresh automatically.</p>
-      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
-        <span style={{border:"1px solid #24543b",color:"#86efac",borderRadius:20,padding:"7px 10px",fontSize:12}}>{selected.length}/5 selected</span>
-        <span style={{color:"#9aaabd",fontSize:12}}>Auto-refresh: every 30 minutes</span>
-        <span style={{color:"#9aaabd",fontSize:12}}>{loading?"Updating quotes…":lastRefresh?"Last checked: "+lastRefresh.toLocaleTimeString():"Waiting for first quote"}</span>
-      </div>
-      <p style={{fontSize:11,color:"#94a3b8",lineHeight:1.5,margin:"12px 0 0"}}>To protect the SiftingIO free monthly request allowance, selected quotes refresh every 30 minutes. The backend shares a 30-minute quote cache. Prices are aggregated reference quotes, not executable broker prices.</p>
-    </div>
-    <div style={card}>
-      {selected.length>=5&&!manageInstruments&&<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
-        <div><b style={{color:"#e5edf7"}}>Your 5 monitored instruments</b><div style={{fontSize:11,color:"#8294a9",marginTop:4}}>The full instrument directory is hidden. Open management to replace a pair.</div></div>
-        <button type="button" onClick={()=>setManageInstruments(true)} style={{padding:"11px 15px",borderRadius:10,border:"1px solid #0ea5e9",background:"rgba(14,165,233,.14)",color:"#bae6fd",fontWeight:800,cursor:"pointer"}}>Manage / Replace pairs</button>
-      </div>}
-      {(selected.length<5||manageInstruments)&&<>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:10}}>
-        <b style={{color:"#e5edf7"}}>{selected.length>=5?"Replace monitored instruments":"Choose instruments"}</b>
-        {selected.length>=5&&<button type="button" onClick={()=>setManageInstruments(false)} style={{padding:"8px 12px",borderRadius:9,border:"1px solid #40536b",background:"#172538",color:"#cbd5e1",fontWeight:700,cursor:"pointer"}}>Hide instrument list</button>}
-      </div>
-      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(160px,1fr))",gap:10,marginBottom:12}}>
-        <label style={{fontSize:12,color:"#aab8c9"}}>Search instruments<input value={search} onChange={e=>setSearch(e.target.value)} placeholder="e.g. EURUSD" style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:9,border:"1px solid #33465c",background:"#081321",color:"#e5edf7"}}/></label>
-        <label style={{fontSize:12,color:"#aab8c9"}}>Category<select value={category} onChange={e=>setCategory(e.target.value)} style={{display:"block",width:"100%",marginTop:5,padding:10,borderRadius:9,border:"1px solid #33465c",background:"#081321",color:"#e5edf7"}}>{["All","Forex","Crypto","Precious Metals"].map(x=><option key={x}>{x}</option>)}</select></label>
-      </div>
-      <div style={{overflowX:"auto"}}>
-        <table style={{width:"100%",borderCollapse:"collapse",minWidth:540,fontSize:13}}>
-          <thead><tr style={{color:"#8fa3b9",textAlign:"left",borderBottom:"1px solid #33465c"}}>{["Select","Instrument","Bid","Ask","Spread","Quote status"].map(x=><th key={x} style={{padding:"10px 8px",fontWeight:750}}>{x}</th>)}</tr></thead>
-          <tbody>{filtered.map(item=>{
-            const code=item.symbol,chosen=selected.includes(code),quote=quotes[code],spread=quote?Number(quote.ask)-Number(quote.bid):null;
-            return <tr key={code} style={{borderBottom:"1px solid #223247",background:chosen?"rgba(14,165,233,.07)":"transparent"}}>
-              <td style={{padding:"11px 8px"}}><input aria-label={"Select "+code+" for automatic quotes"} type="checkbox" checked={chosen} disabled={!chosen&&selected.length>=5} onChange={()=>toggle(code)}/></td>
-              <td style={{padding:"11px 8px"}}><b style={{color:"#e5edf7"}}>{code}</b><div style={{color:"#8294a9",fontSize:11}}>{item.display_name!==code?item.display_name+" · ":""}{item.category}</div></td>
-              <td style={{padding:"11px 8px",fontVariantNumeric:"tabular-nums",color:quote?"#fb7185":"#64748b"}}>{chosen?price(code,"bid"):"—"}</td>
-              <td style={{padding:"11px 8px",fontVariantNumeric:"tabular-nums",color:quote?"#34d399":"#64748b"}}>{chosen?price(code,"ask"):"—"}</td>
-              <td style={{padding:"11px 8px",fontVariantNumeric:"tabular-nums"}}>{chosen&&spread!==null?spread.toFixed(precision(code)):"—"}</td>
-              <td style={{padding:"11px 8px",fontSize:11,color:!chosen?"#8294a9":quote?"#86efac":"#fbbf24"}}>{!chosen?"Not selected":quote?"Quote received":errors[code]||"Waiting for quote"}</td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
-      <p style={{fontSize:11,color:"#8294a9",marginBottom:0}}>Select up to five. To replace a pair, uncheck one selected instrument and choose another, then hide this list.</p>
-      </>}
-    </div>
-    {selected.length>0&&<div style={card}><b style={{fontSize:14}}>Selected quote details</b><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginTop:12}}>{selected.map(code=><div key={code} style={{padding:12,border:"1px solid #2b4057",borderRadius:11}}><b>{code}</b><div style={{color:"#fb7185",fontSize:12,marginTop:8}}>BID {price(code,"bid")}</div><div style={{color:"#34d399",fontSize:12,marginTop:4}}>ASK {price(code,"ask")}</div><div style={{color:"#facc15",fontSize:12,marginTop:4}}>SPREAD {quotes[code]?(Number(quotes[code].ask)-Number(quotes[code].bid)).toFixed(precision(code)):"—"}</div><div style={{color:"#8294a9",fontSize:10,marginTop:7}}>{quotes[code]?.updated_at?new Date(quotes[code].updated_at).toLocaleString():errors[code]||"Waiting for quote"}</div></div>)}</div></div>}
-  </section>;
-}
-
 export default function Home() {
   const [session,setSession]=useState(null),[profile,setProfile]=useState(null),[accountLoading,setAccountLoading]=useState(true);
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
@@ -193,7 +103,7 @@ export default function Home() {
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
   const [symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
-  const [siftingIOInstruments,setSiftingIOInstruments]=useState([]);
+  const [exnessInstruments,setExnessInstruments]=useState([]);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
   const [tab,setTab]=useState("market-watch"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
   const [exnessStatus,setExnessStatus]=useState(null),[exnessLoading,setExnessLoading]=useState(false),[exnessQuote,setExnessQuote]=useState(null),[exnessQuoteLoading,setExnessQuoteLoading]=useState(false);
@@ -393,16 +303,16 @@ export default function Home() {
     return()=>clearInterval(timer);
   },[subscription,profile?.role]);
   useEffect(()=>{
-    if(!API)return;
+    if(!API||profile?.role!=="admin"||!session?.access_token){setExnessInstruments([]);return;}
     let active=true;
-    fetch(API+"/v1/market/siftingio/instruments",{cache:"no-store"})
-      .then(response=>{if(!response.ok)throw new Error("SiftingIO instrument directory unavailable");return response.json();})
-      .then(body=>{if(active&&Array.isArray(body.items))setSiftingIOInstruments(body.items);})
-      .catch(error=>console.warn("Could not load SiftingIO instrument directory",error));
+    fetch(API+"/v1/market/exness/instruments",{headers:{Authorization:"Bearer "+session.access_token,Accept:"application/json"},cache:"no-store"})
+      .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Exness account instrument catalogue unavailable");return body;})
+      .then(body=>{if(active&&Array.isArray(body.instruments))setExnessInstruments(body.instruments.filter(item=>item.tradable===true).map(item=>({...item,category:instrumentCategoryFor(item.symbol),display_name:item.display_name||item.symbol,provider:"Exness"})));})
+      .catch(error=>{if(active)console.warn("Could not load Exness account instrument catalogue",error);});
     return()=>{active=false;};
-  },[]);
+  },[profile?.role,session?.access_token]);
   const chosen=plans.find(p=>p.id===selectedPlan);
-  const instrumentCatalog=siftingIOInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:false}));
+  const instrumentCatalog=exnessInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:true}));
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&((item.symbol||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())));
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
@@ -518,7 +428,7 @@ export default function Home() {
         <section style={panel}><h2 style={title}>Find a trading pair</h2><p style={muted}>Browse every supported forex pair, cryptocurrency pair, gold and silver instrument. Select a symbol to open its chart.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10}}><label style={muted}>Category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search pairs<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="e.g. EURUSD, BTCUSD, XAUUSD"/></label></div></section>
         {visibleInstrumentGroups.length?visibleInstrumentGroups.map(group=><section key={group.category} style={panel}><h3 style={{fontSize:16,margin:"0 0 12px",color:"#7dd3fc"}}>{group.category} <span style={muted}>({group.items.length})</span></h3><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(125px,1fr))",gap:8}}>{group.items.map(item=><button type="button" key={item.symbol} onClick={()=>{setSymbol(item.symbol);setTab("charts");setMobileNavOpen(false);}} style={{minHeight:48,padding:"10px 9px",border:"1px solid #2b4058",borderRadius:10,background:symbol===item.symbol?"#12334b":"#0a1524",color:symbol===item.symbol?"#7dd3fc":"#dbeafe",fontWeight:800,fontSize:13}}>{item.symbol}</button>)}</div></section>):<section style={panel}><p style={muted}>No supported pairs match your search.</p></section>}
       </section>}
-      {tab==="prices"&&<BidAskPrices api={API} token={session.access_token} instruments={siftingIOInstruments}/>}
+      {tab==="prices"&&<MarketWatch api={API} token={session.access_token}/>}
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
       {tab==="charts"&&<section style={{display:"grid",gap:14}}><div style={panel}><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(165px,1fr))",gap:12,alignItems:"end"}}><label style={muted}>Instrument category<select style={input} value={instrumentCategory} onChange={e=>setInstrumentCategory(e.target.value)}>{instrumentCategories.map(x=><option key={x}>{x}</option>)}</select></label><label style={muted}>Search instruments<input style={input} value={instrumentSearch} onChange={e=>setInstrumentSearch(e.target.value)} placeholder="Search symbol e.g. EURUSD"/></label><label style={muted}>Instrument<select style={input} value={symbol} onChange={e=>setSymbol(e.target.value)}>{visibleInstrumentGroups.map(group=><optgroup key={group.category} label={group.category}>{group.items.map(x=><option key={x.symbol} value={x.symbol}>{x.symbol}{x.display_name&&x.display_name!==x.symbol?" · "+x.display_name:""}{" · EXNESS LIVE"}{x.category==="Forex"?(x.liquidityPreferred?" · HIGH ACTIVITY":" · LOW ACTIVITY"):""}</option>)}</optgroup>)}</select></label><label style={muted}>Timeframe<select style={input} value={timeframe} onChange={e=>setTimeframe(e.target.value)}>{timeframes.map(x=><option key={x}>{x}</option>)}</select></label></div><div style={{...muted,marginTop:10}}>All charts use Exness live market data for supported instruments. The MT5 bridge is not required for chart market data.</div></div><div style={panel}><div style={muted}>{symbol} · {timeframe} · INDEPENDENT LIVE CHART</div><MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/></div></section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
@@ -539,7 +449,7 @@ export default function Home() {
           {timeframeHealth.completed_at&&<div style={muted}>Completed: {new Date(timeframeHealth.completed_at).toLocaleString()} · Duration: {timeframeHealth.duration_seconds}s</div>}
         </div>}
       </section>
-      <div style={{borderTop:"1px solid #26384d",paddingTop:12,...muted}}>SiftingIO and Exness provide market data independently of MT5. Exness is not shown to members by this diagnostic panel.</div></section>}
+      <div style={{borderTop:"1px solid #26384d",paddingTop:12,...muted}}>Exness is the only configured live market-data provider. Market data is read-only and no broker orders are placed.</div></section>}
           <p style={{...muted,marginTop:24}}>Private owner workspace · Tick volume is broker-provided activity, not exchange-wide traded volume · Live signal publication is analytical only · Automatic broker trade execution remains disabled.</p>
     </>}
   </main>;
