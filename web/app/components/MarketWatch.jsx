@@ -99,6 +99,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
       </div>
     </div>
     {error && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>{error}</div>}
+    {snapshot?.websocket_error && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Exness tick stream: {snapshot.websocket_error}</div>}
     {catalogueError && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Account catalogue: {catalogueError}</div>}
     {snapshot && !snapshot.connected && <div style={{...card,borderColor:"#854d0e",color:"#fbbf24"}}>Exness price feed is not connected: {snapshot.message || snapshot.status || "Waiting for account access."} The account instrument list may still be available.</div>}
     <div style={card}>
