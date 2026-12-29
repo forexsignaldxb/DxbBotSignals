@@ -258,13 +258,13 @@ class ExnessScopeTests(unittest.TestCase):
             ExnessMarketFeed._subscription_batch_plan(
                 {"limit": 25, "window_seconds": 1.0, "burst": 100}
             ),
-            (25, 1.0),
+            (1, 0.05),
         )
         self.assertEqual(
             ExnessMarketFeed._subscription_batch_plan(
                 {"limit": 2, "window_seconds": 10.0, "burst": 10}
             ),
-            (2, 10.0),
+            (1, 5.01),
         )
         self.assertTrue(ExnessMarketFeed._is_ws_rate_limit_error({
             "code": 3015, "error_message": "REQUEST_RATE_LIMIT"
@@ -298,11 +298,13 @@ class ExnessScopeTests(unittest.TestCase):
             feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
             send_batches = thread_factory.call_args.kwargs["target"]
             send_batches()
-        app.send.assert_called_once()
-        payload = json.loads(app.send.call_args.args[0])
-        self.assertEqual(payload["subscribe"]["event"], "ticks")
-        self.assertEqual(payload["subscribe"]["instruments"], ["EURUSD", "US500", "WTI"])
-        self.assertTrue(payload["subscribe"]["send-last-ticks-on-subscribe"])
+        self.assertEqual(app.send.call_count, 3)
+        payloads = [json.loads(call.args[0]) for call in app.send.call_args_list]
+        self.assertEqual(
+            [payload["subscribe"]["instruments"] for payload in payloads],
+            [["EURUSD"], ["US500"], ["WTI"]],
+        )
+        self.assertTrue(all(payload["subscribe"]["send-last-ticks-on-subscribe"] for payload in payloads))
         self.assertEqual(feed._subscribed, {"EURUSD", "US500", "WTI"})
 
     def test_118_instruments_are_split_into_25_symbol_batches(self):
@@ -317,12 +319,33 @@ class ExnessScopeTests(unittest.TestCase):
             feed._queue_subscription_batches(app, symbols)
             send_batches = thread_factory.call_args.kwargs["target"]
             send_batches()
-        self.assertEqual(app.send.call_count, 5)
+        self.assertEqual(app.send.call_count, 118)
         sent = [json.loads(call.args[0])["subscribe"]["instruments"] for call in app.send.call_args_list]
-        self.assertEqual([len(batch) for batch in sent], [25, 25, 25, 25, 18])
-        self.assertEqual(sleep.call_count, 4)
-        self.assertEqual(sleep.call_args.args[0], 1.0)
+        self.assertTrue(all(len(batch) == 1 for batch in sent))
+        self.assertEqual([batch[0] for batch in sent], sorted(symbols))
+        self.assertEqual(sleep.call_count, 117)
+        self.assertAlmostEqual(sleep.call_args.args[0], 0.05)
         self.assertEqual(len(feed._subscribed), 118)
+
+    def test_unavailable_symbol_is_removed_from_cached_catalogue(self):
+        feed = ExnessMarketFeed()
+        feed._instrument_catalogue = {
+            "instruments": [
+                {"symbol": "EURUSD", "market_data_supported": True},
+                {"symbol": "US500", "market_data_supported": True},
+            ],
+            "market_data_supported_count": 2,
+            "market_data_instruments": ["EURUSD", "US500"],
+        }
+        feed._desired_symbols.update(["EURUSD", "US500"])
+        feed._subscribed.update(["EURUSD", "US500"])
+        feed._mark_symbol_unavailable("US500", "MARKET_INSTRUMENT_NOT_FOUND")
+        self.assertEqual(feed._rejected_symbols, {"US500"})
+        self.assertEqual(feed._desired_symbols, {"EURUSD"})
+        self.assertEqual(feed._subscribed, {"EURUSD"})
+        self.assertEqual(feed._instrument_catalogue["market_data_supported_count"], 1)
+        self.assertEqual(feed._instrument_catalogue["market_data_instruments"], ["EURUSD"])
+        self.assertFalse(feed._instrument_catalogue["instruments"][1]["market_data_supported"])
 
     def test_crypto_is_open_24_7_including_weekends(self):
         saturday = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
