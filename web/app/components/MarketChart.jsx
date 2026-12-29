@@ -225,6 +225,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const host=useRef(null), chart=useRef(null), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
+  const renderedBarsTimeRef=useRef(null);
   barsRef.current=bars;
   const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
   const rsiHost=useRef(null),macdHost=useRef(null),indicatorCharts=useRef({rsi:null,macd:null}),[indicatorChartsReady,setIndicatorChartsReady]=useState(0);
@@ -419,6 +420,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         }
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
+    setBars([]);setBarsTimeframe(null);setStatus("Loading "+symbol+" candles from Exness…");
     load(); timer=setInterval(load,60000);
     return ()=>{alive=false;if(timer)clearInterval(timer);};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
@@ -438,6 +440,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     };
     async function startChart(){
       try {
+        renderedBarsTimeRef.current=null;
         library=await import("lightweight-charts");
         
         if(!alive || !host.current) return;
@@ -527,10 +530,30 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const data=bars.map(k=>({time:toTime(k.timestamp),open:k.open,high:k.high,low:k.low,close:k.close}))
       .filter(k=>[k.time,k.open,k.high,k.low,k.close].every(Number.isFinite))
       .sort((a,b)=>a.time-b.time);
-    candles.setData(data);
-    const closeData=data.map(k=>({time:k.time,value:k.close}));lineSeries.setData(closeData);areaSeries.setData(closeData);barSeries.setData(data);
+    const closeData=data.map(k=>({time:k.time,value:k.close}));
+    const volumeData=bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time);
+    if(renderedBarsTimeRef.current===null){
+      if(data.length){
+        candles.setData(data);lineSeries.setData(closeData);areaSeries.setData(closeData);barSeries.setData(data);volume.setData(volumeData);
+        renderedBarsTimeRef.current=data[data.length-1].time;
+      }
+    }else{
+      for(let i=0;i<data.length;i++){
+        const point=data[i];
+        if(point.time<=renderedBarsTimeRef.current)continue;
+        // A live tick owns the active candle. Do not replace it with a slower
+        // historical snapshot during the periodic refresh.
+        if(liveCandleRef.current&&point.time<=liveCandleRef.current.time){
+          renderedBarsTimeRef.current=point.time;
+          continue;
+        }
+        candles.update(point);lineSeries.update({time:point.time,value:point.close});areaSeries.update({time:point.time,value:point.close});barSeries.update(point);
+        const vol=volumeData.find(item=>item.time===point.time);
+        if(vol)volume.update(vol);
+        renderedBarsTimeRef.current=point.time;
+      }
+    }
     candles.applyOptions({visible:chartType==="candles"});lineSeries.applyOptions({visible:chartType==="line"});areaSeries.applyOptions({visible:chartType==="area"});barSeries.applyOptions({visible:chartType==="bars"});
-    volume.setData(bars.map(k=>({time:toTime(k.timestamp),value:Math.max(0,Number(k.volume)||0),color:k.close>=k.open?"rgba(34,197,94,0.42)":"rgba(239,68,68,0.42)"})).filter(k=>Number.isFinite(k.time)).sort((a,b)=>a.time-b.time));
     state.lines.forEach(line=>{try{instance.removeSeries(line);}catch(e){}});
     state.lines=[];
     state.priceLines.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
