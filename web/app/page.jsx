@@ -31,7 +31,8 @@ const majorForexPairs = new Set(["EURUSD","GBPUSD","USDJPY","USDCHF","AUDUSD","U
 const supportedInstrumentCategories = new Set(["Forex","Commodities","Metals","Precious Metals","Crypto","Indices","Energies"]);
 
 function instrumentCategoryFor(value) {
-  const symbol=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/[MCRZ]$/,"");
+  const rawSymbol=String(value||"").toUpperCase().replace(/[^A-Z0-9]/g,"");
+  const symbol=rawSymbol.length>6?rawSymbol.replace(/[MCRZ]$/,""):rawSymbol;
   if(/^(XAU|GOLD|XAG|SILVER)/.test(symbol)) return "Precious Metals";
   if(/^(BTC|ETH|XRP|SOL|ADA|DOGE|LTC|BCH|DOT|AVAX|LINK|BNB|ETC|NEAR|ATOM|UNI|APT|FIL|ICP|SUI|TON|SHIB|TRX|XLM)/.test(symbol)) return "Crypto";
   if(/^(US30|US500|USTEC|NAS100|SPX500|UK100|DE30|DE40|GER40|FRA40|FR40|JP225|HK50|AUS200|EU50|STOXX50|CH20|ES35|IT40|SA40|DXY)/.test(symbol)) return "Indices";
