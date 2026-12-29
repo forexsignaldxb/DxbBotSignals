@@ -215,6 +215,12 @@ class ExnessScopeTests(unittest.TestCase):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD.pro"))
         self.assertFalse(ExnessMarketFeed.supported_symbol("AAPL"))
 
+    def test_websocket_200_ack_is_success_not_an_api_error(self):
+        self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": 200, "id": "sub-1"}))
+        self.assertTrue(ExnessMarketFeed._is_success_ws_ack({"code": "200"}))
+        self.assertFalse(ExnessMarketFeed._is_success_ws_ack({"code": 4001, "error_message": "trade disabled"}))
+        self.assertFalse(ExnessMarketFeed._is_success_ws_ack({"code": 200, "error_message": "explicit error"}))
+
     def test_tick_watchlist_subscribes_all_supported_symbols_in_one_operation(self):
         feed = ExnessMarketFeed()
         thread = Mock()
