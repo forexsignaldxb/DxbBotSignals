@@ -164,6 +164,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [selectedCandle,setSelectedCandle]=useState(null);
   const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
   const [drawingTool,setDrawingTool]=useState("cursor"),[drawings,setDrawings]=useState([]),[drawingDraft,setDrawingDraft]=useState(null),[measurement,setMeasurement]=useState(null);
+  const drawingToolRef=useRef("cursor"),drawingDraftRef=useRef(null);
+  drawingToolRef.current=drawingTool;drawingDraftRef.current=drawingDraft;
   // Keep chart indicator selections on this browser across refreshes and logout/login.
   // Hydrate before saving so the defaults never overwrite a user's saved choices.
   useEffect(()=>{
@@ -329,10 +331,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           if(!param?.time)return;
           const candle=param.seriesData?.get(candles);
           if(candle){const timestamp=typeof param.time==="number"?param.time*1000:Date.UTC(param.time.year,param.time.month-1,param.time.day);setSelectedCandle({timestamp,open:Number(candle.open),high:Number(candle.high),low:Number(candle.low),close:Number(candle.close)});}
-          if(drawingTool!=="cursor"&&param.point){const price=candles.coordinateToPrice(param.point.y),time=instance.timeScale().coordinateToTime(param.point.x);if(!Number.isFinite(price)||!time)return;const point={time,price};
-            if(drawingTool==="horizontal"){setDrawings(items=>[...items,{id:Date.now(),type:"horizontal",price}]);setDrawingTool("cursor");}
-            else if(drawingTool==="trend"){if(!drawingDraft)setDrawingDraft(point);else{setDrawings(items=>[...items,{id:Date.now(),type:"trend",from:drawingDraft,to:point}]);setDrawingDraft(null);setDrawingTool("cursor");}}
-            else if(drawingTool==="measure"){if(!drawingDraft){setDrawingDraft(point);setMeasurement(null);}else{const diff=price-drawingDraft.price;setMeasurement({difference:diff,percent:drawingDraft.price?diff/drawingDraft.price*100:0});setDrawingDraft(null);setDrawingTool("cursor");}}
+          if(drawingToolRef.current!=="cursor"&&param.point){const price=candles.coordinateToPrice(param.point.y),time=instance.timeScale().coordinateToTime(param.point.x);if(!Number.isFinite(price)||!time)return;const point={time,price};
+            if(drawingToolRef.current==="horizontal"){setDrawings(items=>[...items,{id:Date.now(),type:"horizontal",price}]);setDrawingTool("cursor");}
+            else if(drawingToolRef.current==="trend"){if(!drawingDraftRef.current)setDrawingDraft(point);else{setDrawings(items=>[...items,{id:Date.now(),type:"trend",from:drawingDraftRef.current,to:point}]);setDrawingDraft(null);setDrawingTool("cursor");}}
+            else if(drawingToolRef.current==="measure"){if(!drawingDraftRef.current){setDrawingDraft(point);setMeasurement(null);}else{const diff=price-drawingDraftRef.current.price;setMeasurement({difference:diff,percent:drawingDraftRef.current.price?diff/drawingDraftRef.current.price*100:0});setDrawingDraft(null);setDrawingTool("cursor");}}
           }
         });
         setChartReady(true);
@@ -520,7 +522,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     addLiveLine(bid,"BID","#ef4444",0,true);
     addLiveLine(ask,"ASK","#3b82f6",0,true);
     return ()=>{};
-  },[brokerQuote,manualPositions,symbol,chartReady]);
+  },[brokerQuote,symbol,chartReady]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
