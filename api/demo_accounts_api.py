@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, Callable
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException
@@ -18,7 +19,7 @@ from pydantic import BaseModel, Field
 
 
 class DemoAccountReload(BaseModel):
-    target_balance: float = Field(gt=0, le=5000)
+    target_balance: Decimal = Field(gt=0, le=5000, max_digits=14, decimal_places=2)
 
 
 class DemoAccountSelection(BaseModel):
