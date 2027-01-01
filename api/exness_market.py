@@ -555,9 +555,10 @@ class ExnessMarketFeed:
                     result.append(symbol)
             return sorted(result, key=str.upper)
 
-        if force_refresh:
-            with self._lock:
-                self._rejected_symbols.clear()
+        # Keep provider-confirmed unsupported symbols excluded across forced
+        # catalogue refreshes. Otherwise each health scan resubscribes invalid
+        # aliases and repeats MARKET_INSTRUMENT_NOT_FOUND. A service restart
+        # naturally clears this process-local cache and permits a fresh retry.
         all_instruments = fetch_list(False)
         tradable_instruments = fetch_list(True)
         tradable = {item.upper() for item in tradable_instruments}
