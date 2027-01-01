@@ -472,8 +472,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         if(alive)setDailyBars(current);
       } catch(e) { if(alive)setDailyBars([]); }
     }
-    loadDaily(); const timer=setInterval(loadDaily,60000);
-    return()=>{alive=false;clearInterval(timer);};
+    loadDaily();
+    return()=>{alive=false;};
   },[api,token,symbol,previewOnly]);
   useEffect(()=>{
     let alive=true,timer=null;
@@ -547,8 +547,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
     setBars([]);setBarsTimeframe(null);setStatus("Loading "+symbol+" candles from Exness…");
-    load(); timer=setInterval(load,60000);
-    return ()=>{alive=false;if(timer)clearInterval(timer);};
+    load();
+    return ()=>{alive=false;};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
     autoFollowRef.current=true;
