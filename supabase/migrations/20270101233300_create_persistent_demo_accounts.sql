@@ -15,6 +15,7 @@ create table if not exists public.demo_accounts (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     closed_at timestamptz,
+    constraint demo_accounts_id_user_unique unique (id, user_id),
     constraint demo_accounts_closed_at_check check (
         (status = 'closed' and closed_at is not null) or
         (status = 'active' and closed_at is null)
@@ -66,8 +67,9 @@ for each row execute function public.enforce_demo_account_limit();
 
 create table if not exists public.demo_account_ledger (
     id uuid primary key default gen_random_uuid(),
-    account_id uuid not null references public.demo_accounts(id) on delete restrict,
+    account_id uuid not null,
     user_id uuid not null references auth.users(id) on delete restrict,
+    foreign key (account_id, user_id) references public.demo_accounts(id, user_id) on delete restrict,
     entry_type text not null check (entry_type in
         ('initial_funding','reload','realized_pnl','correction')),
     amount numeric(14,2) not null check (amount <> 0),
@@ -105,8 +107,9 @@ for each row execute function public.record_demo_account_initial_funding();
 
 create table if not exists public.demo_trades (
     id uuid primary key default gen_random_uuid(),
-    account_id uuid not null references public.demo_accounts(id) on delete restrict,
+    account_id uuid not null,
     user_id uuid not null references auth.users(id) on delete restrict,
+    foreign key (account_id, user_id) references public.demo_accounts(id, user_id) on delete restrict,
     idempotency_key text not null unique,
     source text not null check (source in ('market_watch','signal','manual')),
     symbol text not null check (symbol ~ '^[A-Z0-9_.-]{2,32}$'),
@@ -143,8 +146,9 @@ create index if not exists demo_trades_user_time_idx
 -- UTC day snapshot supports a deterministic 10% daily-loss gate. The API must
 -- calculate realized plus floating P&L from trusted server-side trade records.
 create table if not exists public.demo_daily_risk (
-    account_id uuid not null references public.demo_accounts(id) on delete restrict,
+    account_id uuid not null,
     user_id uuid not null references auth.users(id) on delete restrict,
+    foreign key (account_id, user_id) references public.demo_accounts(id, user_id) on delete restrict,
     utc_day date not null,
     opening_equity numeric(14,2) not null check (opening_equity > 0),
     realized_pnl numeric(14,2) not null default 0,
