@@ -837,7 +837,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     liveQuotePriceLines.current=[];
     const addLiveLine=(price,title,color)=>{
       if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push({series:priceSeries,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:0,lineWidth:2,axisLabelVisible:true})});
+      liveQuotePriceLines.current.push({series:priceSeries,title,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:0,lineWidth:2,axisLabelVisible:true})});
     };
     addLiveLine(Number(brokerQuote?.bid),"BID","#ef4444");
     addLiveLine(Number(brokerQuote?.ask),"ASK","#3b82f6");
@@ -847,7 +847,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const bid=Number(brokerQuote?.bid),ask=Number(brokerQuote?.ask);
     if(!(bid>0&&ask>=bid))return;
     liveQuotePriceLines.current.forEach(item=>{
-      const isBid=item.line.options?.().title==="BID";
+      const isBid=item.title==="BID";
       item.line.applyOptions({price:isBid?bid:ask});
     });
   },[brokerQuote]);
