@@ -12,6 +12,7 @@ from signal_public import public_signal_payload
 from push_notifications import register_device, get_preferences, update_preferences, send_test_notification
 from backtest_admin import create_backtest_admin_router
 from demo_accounts_api import create_demo_accounts_router
+from exness_instrument_specs import create_exness_specs_router
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -1362,3 +1363,4 @@ def _backtest_symbol_supported(symbol: str) -> bool:
 
 app.include_router(create_backtest_admin_router(require_admin, exness_feed, _backtest_symbol_supported))
 app.include_router(create_demo_accounts_router(require_member))
+app.include_router(create_exness_specs_router(require_member))
