@@ -52,7 +52,8 @@ export default function MarketWatch({api,token,onOpenChart}) {
       finally { if (active) setLoading(false); }
     }
     loadStatus();
-    const timer = setInterval(loadStatus, 15000);
+    // Exness quotes arrive on the backend WebSocket; refresh the browser snapshot once per second.
+    const timer = setInterval(loadStatus, 1000);
     return () => { active = false; clearInterval(timer); };
   },[api,token]);
   useEffect(() => {
@@ -96,7 +97,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount: "—"} supported live-feed instruments</span>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>{hasCatalogue?tradableCount:"—"} shown</span>
-        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Prices refresh · 15 seconds</span>
+        <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Live Exness ticks · 1-second display sync</span>
         <span style={{...muted,border:"1px solid #334155",borderRadius:20,padding:"6px 10px"}}>Catalogue refresh · 5 minutes</span>
       </div>
     </div>
@@ -123,7 +124,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
     </div>
     <div style={{...card,borderColor:"#34465d"}}>
       <b style={{fontSize:13}}>Instrument coverage and prices</b>
-      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes from your Exness account instrument endpoint and is filtered to instruments supported by the Trading API market-data scope (forex, metals, energies, indices and supported crypto). The API restricts stocks. All eligible instruments are subscribed together to the Exness tick stream; Bid/Ask appears only after a real tick arrives. A row is marked LIVE only while its last tick is no more than 15 seconds old.</p>
+      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes from your Exness account instrument endpoint and is filtered to instruments supported by the Trading API market-data scope (forex, metals, energies, indices and supported crypto). The API restricts stocks. All eligible instruments are subscribed together to the Exness tick stream; Bid/Ask appears only after a real tick arrives. The backend receives Exness ticks over its persistent WebSocket stream; the page syncs the latest tick snapshot once per second. A row is marked LIVE only while its last tick is no more than 15 seconds old, so an inactive or closed market is not presented as actively ticking.</p>
     </div>
   </section>;
 }
