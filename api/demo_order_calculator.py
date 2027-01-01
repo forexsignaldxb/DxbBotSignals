@@ -89,6 +89,11 @@ def calculate_demo_order_preview(
     if (side == "BUY" and stop >= price) or (side == "SELL" and stop <= price):
         raise DemoOrderCalculationError("Stop-loss must be below entry for BUY and above entry for SELL.")
 
+    risk_cap = _positive(max_risk_percent, "Maximum risk percent")
+    rr_floor = _positive(minimum_risk_reward, "Minimum risk/reward")
+    if risk_cap > Decimal("5"):
+        raise DemoOrderCalculationError("Per-trade risk cannot exceed the 5% platform limit.")
+
     tp = _positive(take_profit, "Take-profit price") if take_profit is not None else None
     risk_distance = abs(price - stop)
     reward_ratio = None
@@ -99,10 +104,6 @@ def calculate_demo_order_preview(
         if reward_ratio < rr_floor:
             raise DemoOrderCalculationError("Take-profit does not meet the minimum 1:1.3 risk/reward ratio.")
 
-    risk_cap = _positive(max_risk_percent, "Maximum risk percent")
-    rr_floor = _positive(minimum_risk_reward, "Minimum risk/reward")
-    if risk_cap > Decimal("5"):
-        raise DemoOrderCalculationError("Per-trade risk cannot exceed the 5% platform limit.")
     if maximum < minimum or (minimum / step) != (minimum / step).to_integral_value():
         raise DemoOrderCalculationError("Broker volume limits or step are inconsistent.")
     budget = (equity * risk_cap / Decimal("100")).quantize(Decimal("0.01"))
