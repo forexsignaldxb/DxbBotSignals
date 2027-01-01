@@ -120,6 +120,80 @@ function detectLiquidityZones(bars) {
   return zones.sort((a,b)=>Math.abs(a.distance)-Math.abs(b.distance)).slice(0,10);
 }
 
+function detectPriceAction(bars) {
+  if (!Array.isArray(bars) || bars.length < 22) return {patterns:[],gaps:[],activity:null};
+  const patterns=[];
+  const last=bars[bars.length-1], prev=bars[bars.length-2];
+  const body=Math.abs(last.close-last.open), range=Math.max(last.high-last.low,Number.EPSILON);
+  const upper=last.high-Math.max(last.open,last.close), lower=Math.min(last.open,last.close)-last.low;
+  const smallBody=body/range<=0.35;
+  if(smallBody && lower>=Math.max(body*2,range*0.45) && upper<=range*0.22)
+    patterns.push({name:"Hammer",direction:"Bullish reversal candidate",detail:"Long lower wick with a compact body; confirmation from the next candle is preferred.",time:last.timestamp});
+  if(smallBody && upper>=Math.max(body*2,range*0.45) && lower<=range*0.22)
+    patterns.push({name:"Inverted Hammer",direction:"Bullish reversal candidate",detail:"Long upper wick after a decline is needed for stronger context; await confirmation.",time:last.timestamp});
+  const prevBull=prev.close>prev.open,prevBear=prev.close<prev.open;
+  const bull=last.close>last.open && prevBear && last.open<=prev.close && last.close>=prev.open;
+  const bear=last.close<last.open && prevBull && last.open>=prev.close && last.close<=prev.open;
+  if(bull)patterns.push({name:"Bullish Engulfing",direction:"Bullish reversal",detail:"Latest bullish real body engulfs the prior bearish real body.",time:last.timestamp});
+  if(bear)patterns.push({name:"Bearish Engulfing",direction:"Bearish reversal",detail:"Latest bearish real body engulfs the prior bullish real body.",time:last.timestamp});
+  const gaps=[];
+  const start=Math.max(2,bars.length-120);
+  for(let i=start;i<bars.length;i++){
+    const first=bars[i-2],middle=bars[i-1],third=bars[i];
+    let lowerBound,upperBound,direction;
+    if(third.low>first.high){lowerBound=first.high;upperBound=third.low;direction="Bullish";}
+    else if(third.high<first.low){lowerBound=third.high;upperBound=first.low;direction="Bearish";}
+    else continue;
+    const later=bars.slice(i+1);
+    const filled=direction==="Bullish"?later.some(c=>c.low<=lowerBound):later.some(c=>c.high>=upperBound);
+    if(!filled)gaps.push({direction,low:lowerBound,high:upperBound,time:third.timestamp,formationIndex:i});
+  }
+  const sample=bars.slice(-21,-1).map(c=>Number(c.volume)||0);
+  const avg=sample.reduce((sum,v)=>sum+v,0)/Math.max(1,sample.length);
+  const latestVolume=Number(last.volume)||0;
+  const activity=avg>0?{elevated:latestVolume>=avg*1.5,latest:latestVolume,average:avg,ratio:latestVolume/avg}:null;
+  const liquidity=detectLiquidityZones(bars).filter(z=>!z.swept);
+  const confluence=gaps.map(gap=>{
+    const midpoint=(gap.low+gap.high)/2;
+    const nearby=liquidity.filter(zone=>Math.abs(zone.price-midpoint)<=Math.max((gap.high-gap.low)*3,Math.abs(midpoint)*0.001)).sort((a,b)=>Math.abs(a.price-midpoint)-Math.abs(b.price-midpoint))[0]||null;
+    return {...gap,nearbyLiquidity:nearby,highActivity:!!activity?.elevated};
+  });
+  return {patterns,gaps:confluence.slice(-8).reverse(),activity};
+}
+
+function PriceActionPanel({bars,symbol,timeframe}) {
+  const analysis=useMemo(()=>detectPriceAction(bars),[bars]);
+  const fmt=value=>Number(value).toLocaleString(undefined,{maximumFractionDigits:symbol.includes("JPY")?3: symbol.includes("BTC")||symbol.includes("ETH")?2:5});
+  const ready=bars.length>=22;
+  return <section style={{background:"#0d1724",border:"1px solid #34465a",borderRadius:11,padding:12,display:"grid",gap:10}}>
+    <div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}>
+      <b style={{fontSize:13,color:"#e8d49e"}}>LIVE PRICE ACTION DETECTOR</b>
+      <span style={{fontSize:10,color:"#94a3b8"}}>{symbol} · {timeframe} · {ready?"CANDLE DATA":"WAITING FOR HISTORY"}</span>
+    </div>
+    {!ready?<p style={{fontSize:12,color:"#94a3b8",margin:0}}>At least 22 candles are required to evaluate patterns and compare tick volume.</p>:<>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:8}}>
+        {analysis.patterns.length?analysis.patterns.map((pattern,index)=><div key={pattern.name+index} style={{padding:10,borderRadius:8,border:"1px solid "+(pattern.direction.startsWith("Bullish")?"#166534":"#7f1d1d"),background:pattern.direction.startsWith("Bullish")?"rgba(6,78,59,.2)":"rgba(127,29,29,.18)"}}>
+          <b style={{fontSize:12,color:pattern.direction.startsWith("Bullish")?"#86efac":"#fda4af"}}>{pattern.name}</b>
+          <div style={{fontSize:10,color:"#cbd5e1",marginTop:4}}>{pattern.direction}</div>
+          <p style={{fontSize:10,color:"#94a3b8",lineHeight:1.45,margin:"6px 0 0"}}>{pattern.detail}</p>
+        </div>):<div style={{padding:10,border:"1px solid #29394c",borderRadius:8,color:"#94a3b8",fontSize:11}}>No hammer or engulfing pattern detected on the latest candle.</div>}
+      </div>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center",fontSize:11}}>
+        <span style={{color:"#94a3b8"}}>TICK-VOLUME ACTIVITY:</span>
+        {analysis.activity?.elevated?<b style={{color:"#fbbf24"}}>HIGH · {analysis.activity.ratio.toFixed(1)}× 20-candle average</b>:<b style={{color:"#a5b4c7"}}>{analysis.activity?"Normal / not elevated":"Unavailable"}</b>}
+      </div>
+      <div style={{display:"grid",gap:7}}>
+        <b style={{fontSize:11,color:"#cbd5e1"}}>UNFILLED FAIR VALUE GAPS · {analysis.gaps.length}</b>
+        {analysis.gaps.length?analysis.gaps.map((gap,index)=><div key={gap.time+"-"+index} style={{display:"flex",justifyContent:"space-between",gap:10,flexWrap:"wrap",padding:9,borderRadius:8,background:"#101e2d",border:"1px solid "+(gap.direction==="Bullish"?"#166534":"#7f1d1d")}}>
+          <div><b style={{fontSize:11,color:gap.direction==="Bullish"?"#86efac":"#fda4af"}}>{gap.direction} FVG</b><div style={{fontSize:10,color:"#cbd5e1",marginTop:3}}>{fmt(gap.low)} – {fmt(gap.high)}</div></div>
+          <div style={{textAlign:"right",fontSize:10,color:gap.nearbyLiquidity?"#fbbf24":"#94a3b8"}}>{gap.nearbyLiquidity?"LIQUIDITY NEARBY · "+gap.nearbyLiquidity.type:"No nearby detected liquidity level"}<div style={{marginTop:3,color:gap.highActivity?"#fbbf24":"#94a3b8"}}>{gap.highActivity?"Elevated tick volume at latest candle":"Tick volume not elevated"}</div></div>
+        </div>):<div style={{fontSize:11,color:"#94a3b8"}}>No unfilled three-candle imbalance detected in the recent 120-candle window.</div>}
+      </div>
+      <small style={{fontSize:10,lineHeight:1.5,color:"#71849a"}}>Patterns are candle-shape detections, not trade signals. FVGs use a three-candle wick gap and are removed when later price action fills them. Nearby liquidity is estimated from prior highs/lows; tick volume is broker activity, not order-book depth or verified institutional liquidity.</small>
+    </>}
+  </section>;
+}
+
 function LiquidityZones({bars,symbol}) {
   const zones=detectLiquidityZones(bars).filter(z=>!z.swept);
   const last=bars[bars.length-1];
@@ -1018,6 +1092,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     </div>
     <div style={{fontSize:12,color:"#94a3b8"}}>{status} · Exness is the live chart-data source. The MT5 bridge is optional and is used only for personal account information.</div>
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
+    <PriceActionPanel bars={barsTimeframe===timeframe?bars:[]} symbol={symbol} timeframe={timeframe}/>
     <LiquidityZones bars={bars} symbol={symbol}/>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>

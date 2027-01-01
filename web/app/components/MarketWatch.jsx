@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-const CATEGORIES = ["All", "Forex", "Metals", "Energies", "Indices", "Crypto", "Other"];
+const CATEGORIES = ["All", "Forex", "Crypto", "Metals", "Commodities"];
 const FIAT = new Set(["USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD","CNY","CNH","HKD","SGD","AED","SAR","QAR","INR","MXN","ZAR","TRY","NOK","SEK","DKK","PLN","CZK","HUF","RUB","ILS","THB","KRW","TWD","BRL","CLP","COP","PEN","IDR","MYR","PHP","VND"]);
 const CRYPTO = ["BTC","XBT","ETH","XRP","SOL","ADA","DOGE","LTC","BCH","DOT","AVAX","LINK","XLM","TRX","BNB","TON","SHIB","ETC","NEAR","ATOM","UNI","APT","FIL","ICP","SUI"];
 const INDEX_PREFIXES = ["US30","US500","USTEC","NAS100","SPX500","UK100","DE30","DE40","GER40","FRA40","FR40","JP225","HK50","AUS200","EU50","STOXX50","CH20","ES35","IT40","SA40","DXY"];
@@ -13,8 +13,8 @@ function categoryFor(value) {
   const symbol = rawSymbol.length > 6 ? rawSymbol.replace(/[MCRZ]$/, "") : rawSymbol;
   if (/^(XAU|XAG)(USD|EUR|GBP|AUD|CHF|JPY|CAD|NZD)/.test(symbol) || /^(GOLD|SILVER)/.test(symbol)) return "Metals";
   if (CRYPTO.some(base => ["USDT","USD","EUR","GBP","BTC","ETH"].some(quote => symbol.startsWith(base + quote)))) return "Crypto";
-  if (/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(symbol)) return "Energies";
-  if (INDEX_PREFIXES.some(prefix => symbol.startsWith(prefix))) return "Indices";
+  if (/^(USOIL|UKOIL|XNG|NATGAS|BRENT|WTI|NGAS|GAS)/.test(symbol)) return "Commodities";
+  if (INDEX_PREFIXES.some(prefix => symbol.startsWith(prefix))) return "Other";
   for (const base of FIAT) {
     for (const quote of FIAT) {
       if (base !== quote && symbol.startsWith(base + quote)) return "Forex";
@@ -78,20 +78,36 @@ export default function MarketWatch({api,token,onOpenChart}) {
     for (const item of snapshot?.quotes || []) map.set(String(item.symbol || "").toUpperCase(), item);
     return map;
   },[snapshot]);
-  const rows = useMemo(() => (catalogue?.instruments || []).filter(item => item.tradable === true && item.market_data_supported === true).map(item => {
+  const rows = useMemo(() => (catalogue?.instruments || []).filter(item => item.tradable === true && item.market_data_supported === true && ["Forex","Crypto","Metals","Commodities"].includes(categoryFor(item.symbol))).map(item => {
     const symbol = String(item.symbol || "");
     const quote = quoteMap.get(symbol.toUpperCase()) || null;
     return {...item,category:categoryFor(symbol),quote};
   }),[catalogue,quoteMap]);
   const filtered = rows.filter(item => (category === "All" || item.category === category) &&
     (item.symbol.toLowerCase().includes(search.trim().toLowerCase()) || item.category.toLowerCase().includes(search.trim().toLowerCase())));
-  const grouped = CATEGORIES.slice(1).map(name => ({name,items:filtered.filter(item => item.category === name)})).filter(group => group.items.length);
+  const priority = {
+    Forex: ["EURUSD", "USDJPY"],
+    Crypto: ["BTCUSD", "ETHUSD", "SOLUSD"],
+    Metals: ["XAUUSD", "GOLD", "XAGUSD", "SILVER"],
+    Commodities: ["USOIL", "UKOIL", "BRENT", "WTI", "XNG", "NATGAS"]
+  };
+  const grouped = CATEGORIES.slice(1).map(name => {
+    const items = filtered.filter(item => item.category === name);
+    items.sort((a, b) => {
+      const rank = priority[name] || [];
+      const clean = value => String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[MCRZ]$/, "");
+      const ai = rank.indexOf(clean(a.symbol));
+      const bi = rank.indexOf(clean(b.symbol));
+      return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi) || a.symbol.localeCompare(b.symbol);
+    });
+    return {name, items};
+  }).filter(group => group.items.length);
   const tradableCount = rows.length;
   const hasCatalogue = Boolean(catalogue);
   return <section style={{display:"grid",gap:14}}>
     <div style={card}>
       <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
-        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>Only Exness-tradable instruments supported by the read-only market-data API are shown. Original broker symbols and suffixes are preserved; restricted stock symbols are excluded.</p></div>
+        <div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>EXNESS · ACCOUNT CATALOGUE</div><h2 style={{fontSize:24,margin:"7px 0"}}>Market Watch</h2><p style={{...muted,lineHeight:1.6,margin:0}}>Only Exness-tradable instruments supported by the read-only market-data API are shown. Browse Forex, Crypto, Metals and Commodities; major instruments are prioritized at the top of each category. Original broker symbols and suffixes are preserved; restricted stock symbols are excluded.</p></div>
         <div style={{border:"1px solid "+(snapshot?.connected?"#24543b":"#854d0e"),borderRadius:12,padding:"10px 14px",minWidth:110}}><div style={muted}>Price feed</div><b style={{color:snapshot?.connected?"#86efac":"#fbbf24"}}>{snapshot?.connected?(snapshot.websocket||"CONNECTED").toUpperCase()+" · "+(snapshot.fresh_quotes??0)+"/"+(snapshot.desired_subscription_count??snapshot.subscribed_count??0)+" LIVE":"WAITING"}</b></div>
       </div>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:14}}>
@@ -123,8 +139,8 @@ export default function MarketWatch({api,token,onOpenChart}) {
       </div> : <p style={muted}>{hasCatalogue?"No account instruments match this filter.":catalogueLoading?"Loading account instruments…":"No verified Exness account catalogue is available yet. Check the Trading API connection and read-only permissions."}</p>}
     </div>
     <div style={{...card,borderColor:"#34465d"}}>
-      <b style={{fontSize:13}}>Instrument coverage and prices</b>
-      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes from your Exness account instrument endpoint and is filtered to instruments supported by the Trading API market-data scope (forex, metals, energies, indices and supported crypto). The API restricts stocks. All eligible instruments are subscribed together to the Exness tick stream; Bid/Ask appears only after a real tick arrives. The backend receives Exness ticks over its persistent WebSocket stream; the page syncs the latest tick snapshot once per second. A row is marked LIVE only while its last tick is no more than 15 seconds old, so an inactive or closed market is not presented as actively ticking.</p>
+      <b style={{fontSize:13}}>Category ordering and prices</b>
+      <p style={{...muted,lineHeight:1.6,marginBottom:0}}>The list comes from your Exness account instrument endpoint and is filtered to instruments supported by the Trading API market-data scope (forex, metals, commodities and supported crypto). The API restricts stocks. All eligible instruments are subscribed together to the Exness tick stream; Bid/Ask appears only after a real tick arrives. The backend receives Exness ticks over its persistent WebSocket stream; the page syncs the latest tick snapshot once per second. A row is marked LIVE only while its last tick is no more than 15 seconds old, so an inactive or closed market is not presented as actively ticking.</p>
     </div>
   </section>;
 }
