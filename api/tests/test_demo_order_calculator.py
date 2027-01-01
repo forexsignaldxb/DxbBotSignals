@@ -43,11 +43,15 @@ class DemoOrderCalculatorTests(unittest.TestCase):
 
     def test_rejects_minimum_lot_over_risk_budget(self):
         with self.assertRaises(DemoOrderCalculationError):
-            self.preview(stop_loss="1.0900")
+            self.preview(stop_loss="0.8000")
 
     def test_rejects_insufficient_margin(self):
         with self.assertRaises(DemoOrderCalculationError):
             self.preview(free_margin="99")
+
+    def test_rejects_client_attempt_to_raise_risk_cap(self):
+        with self.assertRaises(DemoOrderCalculationError):
+            self.preview(max_risk_percent=Decimal("5.01"))
 
     def test_rejects_invalid_volume_spec(self):
         bad = TrustedInstrumentSpec(**{**self.spec.__dict__, "volume_step": Decimal("0")})
