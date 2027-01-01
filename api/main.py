@@ -655,6 +655,38 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
         counts[state] = counts.get(state, 0) + 1
         bucket = by_timeframe.setdefault(row["timeframe"], {})
         bucket[state] = bucket.get(state, 0) + 1
+    # Capture live tick freshness for the same complete catalogue after the
+    # candle sweep. A weekend/closed market is not counted as a missing tick.
+    quote_health: dict[str, Any] = {"status": "unavailable"}
+    try:
+        feed_status = exness_feed.status()
+        quote_rows = feed_status.get("quotes", [])
+        quote_by_symbol = {str(row.get("symbol", "")).upper(): row
+                           for row in quote_rows if isinstance(row, dict)}
+        quote_states: dict[str, int] = {}
+        for symbol in symbols:
+            session = exness_feed.market_session(symbol, datetime.now(timezone.utc))
+            row = quote_by_symbol.get(symbol, {})
+            state = ("market_closed" if session == "CLOSED_WEEKEND" else
+                     "fresh" if row.get("fresh_within_15_seconds") else
+                     "stale" if row.get("has_quote") else "missing")
+            quote_states[state] = quote_states.get(state, 0) + 1
+        quote_health = {
+            "status": "completed",
+            "status_counts": quote_states,
+            "fresh_symbols": sorted(symbol for symbol in symbols
+                                    if quote_by_symbol.get(symbol, {}).get("fresh_within_15_seconds")),
+            "stale_symbols": sorted(symbol for symbol in symbols
+                                    if quote_by_symbol.get(symbol, {}).get("has_quote")
+                                    and not quote_by_symbol.get(symbol, {}).get("fresh_within_15_seconds")),
+            "missing_symbols": sorted(symbol for symbol in symbols
+                                      if not quote_by_symbol.get(symbol, {}).get("has_quote")
+                                      and exness_feed.market_session(symbol, datetime.now(timezone.utc)) != "CLOSED_WEEKEND"),
+            "checked_at": feed_status.get("checked_at"),
+        }
+    except Exception as exc:
+        quote_health = {"status": "error", "reason": type(exc).__name__}
+
     finished = datetime.now(timezone.utc)
     with EXNESS_TIMEFRAME_HEALTH_LOCK:
         if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
@@ -662,6 +694,8 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
                 "status": "completed", "completed_at": finished.isoformat(),
                 "results": results, "summary": {
                     **catalogue_summary,
+                    "quote_health": quote_health,
+                    "instrument_specifications": "Not exposed by the current Exness market-data adapter; contract specifications must be verified separately before position sizing.",
                     "symbols_checked": len(symbols), "timeframes_checked": len(timeframes),
                     "pairs_checked": len(results), "status_counts": counts,
                     "by_timeframe": by_timeframe,
