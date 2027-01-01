@@ -1006,8 +1006,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         style={{position:"absolute",right:0,top:0,bottom:22,width:58,zIndex:5,touchAction:"none",background:"transparent",cursor:"ns-resize"}}
       />}
       <div aria-label="Global market session zones" style={{position:"absolute",inset:"0 0 22px",pointerEvents:"none",zIndex:2,overflow:"hidden"}}>
-        {sessionBands.map(band=><div key={band.key} style={{position:"absolute",top:0,bottom:0,left:band.left,width:band.width,background:band.color+"12",borderLeft:"1px solid "+band.color+"38",borderRight:"1px solid "+band.color+"38"}}>
-          <span style={{position:"absolute",top:7,left:4,fontSize:9,fontWeight:800,letterSpacing:.25,color:band.color,background:"rgba(7,17,31,.62)",borderRadius:4,padding:"3px 5px",whiteSpace:"nowrap"}}>{band.name}</span>
+        {sessionBands.map((band,index)=><div key={band.key} style={{position:"absolute",top:0,bottom:0,left:band.left,width:band.width,background:band.color+"12",borderLeft:"1px solid "+band.color+"38",borderRight:"1px solid "+band.color+"38"}}>
+          {sessionBands.findIndex(item=>item.name===band.name)===index&&<span style={{position:"absolute",top:7,left:4,fontSize:9,fontWeight:800,letterSpacing:.25,color:band.color,background:"rgba(7,17,31,.62)",borderRadius:4,padding:"3px 5px",whiteSpace:"nowrap"}}>{band.name}</span>}
         </div>)}
       </div>
       <DxbChartBrand/>
