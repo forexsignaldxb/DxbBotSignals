@@ -38,6 +38,18 @@ as $$
 declare
     active_count integer;
 begin
+    if tg_op = 'INSERT' and new.balance <> 2000.00 then
+        raise exception 'New demo accounts must start with a $2,000.00 balance'
+            using errcode = '23514';
+    end if;
+    if tg_op = 'UPDATE' and new.user_id is distinct from old.user_id then
+        raise exception 'Demo account ownership cannot be changed'
+            using errcode = '23514';
+    end if;
+    if tg_op = 'UPDATE' and old.status = 'closed' and new.status <> 'closed' then
+        raise exception 'Closed demo accounts cannot be reactivated'
+            using errcode = '23514';
+    end if;
     perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 7701));
     if new.status = 'active' then
         if tg_op = 'INSERT' then
