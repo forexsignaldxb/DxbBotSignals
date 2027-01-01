@@ -111,6 +111,14 @@ begin
     end if;
 
     ledger_key := 'reload:' || p_account_id::text || ':' || p_idempotency_key;
+    select * into account_row
+    from public.demo_accounts
+    where id = p_account_id and user_id = p_user_id
+    for update;
+    if not found then
+        raise exception 'Demo account not found' using errcode = 'P0002';
+    end if;
+
     select * into prior from public.demo_account_ledger
     where idempotency_key = ledger_key;
     if found then
@@ -119,19 +127,10 @@ begin
             raise exception 'Idempotency key was already used with different reload details'
                 using errcode = '23505';
         end if;
-        select * into account_row from public.demo_accounts
-        where id = p_account_id and user_id = p_user_id;
-        if not found then
-            raise exception 'Demo account not found' using errcode = 'P0002';
-        end if;
         return account_row;
     end if;
 
-    select * into account_row
-    from public.demo_accounts
-    where id = p_account_id and user_id = p_user_id
-    for update;
-    if not found or account_row.status <> 'active' then
+    if account_row.status <> 'active' then
         raise exception 'Active demo account not found' using errcode = 'P0002';
     end if;
     if p_target_balance <= account_row.balance then
@@ -201,6 +200,10 @@ begin
         order by created_at, account_number
         limit 1
         for update;
+        update public.demo_accounts
+        set is_default = false, updated_at = now()
+        where id = p_account_id;
+
         if replacement_id is not null then
             update public.demo_accounts
             set is_default = true, updated_at = now()
