@@ -378,6 +378,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const now=Date.now();
     if(now-lastScaleTapRef.current<320){
       state.candles.priceScale().setAutoScale(true);
+      touchPriceScaleRef.current=null;
       lastScaleTapRef.current=0;
       return;
     }
@@ -387,12 +388,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     if(!range||!Number.isFinite(range.from)||!Number.isFinite(range.to)||range.to<=range.from){
       const source=barsRef.current.slice(-100);
       if(!source.length)return;
-      const low=Math.min(...source.map(bar=>Number(bar.low)).filter(Number.isFinite));
-      const high=Math.max(...source.map(bar=>Number(bar.high)).filter(Number.isFinite));
+      const values=source.flatMap(bar=>[Number(bar.low),Number(bar.high)]).filter(Number.isFinite);
+      const low=Math.min(...values),high=Math.max(...values);
       if(!Number.isFinite(low)||!Number.isFinite(high)||high<=low)return;
       const pad=(high-low)*0.08||Math.abs(high)*0.0005||0.00001;
       range={from:low-pad,to:high+pad};
     }
+    // A manual price-axis drag must not be pulled back by the live-follow loop.
+    autoFollowRef.current=false;
+    setAutoFollow(false);
+    if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
     scale.setAutoScale(false);
     touchPriceScaleRef.current={pointerId:event.pointerId,startY:event.clientY,range:{from:range.from,to:range.to},scale};
     event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -402,10 +407,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     if(!drag||drag.pointerId!==event.pointerId)return;
     event.preventDefault();
     const height=Math.max(180,host.current?.clientHeight||420);
-    const factor=Math.max(0.12,Math.min(8,Math.exp((event.clientY-drag.startY)/height*2.4)));
-    const center=(drag.range.from+drag.range.to)/2;
-    const half=(drag.range.to-drag.range.from)*factor/2;
-    drag.scale.setVisibleRange({from:center-half,to:center+half});
+    const shift=(event.clientY-drag.startY)/height*(drag.range.to-drag.range.from);
+    drag.scale.setVisibleRange({from:drag.range.from+shift,to:drag.range.to+shift});
   };
   const handlePriceScaleTouchEnd=(event)=>{
     if(touchPriceScaleRef.current?.pointerId!==event.pointerId)return;
@@ -511,7 +514,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         }
         if(alive){
           const fresh={...body,bid,ask,contract_size:0,received_at:Date.now()};
-          setBrokerQuote(fresh);
+          // Avoid rerendering the chart when Exness repeats an unchanged quote.
+          setBrokerQuote(current=>current&&current.bid===bid&&current.ask===ask?current:fresh);
           setPriceStatus("Live Exness ticks · candle updating");
           onQuoteChange(fresh,"");
         }
@@ -831,16 +835,22 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     const priceSeries=chartType==="line"?state.lineSeries:chartType==="area"?state.areaSeries:chartType==="bars"?state.barSeries:state.candles;
     liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
     liveQuotePriceLines.current=[];
-    if(!brokerQuote)return;
-    const addLiveLine=(price,title,color,style=0,axisLabelVisible=false)=>{
+    const addLiveLine=(price,title,color)=>{
       if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push({series:priceSeries,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:style,lineWidth:2,axisLabelVisible})});
+      liveQuotePriceLines.current.push({series:priceSeries,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:0,lineWidth:2,axisLabelVisible:true})});
     };
-    const bid=Number(brokerQuote.bid),ask=Number(brokerQuote.ask);
-    addLiveLine(bid,"BID","#ef4444",0,true);
-    addLiveLine(ask,"ASK","#3b82f6",0,true);
-    return ()=>{};
-  },[brokerQuote,symbol,chartReady,chartType]);
+    addLiveLine(Number(brokerQuote?.bid),"BID","#ef4444");
+    addLiveLine(Number(brokerQuote?.ask),"ASK","#3b82f6");
+    return ()=>{liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});liveQuotePriceLines.current=[];};
+  },[symbol,chartReady,chartType]);
+  useEffect(()=>{
+    const bid=Number(brokerQuote?.bid),ask=Number(brokerQuote?.ask);
+    if(!(bid>0&&ask>=bid))return;
+    liveQuotePriceLines.current.forEach(item=>{
+      const isBid=item.line.options?.().title==="BID";
+      item.line.applyOptions({price:isBid?bid:ask});
+    });
+  },[brokerQuote]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
