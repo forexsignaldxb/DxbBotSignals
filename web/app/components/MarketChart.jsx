@@ -210,7 +210,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   useEffect(()=>{
     const update=()=>{
       const elapsed=Date.now()-wallpaperCycleStartedAt.current;
-      setWallpaperVisible(elapsed>=300000 && elapsed%300000<30000);
+      setWallpaperVisible(elapsed%900000<300000);
     };
     update();
     const timer=setInterval(update,500);
