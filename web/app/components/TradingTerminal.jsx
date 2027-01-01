@@ -15,6 +15,9 @@ export default function TradingTerminal({api,token,instruments=[]}) {
   const [view,setView]=useState("terminal");
   const [symbol,setSymbol]=useState(instruments[0]?.symbol||"XAUUSD");
   const [timeframe,setTimeframe]=useState("M15");
+  const [chartCount,setChartCount]=useState(4);
+  const [activeChartIndex,setActiveChartIndex]=useState(0);
+  const [chartSlots,setChartSlots]=useState(()=>[["XAUUSD","M15"],["EURUSD","M15"],["GBPUSD","H1"],["BTCUSD","H4"]].map(([symbol,timeframe])=>({symbol,timeframe})));
   const [search,setSearch]=useState("");
   const [category,setCategory]=useState("All");
   const [quote,setQuote]=useState(null);
@@ -26,16 +29,29 @@ export default function TradingTerminal({api,token,instruments=[]}) {
   const quotePrecision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")||selected?.category==="Indices"||selected?.category==="Energies"?2:5);
   const filtered=useMemo(()=>instruments.filter(x=>(category==="All"||x.category===category)&&((x.symbol||"").toLowerCase().includes(search.toLowerCase())||(x.display_name||"").toLowerCase().includes(search.toLowerCase()))),[instruments,category,search]);
   const categories=useMemo(()=>["All",...new Set(instruments.map(x=>x.category).filter(Boolean))],[instruments]);
-  const handleQuoteChange=useCallback((data,error)=>{
+  const handleQuoteChange=useCallback((index,data,error)=>{
+    if(index!==activeChartIndex)return;
     if(data){setQuote(data);setQuoteError("");setLastRefresh(new Date());}
     else if(error)setQuoteError(error);
-  },[]);
-  const selectSymbol=useCallback(next=>{
-    setSymbol(next);setQuote(null);setQuoteError("Waiting for a fresh Exness quote…");setLastRefresh(null);
-  },[]);
+  },[activeChartIndex]);
+  const selectSymbol=useCallback((next,index=activeChartIndex)=>{
+    setChartSlots(current=>current.map((slot,i)=>i===index?{...slot,symbol:next}:slot));
+    if(index===activeChartIndex){setSymbol(next);setQuote(null);setQuoteError("Waiting for a fresh Exness quote…");setLastRefresh(null);}
+  },[activeChartIndex]);
+  const selectChart=index=>{
+    setActiveChartIndex(index);
+    const slot=chartSlots[index];
+    if(slot){setSymbol(slot.symbol);setTimeframe(slot.timeframe);setQuote(null);setQuoteError("Waiting for a fresh Exness quote…");setLastRefresh(null);}
+  };
+  const updateChartTimeframe=(index,next)=>{
+    setChartSlots(current=>current.map((slot,i)=>i===index?{...slot,timeframe:next}:slot));
+    if(index===activeChartIndex)setTimeframe(next);
+  };
 
   useEffect(()=>{
-    if(instruments.length&&!instruments.some(x=>x.symbol===symbol))setSymbol(instruments[0].symbol);
+    if(!instruments.length)return;
+    setChartSlots(current=>current.map((slot,index)=>instruments.some(item=>item.symbol===slot.symbol)?slot:{...slot,symbol:instruments[index]?.symbol||instruments[0].symbol}));
+    if(!instruments.some(item=>item.symbol===symbol))setSymbol(instruments[0].symbol);
   },[instruments,symbol]);
 
   useEffect(()=>{
@@ -128,7 +144,7 @@ export default function TradingTerminal({api,token,instruments=[]}) {
 
     {view==="terminal"&&<div className="terminal-grid">
       <aside className="terminal-card"><div className="terminal-card-title">MARKET WATCH <span style={{color:C.green}}>LIVE</span></div><input className="terminal-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search instruments"/><select className="terminal-select" value={category} onChange={e=>setCategory(e.target.value)} style={{marginTop:7}}>{categories.map(x=><option key={x}>{x}</option>)}</select><div className="terminal-list">{filtered.slice(0,80).map(x=><button type="button" key={x.symbol} className={"terminal-market"+(x.symbol===symbol?" active":"")} onClick={()=>selectSymbol(x.symbol)}><span><b>{x.symbol}</b><small>{x.display_name||x.category}</small></span><small>EX</small></button>)}</div><p className="terminal-note">{filtered.length} tradable instruments · Exness</p></aside>
-      <section className="terminal-card"><div className="terminal-chart-head"><div><div className="terminal-kicker">ACTIVE INSTRUMENT</div><h2>{symbol}</h2><p>{selected?.display_name||selected?.category||"Exness"} · Read-only market data</p></div></div><div className="terminal-price-grid"><div className="terminal-price"><span>BID</span><b style={{color:"#f18b91"}}>{quote?Number(quote.bid).toFixed(quotePrecision):"—"}</b></div><div className="terminal-price"><span>ASK</span><b style={{color:"#62dca7"}}>{quote?Number(quote.ask).toFixed(quotePrecision):"—"}</b></div></div>{quoteError&&<p className="terminal-note">{quoteError}</p>}<MarketChart api={api} token={token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instruments} onSymbolChange={selectSymbol} onQuoteChange={handleQuoteChange}/></section>
+      <section className="terminal-card"><div className="multi-chart-toolbar"><div><div className="terminal-kicker">MULTI-CHART WORKSPACE</div><b style={{fontSize:13,color:"#e9edf2"}}>Monitor up to four markets simultaneously</b><p className="terminal-note" style={{marginTop:3}}>Each chart has independent symbol, timeframe, indicators and drawing controls.</p></div><div className="multi-chart-count" aria-label="Number of visible charts">{[1,2,3,4].map(count=><button type="button" key={count} className={chartCount===count?"active":""} aria-pressed={chartCount===count} onClick={()=>setChartCount(count)}>{count} {count===1?"CHART":"CHARTS"}</button>)}</div></div><div className="multi-chart-grid" style={{gridTemplateColumns:chartCount===1?"minmax(0,1fr)":"repeat(2,minmax(0,1fr))"}}>{chartSlots.slice(0,chartCount).map((slot,index)=>{const item=instruments.find(x=>x.symbol===slot.symbol);return <section key={index} className={"multi-chart-panel"+(activeChartIndex===index?" active":"")} onFocusCapture={()=>{if(activeChartIndex!==index)selectChart(index);}}><div className="multi-chart-panel-head"><div><div className="multi-chart-title">CHART {index+1} · {slot.symbol}</div><div className="multi-chart-active">{activeChartIndex===index?"ACTIVE · QUOTE SUMMARY":"INDEPENDENT CHART"}</div></div><button type="button" className={activeChartIndex===index?"active":""} onClick={()=>selectChart(index)}>{activeChartIndex===index?"SELECTED":"SELECT CHART"}</button></div><MarketChart api={api} token={token} symbol={slot.symbol} feedSymbol={slot.symbol} timeframe={slot.timeframe} onTimeframeChange={next=>updateChartTimeframe(index,next)} instruments={instruments} onSymbolChange={next=>selectSymbol(next,index)} onQuoteChange={(data,error)=>handleQuoteChange(index,data,error)} compact/></section>;})}</div></section>
       <aside className="terminal-inspector" style={{display:"grid",gap:8}}><section className="terminal-card"><div className="terminal-card-title">MARKET DETAILS</div><div className="terminal-price"><span>INSTRUMENT</span><b>{symbol}</b></div><div className="terminal-price" style={{marginTop:7}}><span>CATEGORY</span><b style={{fontSize:13}}>{selected?.category||"—"}</b></div><div className="terminal-price" style={{marginTop:7}}><span>SPREAD</span><b>{quote?Number(quote.ask-quote.bid).toFixed(quotePrecision):"—"}</b></div></section><section className="terminal-card"><div className="terminal-card-title">WORKSPACE SHORTCUTS</div><button className="terminal-tool" onClick={()=>setView("positions")}>Positions & trade history ↗</button><button className="terminal-tool" onClick={()=>setView("signals")}>Live signals ↗</button><button className="terminal-tool" onClick={()=>setView("markets")}>Full market watch ↗</button><button className="terminal-tool" onClick={()=>setView("calculator")}>Position calculator ↗</button></section><section className="terminal-card"><div className="terminal-card-title">EXECUTION STATUS</div><b style={{color:C.green,fontSize:12}}>BROKER ORDERS DISABLED</b><p className="terminal-note">This terminal displays Exness market data and records manually entered positions only. It does not place trades.</p></section></aside>
     </div>}
 

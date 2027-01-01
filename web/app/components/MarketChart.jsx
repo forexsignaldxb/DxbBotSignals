@@ -200,7 +200,7 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
   return {macd,signal,histogram};
 }
 
-export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=NOOP_QUOTE_CHANGE,previewOnly=false}) {
+export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=NOOP_QUOTE_CHANGE,previewOnly=false,compact=false}) {
   const marketSymbol=feedSymbol||symbol;
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
@@ -472,8 +472,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         if(alive)setDailyBars(current);
       } catch(e) { if(alive)setDailyBars([]); }
     }
-    loadDaily(); const timer=setInterval(loadDaily,60000);
-    return()=>{alive=false;clearInterval(timer);};
+    loadDaily();
+    return()=>{alive=false;};
   },[api,token,symbol,previewOnly]);
   useEffect(()=>{
     let alive=true,timer=null;
@@ -547,8 +547,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       } catch(e) { if(alive) setStatus("Exness chart unavailable · "+e.message); }
     }
     setBars([]);setBarsTimeframe(null);setStatus("Loading "+symbol+" candles from Exness…");
-    load(); timer=setInterval(load,60000);
-    return ()=>{alive=false;if(timer)clearInterval(timer);};
+    load();
+    return ()=>{alive=false;};
   },[api,token,symbol,feedSymbol,timeframe,previewOnly]);
   useEffect(()=>{
     autoFollowRef.current=true;
@@ -991,7 +991,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     </div>
     {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · {indicatorSettings.rsiPeriod} · WILDER</span><span>{indicatorSettings.rsiUpper} / {indicatorSettings.rsiMiddle} / {indicatorSettings.rsiLower} reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
     {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · {indicatorSettings.macdFast} / {indicatorSettings.macdSlow} / {indicatorSettings.macdSignal}</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
-    <div style={{position:"relative",height:expanded?"min(76vh,900px)":isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
+    <div style={{position:"relative",height:expanded?"min(76vh,900px)":compact?(isMobile?"min(42vh,360px)":"min(38vh,390px)"):isMobile?"min(68vh,680px)":"min(62vh,620px)",minHeight:expanded?420:compact?250:isMobile?420:360,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}>
       <div style={{position:"absolute",inset:0}} ref={host}/>
       {isMobile&&<div
         aria-label="Drag vertically to zoom the price scale; double tap to reset"
