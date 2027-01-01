@@ -102,7 +102,8 @@ def retrieve_historical_candles(
             symbol=actual_symbol,
             timeframe=actual_timeframe,
             price_basis=price_basis,
-            as_of=now_utc,
+            # normalize_candles accepts Unix timestamps, not datetime objects.
+            as_of=now_utc.timestamp(),
         )
     except CandleDataError as exc:
         raise HistoricalDataError("candle_validation_failed:" + str(exc)) from None
