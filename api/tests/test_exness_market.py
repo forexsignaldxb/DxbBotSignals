@@ -217,7 +217,8 @@ class ExnessRejectedSymbolCacheTests(unittest.TestCase):
                  patch.object(feed, "_get_json", side_effect=[
                      {"instruments": ["EURUSD", "USTEC_X100"]},
                      {"instruments": ["EURUSD", "USTEC_X100"]},
-                 ]), patch.object(feed, "_start_streams") as subscribe:
+                 ]), patch.object(feed, "market_session", return_value="EXPECTED_OPEN"), \
+                patch.object(feed, "_start_streams") as subscribe:
                 result = feed.instrument_catalogue(force_refresh=True)
 
         self.assertIn("USTEC_X100", feed._rejected_symbols)
