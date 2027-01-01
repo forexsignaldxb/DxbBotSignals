@@ -7,7 +7,9 @@ const muted = { color: "#94a3b8", fontSize: 12 };
 const money = value => Number.isFinite(Number(value)) ? Number(value).toFixed(6).replace(/0+$/, "").replace(/\\.$/, "") : "—";
 
 export default function ExnessSignalFeed({ api, token }) {
-  const [items, setItems] = useState([]);
+  const [activeItems, setActiveItems] = useState([]);
+  const [historyItems, setHistoryItems] = useState([]);
+  const [view, setView] = useState("active");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [scanner, setScanner] = useState(null);
@@ -15,13 +17,23 @@ export default function ExnessSignalFeed({ api, token }) {
   const refresh = useCallback(async () => {
     if (!api || !token) { setError("The API connection is not configured."); setLoading(false); return; }
     try {
-      const response = await fetch(api + "/v1/signals/exness?limit=50", {
-        headers: { Authorization: "Bearer " + token, Accept: "application/json" },
-        cache: "no-store"
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.detail || "Could not load live signals.");
-      setItems(Array.isArray(body.items) ? body.items : []);
+      const headers = { Authorization: "Bearer " + token, Accept: "application/json" };
+      const request = async status => {
+        const response = await fetch(api + "/v1/signals/exness?status=" + status + "&limit=100", {
+          headers, cache: "no-store"
+        });
+        const body = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(body.detail || "Could not load signals.");
+        return Array.isArray(body.items) ? body.items : [];
+      };
+      const [active, ...closedGroups] = await Promise.all([
+        request("ACTIVE"),
+        ...["TP_HIT", "SL_HIT", "CLOSED", "CANCELLED", "EXPIRED"].map(request)
+      ]);
+      setActiveItems(active);
+      setHistoryItems(closedGroups.flat().sort((a, b) =>
+        new Date(b.closed_at || b.updated_at || b.created_at) - new Date(a.closed_at || a.updated_at || a.created_at)
+      ));
       const statusResponse = await fetch(api + "/v1/signals/exness-scanner-status", {
         headers: { Authorization: "Bearer " + token, Accept: "application/json" },
         cache: "no-store"
@@ -72,7 +84,11 @@ export default function ExnessSignalFeed({ api, token }) {
         <p style={{ ...muted, margin: "10px 0 0" }}>Weekend closure is estimated from the normal weekly session. Weekday holidays or missing broker ticks remain a quote/feed waiting status.</p>
       </div>}
     </div>
-    {loading ? <div style={panel}>Loading signals…</div> : items.length ? items.map(item => <article key={item.id} style={{ ...panel, display: "grid", gap: 13 }}>
+    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+      <button type="button" onClick={() => setView("active")} aria-pressed={view === "active"} style={{ background: view === "active" ? "#0ea5e9" : "#172538", color: view === "active" ? "#04111d" : "#cbd5e1", border: "1px solid #334155", borderRadius: 10, padding: "10px 14px", fontWeight: 800 }}>Active / Live ({activeItems.length})</button>
+      <button type="button" onClick={() => setView("history")} aria-pressed={view === "history"} style={{ background: view === "history" ? "#0ea5e9" : "#172538", color: view === "history" ? "#04111d" : "#cbd5e1", border: "1px solid #334155", borderRadius: 10, padding: "10px 14px", fontWeight: 800 }}>History ({historyItems.length})</button>
+    </div>
+    {loading ? <div style={panel}>Loading signals…</div> : (view === "active" ? activeItems : historyItems).length ? (view === "active" ? activeItems : historyItems).map(item => <article key={item.id} style={{ ...panel, display: "grid", gap: 13 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <div><strong style={{ fontSize: 18 }}>{item.symbol}</strong><span style={{ ...muted, marginLeft: 9 }}>{item.timeframe}</span></div>
         <strong style={{ color: item.direction === "BUY" ? "#34d399" : "#fb7185", fontSize: 16 }}>{item.direction}</strong>
@@ -87,6 +103,6 @@ export default function ExnessSignalFeed({ api, token }) {
         <span>{item.market_data_source || "Exness"} · {item.ruleset || "DXB strategy"}</span>
         <span>{item.created_at ? new Date(item.created_at).toLocaleString() : "—"}</span>
       </div>
-    </article>) : <div style={panel}>No signals captured yet. The feed refreshes automatically as new signals are recorded.</div>}
+    </article>) : <div style={panel}>{view === "active" ? "No active signals. New eligible signals will appear here." : "No closed signals in history yet."}</div>}
   </section>;
 }
