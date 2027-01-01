@@ -96,10 +96,16 @@ def calculate_demo_order_preview(
         if (side == "BUY" and tp <= price) or (side == "SELL" and tp >= price):
             raise DemoOrderCalculationError("Take-profit must be beyond entry in the trade direction.")
         reward_ratio = abs(tp - price) / risk_distance
-        if reward_ratio < minimum_risk_reward:
+        if reward_ratio < rr_floor:
             raise DemoOrderCalculationError("Take-profit does not meet the minimum 1:1.3 risk/reward ratio.")
 
-    budget = (equity * max_risk_percent / Decimal("100")).quantize(Decimal("0.01"))
+    risk_cap = _positive(max_risk_percent, "Maximum risk percent")
+    rr_floor = _positive(minimum_risk_reward, "Minimum risk/reward")
+    if risk_cap > Decimal("5"):
+        raise DemoOrderCalculationError("Per-trade risk cannot exceed the 5% platform limit.")
+    if maximum < minimum or (minimum / step) != (minimum / step).to_integral_value():
+        raise DemoOrderCalculationError("Broker volume limits or step are inconsistent.")
+    budget = (equity * risk_cap / Decimal("100")).quantize(Decimal("0.01"))
     loss_per_lot = risk_distance * price_value
     raw_volume = budget / loss_per_lot
     stepped = (raw_volume / step).to_integral_value(rounding=ROUND_FLOOR) * step
