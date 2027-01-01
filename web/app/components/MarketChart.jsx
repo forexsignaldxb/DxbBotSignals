@@ -219,6 +219,40 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   });
 
   const [sessionBands,setSessionBands]=useState([]);
+
+  const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
+  useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
+  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
+  const [appearanceOpen,setAppearanceOpen]=useState(false);
+  const [appearance,setAppearance]=useState({theme:"auto",background:"",text:"",grid:"",border:"",up:"#22c55e",down:"#ef4444",showGrid:true,crosshair:"normal"});
+  const [appearanceReady,setAppearanceReady]=useState(false);
+  useEffect(()=>{
+    try {
+      const saved=JSON.parse(window.localStorage.getItem("dxb-chart-appearance-v1")||"null");
+      if(saved&&typeof saved==="object") {
+        const valid={};
+        for(const [key,value] of Object.entries(saved)) {
+          if(!(key in appearance)) continue;
+          if(key==="showGrid"&&typeof value==="boolean") valid[key]=value;
+          else if(key==="theme"&&["auto","light","dark"].includes(value)) valid[key]=value;
+          else if(key==="crosshair"&&["normal","magnet","hidden"].includes(value)) valid[key]=value;
+          else if(["background","text","grid","border","up","down"].includes(key)&&typeof value==="string"&&/^#[0-9a-f]{6}$/i.test(value)) valid[key]=value;
+        }
+        setAppearance(current=>({...current,...valid}));
+      }
+    } catch {}
+    setAppearanceReady(true);
+  },[]);
+  useEffect(()=>{if(appearanceReady){try{window.localStorage.setItem("dxb-chart-appearance-v1",JSON.stringify(appearance));}catch{}}},[appearance,appearanceReady]);
+  const chartPalette=appearance.theme==="auto"
+    ? (chartType==="candles"?{background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}:{background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"})
+    : appearance.theme==="light"?{background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}:{background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
+  chartPalette.background=appearance.background||chartPalette.background;
+  chartPalette.text=appearance.text||chartPalette.text;
+  chartPalette.grid=appearance.grid||chartPalette.grid;
+  chartPalette.border=appearance.border||chartPalette.border;
+  const host=useRef(null), chart=useRef(null), touchPriceScaleRef=useRef(null), lastScaleTapRef=useRef(0), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
+
   useEffect(()=>{
     const state=chart.current;
     if(!chartReady||!state||!bars.length){setSessionBands([]);return;}
@@ -266,38 +300,6 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       observer?.disconnect();
     };
   },[chartReady,bars]);
-  const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
-  useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
-  const [chartType,setChartType]=useState("candles"),[scaleMode,setScaleMode]=useState("normal");
-  const [appearanceOpen,setAppearanceOpen]=useState(false);
-  const [appearance,setAppearance]=useState({theme:"auto",background:"",text:"",grid:"",border:"",up:"#22c55e",down:"#ef4444",showGrid:true,crosshair:"normal"});
-  const [appearanceReady,setAppearanceReady]=useState(false);
-  useEffect(()=>{
-    try {
-      const saved=JSON.parse(window.localStorage.getItem("dxb-chart-appearance-v1")||"null");
-      if(saved&&typeof saved==="object") {
-        const valid={};
-        for(const [key,value] of Object.entries(saved)) {
-          if(!(key in appearance)) continue;
-          if(key==="showGrid"&&typeof value==="boolean") valid[key]=value;
-          else if(key==="theme"&&["auto","light","dark"].includes(value)) valid[key]=value;
-          else if(key==="crosshair"&&["normal","magnet","hidden"].includes(value)) valid[key]=value;
-          else if(["background","text","grid","border","up","down"].includes(key)&&typeof value==="string"&&/^#[0-9a-f]{6}$/i.test(value)) valid[key]=value;
-        }
-        setAppearance(current=>({...current,...valid}));
-      }
-    } catch {}
-    setAppearanceReady(true);
-  },[]);
-  useEffect(()=>{if(appearanceReady){try{window.localStorage.setItem("dxb-chart-appearance-v1",JSON.stringify(appearance));}catch{}}},[appearance,appearanceReady]);
-  const chartPalette=appearance.theme==="auto"
-    ? (chartType==="candles"?{background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}:{background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"})
-    : appearance.theme==="light"?{background:"#ffffff",text:"#334155",grid:"#e5e7eb",border:"#cbd5e1"}:{background:"#080f1b",text:"#cbd5e1",grid:"#162337",border:"#26384d"};
-  chartPalette.background=appearance.background||chartPalette.background;
-  chartPalette.text=appearance.text||chartPalette.text;
-  chartPalette.grid=appearance.grid||chartPalette.grid;
-  chartPalette.border=appearance.border||chartPalette.border;
-  const host=useRef(null), chart=useRef(null), touchPriceScaleRef=useRef(null), lastScaleTapRef=useRef(0), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
   const renderedBarsTimeRef=useRef(null);
