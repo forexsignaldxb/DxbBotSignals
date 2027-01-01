@@ -523,11 +523,37 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     started = datetime.now(timezone.utc)
-    symbols = tuple(dict.fromkeys(
-        item.strip().upper() for item in os.getenv(
-            "DXB_SIGNAL_SYMBOLS", "EURUSD,GBPUSD,USDJPY,XAUUSD,XAGUSD,BTCUSD,ETHUSD"
-        ).split(",") if item.strip()
-    ))
+    try:
+        # Audit the live account catalogue, not only the seven-symbol signal list.
+        # Weekend-closed instruments remain in scope and are reported separately.
+        catalogue = exness_feed.instrument_catalogue(force_refresh=True)
+        symbols = tuple(dict.fromkeys(
+            str(item).strip().upper()
+            for item in catalogue.get("tradable_instruments", [])
+            if isinstance(item, str) and exness_feed.supported_symbol(item)
+        ))
+        catalogue_summary = {
+            "account_catalogue_count": int(catalogue.get("count", 0) or 0),
+            "tradable_count": int(catalogue.get("tradable_count", 0) or 0),
+            "supported_symbols_checked": len(symbols),
+            "unsupported_tradable_symbols": sorted(
+                item for item in catalogue.get("tradable_instruments", [])
+                if isinstance(item, str) and not exness_feed.supported_symbol(item)
+            ),
+            "catalogue_updated_at": catalogue.get("updated_at"),
+        }
+        if not symbols:
+            raise RuntimeError("The Exness account catalogue returned no supported tradable instruments.")
+    except Exception as exc:
+        with EXNESS_TIMEFRAME_HEALTH_LOCK:
+            if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
+                EXNESS_TIMEFRAME_HEALTH.update({
+                    "status": "failed", "completed_at": datetime.now(timezone.utc).isoformat(),
+                    "summary": {"error": "Could not load the live Exness account instrument catalogue.",
+                                "detail": str(exc)[:240]},
+                })
+        logging.warning("Exness full-catalogue health scan could not load instruments: %s", type(exc).__name__)
+        return
     timeframes = tuple(exness_feed.TIMEFRAMES.keys())
     jobs = [(symbol, timeframe) for symbol in symbols for timeframe in timeframes]
     results: list[dict[str, Any]] = []
@@ -629,18 +655,53 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
         counts[state] = counts.get(state, 0) + 1
         bucket = by_timeframe.setdefault(row["timeframe"], {})
         bucket[state] = bucket.get(state, 0) + 1
+    # Capture live tick freshness for the same complete catalogue after the
+    # candle sweep. A weekend/closed market is not counted as a missing tick.
+    quote_health: dict[str, Any] = {"status": "unavailable"}
+    try:
+        feed_status = exness_feed.status()
+        quote_rows = feed_status.get("quotes", [])
+        quote_by_symbol = {str(row.get("symbol", "")).upper(): row
+                           for row in quote_rows if isinstance(row, dict)}
+        quote_states: dict[str, int] = {}
+        for symbol in symbols:
+            session = exness_feed.market_session(symbol, datetime.now(timezone.utc))
+            row = quote_by_symbol.get(symbol, {})
+            state = ("market_closed" if session == "CLOSED_WEEKEND" else
+                     "fresh" if row.get("fresh_within_15_seconds") else
+                     "stale" if row.get("has_quote") else "missing")
+            quote_states[state] = quote_states.get(state, 0) + 1
+        quote_health = {
+            "status": "completed",
+            "status_counts": quote_states,
+            "fresh_symbols": sorted(symbol for symbol in symbols
+                                    if quote_by_symbol.get(symbol, {}).get("fresh_within_15_seconds")),
+            "stale_symbols": sorted(symbol for symbol in symbols
+                                    if quote_by_symbol.get(symbol, {}).get("has_quote")
+                                    and not quote_by_symbol.get(symbol, {}).get("fresh_within_15_seconds")),
+            "missing_symbols": sorted(symbol for symbol in symbols
+                                      if not quote_by_symbol.get(symbol, {}).get("has_quote")
+                                      and exness_feed.market_session(symbol, datetime.now(timezone.utc)) != "CLOSED_WEEKEND"),
+            "checked_at": feed_status.get("checked_at"),
+        }
+    except Exception as exc:
+        quote_health = {"status": "error", "reason": type(exc).__name__}
+
     finished = datetime.now(timezone.utc)
     with EXNESS_TIMEFRAME_HEALTH_LOCK:
         if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
             EXNESS_TIMEFRAME_HEALTH.update({
                 "status": "completed", "completed_at": finished.isoformat(),
                 "results": results, "summary": {
+                    **catalogue_summary,
+                    "quote_health": quote_health,
+                    "instrument_specifications": "Not exposed by the current Exness market-data adapter; contract specifications must be verified separately before position sizing.",
                     "symbols_checked": len(symbols), "timeframes_checked": len(timeframes),
                     "pairs_checked": len(results), "status_counts": counts,
                     "by_timeframe": by_timeframe,
                     "scanner_supported_timeframes": sorted({"M5", "M15", "M30", "H1", "H4", "D1"}),
                     "signal_scanner_currently_disabled": sorted({"H1"}),
-                    "note": "Diagnostic only. It does not publish signals or change enabled timeframes.",
+                    "note": "Diagnostic only. Checks every supported tradable symbol in the live Exness account catalogue; does not publish signals or change enabled timeframes.",
                 },
                 "duration_seconds": round((finished - started).total_seconds(), 1),
             })
