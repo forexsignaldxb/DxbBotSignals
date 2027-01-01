@@ -526,14 +526,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     setAutoFollow(true);
     let alive=true, ro=null, library=null, instance=null;
     const markChartInteraction=(event)=>{
+      // Manual navigation remains in effect until the user explicitly taps Go live.
       if(event?.type==="pointermove"&&event.buttons===0)return;
       autoFollowRef.current=false;
       setAutoFollow(false);
-      if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);
-      interactionTimerRef.current=setTimeout(()=>{
-        autoFollowRef.current=true;
-        setAutoFollow(true);
-      },8000);
+      if(interactionTimerRef.current){clearTimeout(interactionTimerRef.current);interactionTimerRef.current=null;}
     };
     async function startChart(){
       try {
@@ -621,6 +618,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     if(!state)return;
     const {instance,candles,volume,lineSeries,areaSeries,barSeries,LineSeries}=state;
     const visibleRange=instance.timeScale().getVisibleLogicalRange();
+    const priceScale=candles.priceScale();
+    const visiblePriceRange=priceScale.getVisibleRange?.();
+    const preservePriceRange=!autoFollowRef.current&&visiblePriceRange&&Number.isFinite(visiblePriceRange.from)&&Number.isFinite(visiblePriceRange.to)&&visiblePriceRange.to>visiblePriceRange.from;
     // Keep the chart pinned to the newest/live candle on first load and refresh.
     // If the user has deliberately panned back through history, preserve that view.
     const followLatest=autoFollowRef.current;
@@ -780,6 +780,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       }else{
         instance.timeScale().setVisibleLogicalRange(visibleRange);
       }
+      // Indicator/price-line refreshes must not reset a manually selected price window.
+      if(preservePriceRange){
+        priceScale.setAutoScale(false);
+        priceScale.setVisibleRange(visiblePriceRange);
+      }
     }
   },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow,chartType,drawings,indicatorSettings]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
@@ -885,7 +890,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>SCALE<select aria-label="Price scale mode" value={scaleMode} onChange={e=>setScaleMode(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="normal">Normal</option><option value="log">Log</option><option value="percentage">%</option><option value="indexed">Indexed 100</option></select></label>
       <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:"#7dd3fc",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{"DXB · TERMINAL"}</span>
       <button type="button" onClick={()=>setExpanded(value=>!value)} aria-label={expanded?"Exit expanded chart view":"Expand chart"} style={{background:"#1e293b",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:700,cursor:"pointer",flex:"0 0 auto"}}>{expanded?"✕ Exit":"⛶ Expand"}</button>
-      <button type="button" onClick={()=>{autoFollowRef.current=true;setAutoFollow(true);if(interactionTimerRef.current)clearTimeout(interactionTimerRef.current);chart.current?.instance.timeScale().scrollToRealTime();}} aria-pressed={autoFollow} style={{background:autoFollow?"rgba(16,185,129,.16)":"#172437",color:autoFollow?"#6ee7b7":"#cbd5e1",border:"1px solid "+(autoFollow?"#0f766e":"#334155"),borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{autoFollow?"● LIVE FOLLOW":"↗ Go live"}</button>
+      <button type="button" onClick={()=>{autoFollowRef.current=true;setAutoFollow(true);if(interactionTimerRef.current){clearTimeout(interactionTimerRef.current);interactionTimerRef.current=null;}chart.current?.candles.priceScale().setAutoScale(true);chart.current?.instance.timeScale().scrollToRealTime();}} aria-pressed={autoFollow} style={{background:autoFollow?"rgba(16,185,129,.16)":"#172437",color:autoFollow?"#6ee7b7":"#cbd5e1",border:"1px solid "+(autoFollow?"#0f766e":"#334155"),borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{autoFollow?"● LIVE FOLLOW":"↗ Go live"}</button>
     </div>
     <div className="dxb-chart-layouts" style={{display:"grid",gridTemplateColumns:isMobile?"minmax(0,1fr)":"minmax(0,1fr) auto",gap:8,alignItems:"end",background:"#0b1422",border:"1px solid #26384d",borderRadius:10,padding:10}} aria-label="Saved chart layouts">
       <div style={{display:"grid",gap:7,minWidth:0}}><b style={{fontSize:11,color:"#cbd5e1"}}>SAVED CHART LAYOUTS · THIS DEVICE</b><div style={{display:"flex",gap:7,flexWrap:"wrap"}}><input aria-label="New chart layout name" value={layoutName} onChange={event=>setLayoutName(event.target.value.slice(0,40))} placeholder="Layout name (e.g. Gold scalping)" maxLength={40} style={{flex:"1 1 150px",minWidth:0,background:"#08111f",border:"1px solid #34465d",borderRadius:7,padding:"9px 10px",color:"#e2e8f0"}}/><button type="button" disabled={!layoutName.trim()} onClick={saveCurrentLayout} style={{background:"#123b36",color:"#6ee7b7",border:"1px solid #16845f",borderRadius:7,padding:"8px 11px",fontSize:11,fontWeight:800}}>Save current</button><button type="button" disabled={!savedLayouts.some(item=>item.id===selectedLayoutId)} onClick={updateCurrentLayout} style={{background:"#172b43",color:"#bfdbfe",border:"1px solid #31577d",borderRadius:7,padding:"8px 11px",fontSize:11,fontWeight:800}}>Update selected</button></div></div>
@@ -958,6 +963,16 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       {indicatorSettings.macdFast>=indicatorSettings.macdSlow&&<small style={{gridColumn:"1 / -1",color:"#fbbf24"}}>MACD fast period should be lower than slow period. The chart will use the selected values until corrected.</small>}
       {(indicatorSettings.rsiLower>=indicatorSettings.rsiMiddle||indicatorSettings.rsiMiddle>=indicatorSettings.rsiUpper)&&<small style={{gridColumn:"1 / -1",color:"#fbbf24"}}>RSI levels should be ordered lower, middle, upper.</small>}
     </div>
+    <div aria-label="Indicator colour settings" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(135px,1fr))",gap:8,padding:10,border:"1px solid #334b63",borderRadius:10,background:"linear-gradient(145deg,#101d2c,#0a1320)"}}>
+      <div style={{gridColumn:"1 / -1",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8,flexWrap:"wrap"}}>
+        <b style={{fontSize:11,color:"#f8fafc",letterSpacing:.7}}>INDICATOR COLOURS · CUSTOMIZE VISIBILITY</b>
+        <small style={{fontSize:10,color:"#cbd5e1"}}>Saved automatically on this device</small>
+      </div>
+      {[[ "emaColor","EMA 9" ],[ "maColor","SMA 9" ],[ "bollingerColor","Bollinger Bands" ],[ "vwapColor","VWAP" ],[ "pivotPPColor","Pivot PP" ],[ "pivotRColor","Pivot Resistance" ],[ "pivotSColor","Pivot Support" ],[ "dailyOpenColor","Daily Open" ],[ "dailyHighColor","Daily High" ],[ "dailyLowColor","Daily Low" ],[ "dailyCloseColor","Daily Close" ],[ "supportColor","Support" ],[ "resistanceColor","Resistance" ],[ "fvgBullColor","Bullish FVG" ],[ "fvgBearColor","Bearish FVG" ],[ "rsiColor","RSI Line" ],[ "macdColor","MACD Line" ],[ "signalColor","MACD Signal" ]].map(([key,label])=><label key={key} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:7,minWidth:0,padding:"7px 8px",border:"1px solid #2b4055",borderRadius:7,background:"#0b1420",color:"#f1f5f9",fontSize:10,fontWeight:700}}>
+        <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label}</span>
+        <input aria-label={label+" colour"} type="color" value={indicatorSettings[key]} onChange={event=>setIndicatorSettings(value=>({...value,[key]:event.target.value}))} style={{width:36,height:29,flex:"0 0 36px",padding:2,background:"#08111f",border:"1px solid #64748b",borderRadius:5}}/>
+      </label>)}
+    </div>
     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",padding:"9px 11px",background:"#0b1422",border:"1px solid #26384d",borderRadius:10}}>
       <b style={{fontSize:11,color:"#cbd5e1",marginRight:4}}>SEPARATE MOMENTUM PANELS</b>
       {[[ "rsi","RSI "+indicatorSettings.rsiPeriod ],[ "macd","MACD "+indicatorSettings.macdFast+"·"+indicatorSettings.macdSlow+"·"+indicatorSettings.macdSignal ]].map(([key,label])=><button key={key} type="button" aria-pressed={indicatorPanels[key]} onClick={()=>setIndicatorPanels(v=>({...v,[key]:!v[key]}))} style={{background:indicatorPanels[key]?"#243b53":"#0b1220",color:indicatorPanels[key]?"#7dd3fc":"#cbd5e1",border:"1px solid "+(indicatorPanels[key]?"#38bdf8":"#334155"),borderRadius:7,padding:"7px 10px",fontSize:11,fontWeight:800}}>{indicatorPanels[key]?"✓ ":""}{label}</button>)}
@@ -998,10 +1013,10 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>RISK / REWARD</small><b style={{display:"block"}}>1 : {levels.rr.toFixed(2)}</b></div>
     </div>}
     {pivot&&<div style={{background:"#111827",padding:12,borderRadius:10}}><b>Pivot Points Standard (PPS) · Previous completed daily candle</b><div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:8}}>{Object.entries(pivot).map(([k,v])=><span key={k} style={{fontSize:12,color:"#cbd5e1"}}>{k.toUpperCase()}: {Number(v).toFixed(5)}</span>)}</div></div>}
-    <div style={{background:"#111827",padding:12,borderRadius:10,border:"1px solid #263244"}}>
-      <b>Chart indicator colour key</b>
-      <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:10,fontSize:12}}>
-        {[["EMA 9","#ff6b6b"],["MA 9","#4cc9f0"],["Pivot PP","#f8f9fa"],["Pivot R levels","#ff9f1c"],["Pivot S levels","#00b4d8"]].map(([label,color])=><span key={label} style={{display:"inline-flex",alignItems:"center",gap:6,color:"#cbd5e1"}}><i style={{display:"inline-block",width:18,height:3,background:color,borderRadius:3}}/>{label}</span>)}
+    <div style={{background:"#101b29",padding:13,borderRadius:10,border:"1px solid #3b526b",boxShadow:"0 5px 18px rgba(0,0,0,.18)"}}>
+      <b style={{display:"block",fontSize:13,color:"#f8fafc",letterSpacing:.25}}>Chart indicator colour key</b>
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",marginTop:11,fontSize:12}}>
+        {[[ "EMA 9",indicatorSettings.emaColor],[ "SMA 9",indicatorSettings.maColor],[ "Pivot PP",indicatorSettings.pivotPPColor],[ "Pivot R levels",indicatorSettings.pivotRColor],[ "Pivot S levels",indicatorSettings.pivotSColor],[ "VWAP",indicatorSettings.vwapColor],[ "Support",indicatorSettings.supportColor],[ "Resistance",indicatorSettings.resistanceColor],[ "Daily OHLC",indicatorSettings.dailyHighColor],[ "Bullish FVG",indicatorSettings.fvgBullColor],[ "Bearish FVG",indicatorSettings.fvgBearColor]].map(([label,color])=><span key={label} style={{display:"inline-flex",alignItems:"center",gap:7,color:"#f1f5f9",fontWeight:700,background:"#0a1320",border:"1px solid #33465d",borderRadius:6,padding:"6px 8px"}}><i style={{display:"inline-block",width:23,height:4,background:color,borderRadius:3,boxShadow:"0 0 5px "+color}}/>{label}</span>)}
       </div>
     </div>
     <style jsx>{`
