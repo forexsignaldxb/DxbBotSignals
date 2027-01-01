@@ -8,6 +8,7 @@ import ExnessSignalFeed from "./components/ExnessSignalFeed";
 import MarketWatch from "./components/MarketWatch";
 import ManualPositions from "./components/ManualPositions";
 import DemoAccounts from "./components/DemoAccounts";
+import DemoTradingTerminal from "./components/DemoTradingTerminal";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -511,7 +512,7 @@ export default function Home() {
       {tab==="prices"&&<MarketWatch api={API} token={session.access_token}/>}
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
       {tab==="charts"&&<section aria-label="Chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:8}}>
-        <MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/>
+        <DemoTradingTerminal api={API} token={session.access_token} symbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol}/>
       </section>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
       {tab==="live-signals"&&profile?.role==="admin"&&<ExnessSignalFeed api={API} token={session.access_token}/>}
