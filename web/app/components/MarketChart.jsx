@@ -205,6 +205,17 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
+  const [wallpaperVisible,setWallpaperVisible]=useState(false);
+  const wallpaperCycleStartedAt=useRef(Date.now());
+  useEffect(()=>{
+    const update=()=>{
+      const elapsed=Date.now()-wallpaperCycleStartedAt.current;
+      setWallpaperVisible(elapsed>=300000 && elapsed%300000<30000);
+    };
+    update();
+    const timer=setInterval(update,500);
+    return()=>clearInterval(timer);
+  },[]);
   const marketSessions=[
     {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
     {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
@@ -575,7 +586,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance=library.createChart(host.current,{
           width:host.current.clientWidth,
           height:host.current.clientHeight,
-          layout:{background:{type:"solid",color:chartPalette.background},textColor:chartPalette.text,fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},
+          layout:{background:{type:"solid",color:"rgba(8,15,27,0.58)"},textColor:chartPalette.text,fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},
           grid:{vertLines:{color:chartPalette.grid,visible:appearance.showGrid},horzLines:{color:chartPalette.grid,visible:appearance.showGrid}},
           crosshair:{mode:appearance.crosshair==="hidden"?library.CrosshairMode?.Hidden??2:appearance.crosshair==="magnet"?library.CrosshairMode?.Magnet??1:library.CrosshairMode?.Normal??0},
           rightPriceScale:{borderColor:chartPalette.border,scaleMargins:{top:0.08,bottom:0.22}},
@@ -887,7 +898,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div style={{background:"#0b1220",padding:9,borderRadius:8}}><small style={{display:"block",color:"#94a3b8",fontSize:10}}>EXNESS SPREAD</small><b style={{fontSize:isMobile?12:16,color:"#facc15",overflowWrap:"anywhere"}}>{brokerQuote?(brokerQuote.ask-brokerQuote.bid).toFixed(pricePrecision):"—"}</b></div>
       <div style={{gridColumn:"1 / -1",fontSize:10,color:"#94a3b8"}}>{brokerQuote?"Exness live quote · updates every 3 seconds":"Quote currently unavailable · market may be closed or this symbol feed may not be enabled."}</div>
     </div>
-    <div style={{position:"relative",height:390,minHeight:320,width:"100%",background:chartPalette.background,border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/><DxbChartBrand/></div>
+    <div style={{position:"relative",height:390,minHeight:320,width:"100%",backgroundColor:chartPalette.background,backgroundImage:wallpaperVisible?"linear-gradient(rgba(5,12,22,.48),rgba(5,12,22,.48)),url(\"/images/file_0000000050549208b2ae8a46d52213a0.png\")":"none",backgroundSize:"cover",backgroundPosition:"center",border:"1px solid "+chartPalette.border,borderRadius:12,overflow:"hidden"}}><div style={{position:"absolute",inset:0}} ref={host}/><DxbChartBrand/></div>
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
