@@ -124,7 +124,7 @@ def create_demo_accounts_router(require_member: Callable[[str | None], str]) -> 
         row = _rpc("reload_demo_account", {
             "p_user_id": user_id,
             "p_account_id": str(account_id),
-            "p_target_balance": payload.target_balance,
+            "p_target_balance": str(payload.target_balance),
             "p_idempotency_key": idempotency_key,
         })
         if not row:
