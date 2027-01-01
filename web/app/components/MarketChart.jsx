@@ -270,7 +270,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const renderedBarsTimeRef=useRef(null);
   barsRef.current=bars;
   const [indicatorPanels,setIndicatorPanels]=useState({rsi:false,macd:false});
-  const [indicatorSettings,setIndicatorSettings]=useState({rsiPeriod:14,rsiUpper:70,rsiMiddle:50,rsiLower:30,rsiColor:"#a78bfa",macdFast:12,macdSlow:26,macdSignal:9,macdColor:"#38bdf8",signalColor:"#f59e0b"});
+  const [indicatorSettings,setIndicatorSettings]=useState({rsiPeriod:14,rsiUpper:70,rsiMiddle:50,rsiLower:30,rsiColor:"#a78bfa",macdFast:12,macdSlow:26,macdSignal:9,macdColor:"#38bdf8",signalColor:"#f59e0b",emaColor:"#ff6b6b",maColor:"#4cc9f0",bollingerColor:"#a78bfa",vwapColor:"#fbbf24",pivotPPColor:"#f8f9fa",pivotRColor:"#ff9f1c",pivotSColor:"#00b4d8",dailyOpenColor:"#c77dff",dailyHighColor:"#00f5d4",dailyLowColor:"#ff4d6d",dailyCloseColor:"#fca311",supportColor:"#ef4444",resistanceColor:"#22c55e",fvgBullColor:"#34d399",fvgBearColor:"#fb7185"});
   const [indicatorSettingsReady,setIndicatorSettingsReady]=useState(false);
   useEffect(()=>{try{const saved=JSON.parse(window.localStorage.getItem("dxb-indicator-settings-v1")||"null");if(saved&&typeof saved==="object"){setIndicatorSettings(current=>({...current,...Object.fromEntries(Object.entries(saved).filter(([key,value])=>key in current && (typeof current[key]==="string"?/^#[0-9a-f]{6}$/i.test(value):Number.isFinite(Number(value)))))}));}}catch{}setIndicatorSettingsReady(true);},[]);
   useEffect(()=>{if(indicatorSettingsReady){try{window.localStorage.setItem("dxb-indicator-settings-v1",JSON.stringify(indicatorSettings));}catch{}}},[indicatorSettings,indicatorSettingsReady]);
@@ -674,22 +674,22 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         return data.map((k,i)=>{value=value===null?k.close:(k.close*(2/(period+1))+value*(1-2/(period+1)));return {time:k.time,value};});
       };
       // Dedicated, non-repeating palette for each moving-average / trend indicator.
-      if(overlays.ema9)addLine(ema(9),"#ff6b6b",2,0);
+      if(overlays.ema9)addLine(ema(9),indicatorSettings.emaColor,2,0);
       const sma=period=>data.map((k,i)=>({time:k.time,value:i+1<period?null:data.slice(i-period+1,i+1).reduce((sum,x)=>sum+x.close,0)/period})).filter(x=>x.value!==null);
-      if(overlays.ma9)addLine(sma(9),"#4cc9f0",2,2);
-      if(overlays.bollinger){const period=20,mid=[],upper=[],lower=[];for(let i=period-1;i<data.length;i++){const w=data.slice(i-period+1,i+1),mean=w.reduce((a,k)=>a+k.close,0)/period,sd=Math.sqrt(w.reduce((a,k)=>a+Math.pow(k.close-mean,2),0)/period);mid.push({time:data[i].time,value:mean});upper.push({time:data[i].time,value:mean+2*sd});lower.push({time:data[i].time,value:mean-2*sd});}addLine(mid,"#a78bfa",1,2);addLine(upper,"rgba(167,139,250,.8)",1,3);addLine(lower,"rgba(167,139,250,.8)",1,3);}
-      if(overlays.vwap){let pv=0,vol=0;const points=[];data.forEach((k,i)=>{const v=Math.max(0,Number(bars[i]?.volume)||0),typical=(k.high+k.low+k.close)/3;pv+=typical*(v||1);vol+=(v||1);points.push({time:k.time,value:pv/vol});});addLine(points,"#fbbf24",2,0);}
+      if(overlays.ma9)addLine(sma(9),indicatorSettings.maColor,2,2);
+      if(overlays.bollinger){const period=20,mid=[],upper=[],lower=[];for(let i=period-1;i<data.length;i++){const w=data.slice(i-period+1,i+1),mean=w.reduce((a,k)=>a+k.close,0)/period,sd=Math.sqrt(w.reduce((a,k)=>a+Math.pow(k.close-mean,2),0)/period);mid.push({time:data[i].time,value:mean});upper.push({time:data[i].time,value:mean+2*sd});lower.push({time:data[i].time,value:mean-2*sd});}addLine(mid,indicatorSettings.bollingerColor,1,2);addLine(upper,indicatorSettings.bollingerColor+"cc",1,3);addLine(lower,indicatorSettings.bollingerColor+"cc",1,3);}
+      if(overlays.vwap){let pv=0,vol=0;const points=[];data.forEach((k,i)=>{const v=Math.max(0,Number(bars[i]?.volume)||0),typical=(k.high+k.low+k.close)/3;pv+=typical*(v||1);vol+=(v||1);points.push({time:k.time,value:pv/vol});});addLine(points,indicatorSettings.vwapColor,2,0);}
       if(overlays.pivots && pivot){
-        const pivotColors={pp:"#f8f9fa",r1:"#ff9f1c",r2:"#f72585",r3:"#b5179e",s1:"#00b4d8",s2:"#4361ee",s3:"#2ec4b6"};
+        const pivotColors={pp:indicatorSettings.pivotPPColor,r1:indicatorSettings.pivotRColor,r2:indicatorSettings.pivotRColor,r3:indicatorSettings.pivotRColor,s1:indicatorSettings.pivotSColor,s2:indicatorSettings.pivotSColor,s3:indicatorSettings.pivotSColor};
         Object.entries(pivot).forEach(([key,value])=>addPrice(value,"PPS "+key.toUpperCase(),pivotColors[key.toLowerCase()]||"#cbd5e1",key==="pp"?0:1,key==="pp"?2:1,false));
       }
       const daily=dailyBars.length?dailyBars[dailyBars.length-1]:null;
       if(overlays.daily && daily){
         // Distinct hues and dash patterns; hide axis tags to avoid collisions.
-        addPrice(daily.open,"D-O","#c77dff",1,2,false);
-        addPrice(daily.high,"D-H","#00f5d4",2,2,false);
-        addPrice(daily.low,"D-L","#ff4d6d",3,2,false);
-        addPrice(daily.close,"D-C","#fca311",0,2,false);
+        addPrice(daily.open,"D-O",indicatorSettings.dailyOpenColor,1,2,false);
+        addPrice(daily.high,"D-H",indicatorSettings.dailyHighColor,2,2,false);
+        addPrice(daily.low,"D-L",indicatorSettings.dailyLowColor,3,2,false);
+        addPrice(daily.close,"D-C",indicatorSettings.dailyCloseColor,0,2,false);
       }
       if(!previewOnly && overlays.liquidity){
         detectLiquidityZones(bars).filter(zone=>!zone.swept).forEach(zone=>{
@@ -733,9 +733,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           if(filled)continue;
           const zone=instance.addSeries(state.BaselineSeries,{
             baseValue:{type:"price",price:lower},
-            topLineColor:bullish?"rgba(52,211,153,0.85)":"rgba(251,113,133,0.85)",
-            topFillColor1:bullish?"rgba(52,211,153,0.24)":"rgba(251,113,133,0.24)",
-            topFillColor2:bullish?"rgba(52,211,153,0.12)":"rgba(251,113,133,0.12)",
+            topLineColor:bullish?indicatorSettings.fvgBullColor:indicatorSettings.fvgBearColor,
+            topFillColor1:bullish?indicatorSettings.fvgBullColor+"3d":indicatorSettings.fvgBearColor+"3d",
+            topFillColor2:bullish?indicatorSettings.fvgBullColor+"1f":indicatorSettings.fvgBearColor+"1f",
             bottomLineColor:"rgba(0,0,0,0)",
             bottomFillColor1:"rgba(0,0,0,0)",
             bottomFillColor2:"rgba(0,0,0,0)",
@@ -756,11 +756,11 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         const precision=symbol.includes("JPY")?3:(symbol.includes("BTC")||symbol.includes("ETH")?2:5);
         if(Number.isFinite(supportResistance.support)){
           const price=supportResistance.support.toFixed(precision);
-          addPrice(supportResistance.support,"","#ef4444",0,2,false);
+          addPrice(supportResistance.support,"",indicatorSettings.supportColor,0,2,false);
         }
         if(Number.isFinite(supportResistance.resistance)){
           const price=supportResistance.resistance.toFixed(precision);
-          addPrice(supportResistance.resistance,"","#22c55e",0,2,false);
+          addPrice(supportResistance.resistance,"",indicatorSettings.resistanceColor,0,2,false);
         }
       }
       drawings.forEach(d=>{if(d.visible===false)return;const color=d.color||"#fbbf24";if(d.type==="horizontal")addPrice(d.price,d.name||"HORIZONTAL LINE",color,0,2,true);if(d.type==="trend"&&d.from&&d.to){const line=instance.addSeries(LineSeries,{color,lineWidth:2,lineStyle:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});line.setData([{time:d.from.time,value:d.from.price},{time:d.to.time,value:d.to.price}].sort((a,b)=>a.time-b.time));state.lines.push(line);}if(d.type==="fibonacci"&&d.from&&d.to){const low=Math.min(Number(d.from.price),Number(d.to.price)),high=Math.max(Number(d.from.price),Number(d.to.price)),range=high-low;[0,.236,.382,.5,.618,.786,1].forEach((ratio,index)=>addPrice(low+range*ratio,(d.name||"FIB")+" "+(ratio*100).toFixed(1)+"%",color,index===0||index===6?0:2,index===0||index===6?2:1,false));}if(d.type==="channel"&&d.from&&d.to&&Number.isFinite(Number(d.offset))){const points=[{time:d.from.time,value:Number(d.from.price)},{time:d.to.time,value:Number(d.to.price)}].sort((a,b)=>a.time-b.time);addLine(points,color,2,0);addLine(points.map(p=>({...p,value:p.value+Number(d.offset)})),color,2,0);}});
@@ -781,7 +781,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         instance.timeScale().setVisibleLogicalRange(visibleRange);
       }
     }
-  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow,chartType,drawings]);
+  },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow,chartType,drawings,indicatorSettings]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
   useEffect(()=>()=>{ 
     liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
