@@ -78,7 +78,7 @@ export default function MarketWatch({api,token,onOpenChart}) {
     for (const item of snapshot?.quotes || []) map.set(String(item.symbol || "").toUpperCase(), item);
     return map;
   },[snapshot]);
-  const rows = useMemo(() => (catalogue?.instruments || []).filter(item => item.tradable === true && item.market_data_supported === true).map(item => {
+  const rows = useMemo(() => (catalogue?.instruments || []).filter(item => item.tradable === true && item.market_data_supported === true && ["Forex","Crypto","Metals","Commodities"].includes(categoryFor(item.symbol))).map(item => {
     const symbol = String(item.symbol || "");
     const quote = quoteMap.get(symbol.toUpperCase()) || null;
     return {...item,category:categoryFor(symbol),quote};
