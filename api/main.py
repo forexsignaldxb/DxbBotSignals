@@ -523,11 +523,37 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     started = datetime.now(timezone.utc)
-    symbols = tuple(dict.fromkeys(
-        item.strip().upper() for item in os.getenv(
-            "DXB_SIGNAL_SYMBOLS", "EURUSD,GBPUSD,USDJPY,XAUUSD,XAGUSD,BTCUSD,ETHUSD"
-        ).split(",") if item.strip()
-    ))
+    try:
+        # Audit the live account catalogue, not only the seven-symbol signal list.
+        # Weekend-closed instruments remain in scope and are reported separately.
+        catalogue = exness_feed.instrument_catalogue(force_refresh=True)
+        symbols = tuple(dict.fromkeys(
+            str(item).strip().upper()
+            for item in catalogue.get("tradable_instruments", [])
+            if isinstance(item, str) and exness_feed.supported_symbol(item)
+        ))
+        catalogue_summary = {
+            "account_catalogue_count": int(catalogue.get("count", 0) or 0),
+            "tradable_count": int(catalogue.get("tradable_count", 0) or 0),
+            "supported_symbols_checked": len(symbols),
+            "unsupported_tradable_symbols": sorted(
+                item for item in catalogue.get("tradable_instruments", [])
+                if isinstance(item, str) and not exness_feed.supported_symbol(item)
+            ),
+            "catalogue_updated_at": catalogue.get("updated_at"),
+        }
+        if not symbols:
+            raise RuntimeError("The Exness account catalogue returned no supported tradable instruments.")
+    except Exception as exc:
+        with EXNESS_TIMEFRAME_HEALTH_LOCK:
+            if EXNESS_TIMEFRAME_HEALTH.get("scan_id") == scan_id:
+                EXNESS_TIMEFRAME_HEALTH.update({
+                    "status": "failed", "completed_at": datetime.now(timezone.utc).isoformat(),
+                    "summary": {"error": "Could not load the live Exness account instrument catalogue.",
+                                "detail": str(exc)[:240]},
+                })
+        logging.warning("Exness full-catalogue health scan could not load instruments: %s", type(exc).__name__)
+        return
     timeframes = tuple(exness_feed.TIMEFRAMES.keys())
     jobs = [(symbol, timeframe) for symbol in symbols for timeframe in timeframes]
     results: list[dict[str, Any]] = []
@@ -635,12 +661,13 @@ def _run_exness_timeframe_health_scan(scan_id: str) -> None:
             EXNESS_TIMEFRAME_HEALTH.update({
                 "status": "completed", "completed_at": finished.isoformat(),
                 "results": results, "summary": {
+                    **catalogue_summary,
                     "symbols_checked": len(symbols), "timeframes_checked": len(timeframes),
                     "pairs_checked": len(results), "status_counts": counts,
                     "by_timeframe": by_timeframe,
                     "scanner_supported_timeframes": sorted({"M5", "M15", "M30", "H1", "H4", "D1"}),
                     "signal_scanner_currently_disabled": sorted({"H1"}),
-                    "note": "Diagnostic only. It does not publish signals or change enabled timeframes.",
+                    "note": "Diagnostic only. Checks every supported tradable symbol in the live Exness account catalogue; does not publish signals or change enabled timeframes.",
                 },
                 "duration_seconds": round((finished - started).total_seconds(), 1),
             })
