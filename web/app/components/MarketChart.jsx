@@ -909,7 +909,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     <div style={{fontSize:10,color:"#64748b",textAlign:"right"}}>Charting technology by <a href="https://www.tradingview.com/" target="_blank" rel="noopener noreferrer" style={{color:"#94a3b8",textDecoration:"underline"}}>TradingView</a></div>
     <div style={{fontSize:11,color:"#94a3b8"}}>{status} · Basic candlestick view. Advanced tools are available with an active subscription.</div>
   </div>;
-  return <div className="dxb-chart-workspace" style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:10,padding:12,background:"#070d18",overflowY:"auto"}:{display:"flex",flexDirection:"column",gap:10,minWidth:0}}>
+  return <div className={expanded?"dxb-chart-workspace dxb-chart-expanded":"dxb-chart-workspace"} style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:10,padding:12,background:"#070d18",overflowY:"auto"}:{display:"flex",flexDirection:"column",gap:10,minWidth:0}}>
     <div className="dxb-chart-toolbar" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:"#0b1422",border:"1px solid #24364b",borderRadius:12,padding:10,minWidth:0,boxShadow:"0 8px 22px rgba(0,0,0,.18)"}}>
       <label style={{display:"flex",alignItems:"center",gap:7,color:"#cbd5e1",fontSize:11,fontWeight:800,flex:"1 1 180px",minWidth:0}}>SYMBOL
         <select aria-label="Chart instrument" value={symbol} onChange={e=>onSymbolChange(e.target.value)} style={{minWidth:0,flex:1,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 10px",fontSize:13,fontWeight:700}}>
@@ -1058,7 +1058,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       .dxb-chart-quotes>div:not([style*="grid-column"]){border:1px solid #203449;background:linear-gradient(145deg,#101e2d,#0b1522)!important;padding:10px!important}
       .dxb-main-chart{order:2!important;border-radius:9px!important;box-shadow:0 12px 28px rgba(0,0,0,.22)}
       .dxb-chart-layouts{order:5!important}
-      .dxb-chart-workspace>*{min-width:0}
+      .dxb-chart-workspace:not(.dxb-chart-expanded)>*{order:3;min-width:0}
       .dxb-chart-workspace button{transition:border-color .15s ease,background .15s ease}
       @media(max-width:640px){
         .dxb-chart-toolbar{gap:7px!important;padding:8px!important;border-radius:10px!important}
