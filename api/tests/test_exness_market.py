@@ -139,6 +139,7 @@ class ExnessDiagnosticsTests(unittest.TestCase):
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
              patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
              patch.object(feed, "_load_api_limits", return_value={}), \
+             patch.object(feed, "market_session", return_value="EXPECTED_OPEN"), \
              patch.object(feed, "_queue_subscription_batches") as queue:
             feed._start_stream("USDJPY")
             queue.assert_not_called()
@@ -162,7 +163,8 @@ class ExnessDiagnosticsTests(unittest.TestCase):
             with patch.object(feed, "ensure_ready", return_value="https://example.test"):
                 with patch.object(feed, "_config", return_value=("key", None, "123456", None, object())):
                     with patch.object(feed, "_get_json", side_effect=fake_get_json):
-                        with patch.object(feed, "_start_streams") as subscribe:
+                        with patch.object(feed, "market_session", return_value="EXPECTED_OPEN"), \
+                         patch.object(feed, "_start_streams") as subscribe:
                             result = feed.instrument_catalogue()
                             subscribe.assert_called_once_with(["EURUSD", "US500", "WTI", "XAUUSD"])
 
@@ -320,6 +322,7 @@ class ExnessScopeTests(unittest.TestCase):
              patch.object(feed, "ensure_ready", return_value="https://example.test"), \
              patch.object(feed, "_config", return_value=("key", "private", "123", "https://gateway.test", object())), \
              patch.object(feed, "_load_api_limits", return_value={}), \
+             patch.object(feed, "market_session", return_value="EXPECTED_OPEN"), \
              patch("exness_market.threading.Thread") as thread_factory:
             feed._start_streams(["EURUSD", "US500", "WTI", "AAPL"])
             send_batches = thread_factory.call_args.kwargs["target"]
