@@ -26,7 +26,7 @@ begin
             using errcode = '22023';
     end if;
 
-    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7702));
+    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7701));
 
     select * into existing
     from public.demo_accounts
@@ -66,7 +66,7 @@ begin
         raise exception 'User and account are required' using errcode = '22023';
     end if;
 
-    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7703));
+    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7701));
     select * into selected
     from public.demo_accounts
     where id = p_account_id and user_id = p_user_id and status = 'active'
@@ -76,8 +76,12 @@ begin
     end if;
 
     update public.demo_accounts
-    set is_default = (id = p_account_id), updated_at = now()
-    where user_id = p_user_id and status = 'active';
+    set is_default = false, updated_at = now()
+    where user_id = p_user_id and status = 'active' and is_default;
+
+    update public.demo_accounts
+    set is_default = true, updated_at = now()
+    where id = p_account_id and user_id = p_user_id;
 
     select * into selected from public.demo_accounts where id = p_account_id;
     return selected;
@@ -172,7 +176,7 @@ begin
         raise exception 'User and account are required' using errcode = '22023';
     end if;
 
-    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7704));
+    perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 7701));
     select * into account_row
     from public.demo_accounts
     where id = p_account_id and user_id = p_user_id
