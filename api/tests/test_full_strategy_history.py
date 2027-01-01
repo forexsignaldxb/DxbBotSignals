@@ -89,7 +89,6 @@ class HistoricalRetrievalTests(unittest.TestCase):
         with self.assertRaisesRegex(HistoricalDataError, "provider_identity_mismatch"):
             self.retrieve(fetcher=wrong)
 
-
     def test_rejects_symbol_mismatch(self):
         def wrong(*args):
             data = self.fetcher(*args)
@@ -119,9 +118,15 @@ class HistoricalRetrievalTests(unittest.TestCase):
             self.retrieve(max_candles=1001)
 
     def test_no_completed_period_is_unavailable(self):
-        result = self.retrieve(end=datetime(2025, 1, 1, 1, tzinfo=timezone.utc))
+        def warmup_only(symbol, timeframe, start, end):
+            data = self.fetcher(symbol, timeframe, start, end)
+            data["candles"] = self.rows[:1]
+            return data
+        result = self.retrieve(fetcher=warmup_only)
         self.assertEqual(result["data_status"], "DATA_UNAVAILABLE")
         self.assertEqual(result["reason"], "no_completed_period_candles")
+        self.assertEqual(result["warmup_count"], 1)
+        self.assertEqual(result["period_count"], 0)
 
     def test_exness_adapter_uses_monthly_provider_alias_and_range(self):
         feed = FakeFeed()
