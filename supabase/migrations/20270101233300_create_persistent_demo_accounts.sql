@@ -38,15 +38,18 @@ declare
     active_count integer;
 begin
     perform pg_advisory_xact_lock(hashtextextended(new.user_id::text, 7701));
-    if new.status = 'active' and (
-        tg_op = 'INSERT' or
-        (old.status is distinct from 'active') or
-        (old.user_id is distinct from new.user_id)
-    ) then
-        select count(*) into active_count
-        from public.demo_accounts
-        where user_id = new.user_id and status = 'active'
-          and (tg_op = 'INSERT' or id <> new.id);
+    if new.status = 'active' then
+        if tg_op = 'INSERT' then
+            select count(*) into active_count
+            from public.demo_accounts
+            where user_id = new.user_id and status = 'active';
+        elsif old.status is distinct from 'active' or old.user_id is distinct from new.user_id then
+            select count(*) into active_count
+            from public.demo_accounts
+            where user_id = new.user_id and status = 'active' and id <> new.id;
+        else
+            active_count := 0;
+        end if;
         if active_count >= 3 then
             raise exception 'A user may have at most three active demo accounts'
                 using errcode = '23514';
@@ -174,9 +177,10 @@ alter table public.demo_risk_settings enable row level security;
 revoke all on table public.demo_accounts, public.demo_account_ledger,
     public.demo_trades, public.demo_daily_risk, public.demo_risk_settings
     from anon, authenticated;
-grant all on table public.demo_accounts, public.demo_account_ledger,
-    public.demo_trades, public.demo_daily_risk, public.demo_risk_settings
-    to service_role;
+grant all on table public.demo_accounts, public.demo_trades,
+    public.demo_daily_risk, public.demo_risk_settings to service_role;
+grant select, insert on table public.demo_account_ledger to service_role;
+revoke update, delete, truncate on table public.demo_account_ledger from service_role;
 revoke all on sequence public.demo_account_number_seq from anon, authenticated;
 grant usage, select on sequence public.demo_account_number_seq to service_role;
 
