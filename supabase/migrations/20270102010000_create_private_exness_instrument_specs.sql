@@ -43,7 +43,6 @@ create table if not exists public.exness_instrument_specs (
             and price_value_per_lot is not null
             and margin_per_lot is not null
             and expires_at is not null
-            and expires_at > now()
         )
     ),
     unique (broker, symbol, account_type, specification_version)
