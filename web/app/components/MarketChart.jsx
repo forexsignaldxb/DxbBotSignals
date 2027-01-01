@@ -829,28 +829,25 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     }
   },[bars,barsTimeframe,supportResistance,dailyBars,pivot,timeframe,symbol,marketAnalysis,previewOnly,chartReady,overlays,autoFollow,chartType,drawings]);
   useEffect(()=>{liveCandleRef.current=null;},[symbol,feedSymbol,timeframe]);
-  useEffect(()=>{
-    const state=chart.current;
-    if(!state)return;
-    const priceSeries=chartType==="line"?state.lineSeries:chartType==="area"?state.areaSeries:chartType==="bars"?state.barSeries:state.candles;
+  useEffect(()=>()=>{ 
     liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});
     liveQuotePriceLines.current=[];
-    const addLiveLine=(price,title,color)=>{
-      if(!Number.isFinite(price)||price<=0)return;
-      liveQuotePriceLines.current.push({series:priceSeries,title,line:priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:0,lineWidth:2,axisLabelVisible:true})});
-    };
-    addLiveLine(Number(brokerQuote?.bid),"BID","#ef4444");
-    addLiveLine(Number(brokerQuote?.ask),"ASK","#3b82f6");
-    return ()=>{liveQuotePriceLines.current.forEach(item=>{try{item.series.removePriceLine(item.line);}catch(e){}});liveQuotePriceLines.current=[];};
   },[symbol,chartReady,chartType]);
   useEffect(()=>{
+    const state=chart.current;
     const bid=Number(brokerQuote?.bid),ask=Number(brokerQuote?.ask);
-    if(!(bid>0&&ask>=bid))return;
-    liveQuotePriceLines.current.forEach(item=>{
-      const isBid=item.title==="BID";
-      item.line.applyOptions({price:isBid?bid:ask});
-    });
-  },[brokerQuote]);
+    if(!state||!(bid>0&&ask>=bid))return;
+    const priceSeries=chartType==="line"?state.lineSeries:chartType==="area"?state.areaSeries:chartType==="bars"?state.barSeries:state.candles;
+    const updateLine=(title,price,color)=>{
+      const existing=liveQuotePriceLines.current.find(item=>item.title===title&&item.series===priceSeries);
+      if(existing){existing.line.applyOptions({price});return;}
+      const line=priceSeries.createPriceLine({price,title,color,lineColor:color,axisLabelColor:color,lineStyle:0,lineWidth:2,axisLabelVisible:true});
+      liveQuotePriceLines.current=liveQuotePriceLines.current.filter(item=>item.title!==title);
+      liveQuotePriceLines.current.push({series:priceSeries,title,line});
+    };
+    updateLine("BID",bid,"#ef4444");
+    updateLine("ASK",ask,"#3b82f6");
+  },[brokerQuote,symbol,chartReady,chartType]);
   useEffect(()=>{
     const state=chart.current;
     if(!state||!brokerQuote)return;
