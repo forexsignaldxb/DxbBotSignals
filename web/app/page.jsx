@@ -536,3 +536,4 @@ export default function Home() {
     </>}
   </main>;
 }
+// Private diagnostic rebuild marker; no runtime behavior change.
