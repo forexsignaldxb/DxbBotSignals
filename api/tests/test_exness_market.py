@@ -201,6 +201,32 @@ class ExnessDiagnosticsTests(unittest.TestCase):
         self.assertEqual(request.call_count, 2)
 
 
+class ExnessRejectedSymbolCacheTests(unittest.TestCase):
+    def test_forced_catalogue_refresh_does_not_resubscribe_provider_rejected_symbol(self):
+        feed = ExnessMarketFeed()
+        feed._rejected_symbols.add("USTEC_X100")
+
+        with patch.dict("os.environ", {
+            "EXN_API_KEY": "test", "EXN_PRIVATE_KEY": "test",
+            "EXN_ACCOUNT_ID": "123456", "EXN_DISCOVERY_BASE_URL": "https://example.test"
+        }):
+            with patch.object(feed, "ensure_ready", return_value="https://example.test"), \
+                 patch.object(feed, "_config", return_value=("key", None, "123456", None, object())), \
+                 patch.object(feed, "_get_json", side_effect=[
+                     {"instruments": ["EURUSD", "USTEC_X100"]},
+                     {"instruments": ["EURUSD", "USTEC_X100"]},
+                 ]), patch.object(feed, "_start_streams") as subscribe:
+                result = feed.instrument_catalogue(force_refresh=True)
+
+        self.assertIn("USTEC_X100", feed._rejected_symbols)
+        self.assertEqual(result["market_data_instruments"], ["EURUSD"])
+        self.assertEqual(result["market_data_supported_count"], 1)
+        self.assertFalse(next(
+            item for item in result["instruments"] if item["symbol"] == "USTEC_X100"
+        )["market_data_supported"])
+        subscribe.assert_called_once_with(["EURUSD"])
+
+
 class ExnessScopeTests(unittest.TestCase):
     def test_only_supported_dxbscope_instruments_are_allowed(self):
         self.assertTrue(ExnessMarketFeed.supported_symbol("EURUSD"))
