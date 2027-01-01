@@ -229,7 +229,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     return {...session,localTime:hour.toString().padStart(2,"0")+":"+minute.toString().padStart(2,"0"),active};
   });
 
-  const [sessionBands,setSessionBands]=useState([]);
+  const activeMarketSessions=marketSessions.filter(session=>session.active);
 
   const [mobileToolsOpen,setMobileToolsOpen]=useState(false);
   useEffect(()=>{const query=window.matchMedia("(max-width: 640px)");const update=()=>setIsMobile(query.matches);update();query.addEventListener?.("change",update);return()=>query.removeEventListener?.("change",update);},[]);
@@ -264,53 +264,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   chartPalette.border=appearance.border||chartPalette.border;
   const host=useRef(null), chart=useRef(null), touchPriceScaleRef=useRef(null), lastScaleTapRef=useRef(0), liveCandleRef=useRef(null), liveQuotePriceLines=useRef([]), pivotOverlayIds=useRef([]), positionOverlayIds=useRef([]), autoFollowRef=useRef(true), interactionTimerRef=useRef(null), [autoFollow,setAutoFollow]=useState(true), [liveCandle,setLiveCandle]=useState(null), [bars,setBars]=useState([]), [barsTimeframe,setBarsTimeframe]=useState(null), [dailyBars,setDailyBars]=useState([]), [marketAnalysis,setMarketAnalysis]=useState(null), [livePrice,setLivePrice]=useState(null), [priceUpdatedAt,setPriceUpdatedAt]=useState(null), [priceStatus,setPriceStatus]=useState("Waiting for Exness live quote…"), [pivot,setPivot]=useState(null), [status,setStatus]=useState("Connecting to live market data…"), [expanded,setExpanded]=useState(false), [brokerQuote,setBrokerQuote]=useState(null), [chartReady,setChartReady]=useState(false), [overlays,setOverlays]=useState({ema9:false,ma9:false,bollinger:false,vwap:false,fib:false,fvg:false,sr:true,pivots:false,daily:false,weekly:false,monthly:false,liquidity:true,tradeLevels:false,volume:false}), [overlaysReady,setOverlaysReady]=useState(false);
 
-  useEffect(()=>{
-    const state=chart.current;
-    if(!chartReady||!state||!bars.length){setSessionBands([]);return;}
-    const scale=state.instance.timeScale();
-    const definitions=[
-      {name:"Sydney",zone:"Australia/Sydney",start:8,end:17,color:"#38bdf8"},
-      {name:"Tokyo",zone:"Asia/Tokyo",start:9,end:18,color:"#f59e0b"},
-      {name:"London",zone:"Europe/London",start:8,end:17,color:"#a78bfa"},
-      {name:"New York",zone:"America/New_York",start:8,end:17,color:"#34d399"}
-    ];
-    const points=bars.map(bar=>({time:Math.floor(Number(bar.timestamp)>1e12?Number(bar.timestamp)/1000:Number(bar.timestamp))})).filter(p=>Number.isFinite(p.time)).sort((a,b)=>a.time-b.time);
-    const update=()=>{
-      const spacing=Math.max(2,Math.min(24,scale.options().barSpacing||8));
-      const bands=[];
-      for(const session of definitions){
-        let group=[];
-        const flush=()=>{
-          if(!group.length)return;
-          const first=group[0],last=group[group.length-1];
-          const x1=scale.timeToCoordinate(first.time),x2=scale.timeToCoordinate(last.time);
-          if(x1!==null&&x2!==null){
-            const left=Math.max(0,Math.min(x1,x2)-spacing/2);
-            const right=Math.min(host.current?.clientWidth||0,Math.max(x1,x2)+spacing/2);
-            if(right>left)bands.push({key:session.name+"-"+first.time,name:session.name,color:session.color,left,width:right-left});
-          }
-          group=[];
-        };
-        for(const point of points){
-          const parts=new Intl.DateTimeFormat("en-GB",{timeZone:session.zone,weekday:"short",hour:"2-digit",hourCycle:"h23"}).formatToParts(new Date(point.time*1000));
-          const get=type=>parts.find(part=>part.type===type)?.value||"";
-          const hour=Number(get("hour"));
-          const open=["Mon","Tue","Wed","Thu","Fri"].includes(get("weekday"))&&hour>=session.start&&hour<session.end;
-          if(open)group.push(point);else flush();
-        }
-        flush();
-      }
-      setSessionBands(bands);
-    };
-    update();
-    scale.subscribeVisibleLogicalRangeChange(update);
-    const observer=host.current&&typeof ResizeObserver!=="undefined"?new ResizeObserver(update):null;
-    if(observer&&host.current)observer.observe(host.current);
-    return ()=>{
-      scale.unsubscribeVisibleLogicalRangeChange(update);
-      observer?.disconnect();
-    };
-  },[chartReady,bars]);
+
   const [selectedCandle,setSelectedCandle]=useState(null);
   const barsRef=useRef([]);
   const renderedBarsTimeRef=useRef(null);
@@ -1023,10 +977,9 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         onLostPointerCapture={handlePriceScaleTouchEnd}
         style={{position:"absolute",right:0,top:0,bottom:22,width:58,zIndex:5,touchAction:"none",background:"transparent",cursor:"ns-resize"}}
       />}
-      <div aria-label="Global market session zones" style={{position:"absolute",inset:"0 0 22px",pointerEvents:"none",zIndex:2,overflow:"hidden"}}>
-        {sessionBands.map((band,index)=><div key={band.key} style={{position:"absolute",top:0,bottom:0,left:band.left,width:band.width,background:band.color+"12",borderLeft:"1px solid "+band.color+"38",borderRight:"1px solid "+band.color+"38"}}>
-          {sessionBands.findIndex(item=>item.name===band.name)===index&&<span style={{position:"absolute",top:7,left:4,fontSize:9,fontWeight:800,letterSpacing:.25,color:band.color,background:"rgba(7,17,31,.62)",borderRadius:4,padding:"3px 5px",whiteSpace:"nowrap"}}>{band.name}</span>}
-        </div>)}
+      <div aria-label="Current market session" style={{position:"absolute",top:8,right:66,zIndex:6,pointerEvents:"none",display:"flex",alignItems:"center",gap:6,maxWidth:"calc(100% - 130px)",padding:"6px 9px",borderRadius:7,border:"1px solid rgba(148,163,184,.35)",background:"rgba(7,17,31,.88)",backdropFilter:"blur(6px)",boxShadow:"0 3px 12px rgba(0,0,0,.22)"}}>
+        <span style={{width:7,height:7,borderRadius:99,background:activeMarketSessions.length?"#22c55e":"#64748b",boxShadow:activeMarketSessions.length?"0 0 8px rgba(34,197,94,.8)":"none",flexShrink:0}}/>
+        <span style={{fontSize:10,fontWeight:850,letterSpacing:.35,color:"#e2e8f0",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{activeMarketSessions.length?activeMarketSessions.map(session=>session.name).join(" · ")+" SESSION":"MARKET CLOSED"}</span>
       </div>
       <DxbChartBrand/>
       {overlays.sr&&barsTimeframe===timeframe&&<div style={{position:"absolute",top:"50%",left:10,transform:"translateY(-50%)",zIndex:2,display:"flex",flexDirection:"column",alignItems:"flex-start",gap:8,maxWidth:"min(72%,280px)",pointerEvents:"none"}}>
