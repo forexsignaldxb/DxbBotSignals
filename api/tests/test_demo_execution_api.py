@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from fastapi import HTTPException
 
-from demo_execution_api import EXCLUDED_SYMBOLS, DemoOrderInput, _quote, _spec, create_demo_execution_router
+from demo_execution_api import EXCLUDED_SYMBOLS, DemoOrderInput, _quote, _spec, _require_preview_confirmation, create_demo_execution_router
 
 
 class DemoExecutionApiTests(unittest.TestCase):
@@ -42,6 +42,27 @@ class DemoExecutionApiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             DemoOrderInput(account_id="00000000-0000-0000-0000-000000000001",
                            symbol="EURUSD", direction="HOLD", stop_loss="1.0")
+
+    def test_confirmation_requires_same_reviewed_price_and_specification(self):
+        payload = DemoOrderInput(
+            account_id="00000000-0000-0000-0000-000000000001",
+            symbol="EURUSD", direction="BUY", stop_loss="1.0990",
+            expected_execution_price="1.1002",
+            expected_specification_version="spec-v1",
+        )
+        preview = {"execution_price":"1.1002","specification_version":"spec-v1"}
+        _require_preview_confirmation(payload, preview)
+        with self.assertRaises(HTTPException) as caught:
+            _require_preview_confirmation(payload, {
+                "execution_price":"1.1003","specification_version":"spec-v1"
+            })
+        self.assertEqual(caught.exception.status_code, 409)
+        with self.assertRaises(HTTPException) as caught:
+            _require_preview_confirmation(DemoOrderInput(
+                account_id="00000000-0000-0000-0000-000000000001",
+                symbol="EURUSD", direction="BUY", stop_loss="1.0990"
+            ), preview)
+        self.assertEqual(caught.exception.status_code, 400)
 
 
 if __name__ == "__main__":
