@@ -434,15 +434,73 @@ export default function Home() {
     </header>
     {message&&<div className="dxb-flash dxb-flash-success" role="status" style={{...panel,borderColor:"#166534",color:"#86efac",marginBottom:14}}>{message}</div>}
     {error&&<div className="dxb-flash dxb-flash-error" role="alert" style={{...panel,borderColor:"#9f1239",color:"#fda4af",marginBottom:14}}>{error}</div>}
-    {!session?<section style={{...panel,maxWidth:520,margin:"9vh auto 0",padding:"clamp(22px,5vw,38px)"}}>
-      <h2 style={{...title,fontSize:25}}>Owner sign in</h2>
-      <p style={{...muted,lineHeight:1.7}}>This is a private, single-owner workspace. Public registration, memberships, subscriptions and customer payments are not available.</p>
-      <form onSubmit={auth}>
-        {field("Owner email",email,setEmail,"email","Your authorized email address")}
-        {field("Password",password,setPassword,"password","Your private password")}
-        <button disabled={busy||!email.trim()||!password} style={{...button,width:"100%",marginTop:18,opacity:busy?0.65:1}}>{busy?"Signing in…":"Sign in to private workspace"}</button>
-      </form>
-      <div style={{...muted,marginTop:16,borderTop:"1px solid #26384d",paddingTop:13}}>Only an account with the owner administrator role can enter.</div>
+    {!session?<section className="dxb-home">
+      <style jsx>{`
+        .dxb-home{max-width:1440px;margin:clamp(20px,5vh,58px) auto 0;display:grid;gap:26px}
+        .dxb-home-hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.12fr) minmax(300px,.88fr);gap:clamp(22px,4vw,54px);align-items:center;padding:clamp(22px,4vw,54px);border:1px solid #27384b;border-radius:24px;background:radial-gradient(ellipse at 82% 10%,rgba(34,197,94,.14),transparent 34%),radial-gradient(ellipse at 5% 100%,rgba(212,163,64,.13),transparent 42%),linear-gradient(135deg,#101b2b,#07101c 70%);box-shadow:0 24px 70px rgba(0,0,0,.28)}
+        .dxb-home-kicker{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(212,163,64,.35);border-radius:99px;padding:7px 11px;color:#f1d18a;background:rgba(212,163,64,.08);font-size:10px;font-weight:900;letter-spacing:1.5px}
+        .dxb-home-kicker i{width:7px;height:7px;border-radius:50%;background:#6ee7b7;box-shadow:0 0 12px #34d399}
+        .dxb-home-hero h2{font-size:clamp(34px,5vw,64px);line-height:1.02;letter-spacing:-2.5px;color:#f8fafc;margin:20px 0 16px;max-width:720px}
+        .dxb-home-hero h2 span{color:#e7bf62}
+        .dxb-home-copy{max-width:620px;color:#a9b8ca;font-size:clamp(14px,1.4vw,17px);line-height:1.8;margin:0}
+        .dxb-home-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:25px}
+        .dxb-home-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 17px;border-radius:10px;text-decoration:none;font-size:13px;font-weight:850}
+        .dxb-home-primary{background:linear-gradient(135deg,#f2d17a,#bd8c32);color:#171006;box-shadow:0 8px 24px rgba(212,163,64,.18)}
+        .dxb-home-secondary{border:1px solid #3a4b60;color:#dbe6f3;background:#101c2c}
+        .dxb-home-visual{min-width:0;border:1px solid #344254;border-radius:17px;padding:14px;background:linear-gradient(145deg,rgba(15,27,43,.96),rgba(5,12,21,.98));box-shadow:0 18px 48px rgba(0,0,0,.32);transform:perspective(900px) rotateY(-4deg)}
+        .dxb-home-visual-head{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:3px 2px 13px;color:#e5edf7;font-size:11px;font-weight:850}
+        .dxb-home-visual-head span:last-child{color:#6ee7b7;font-size:9px;letter-spacing:1px}
+        .dxb-home-chart{height:170px;position:relative;overflow:hidden;border:1px solid #26374b;border-radius:10px;background:repeating-linear-gradient(0deg,transparent 0 33px,rgba(148,163,184,.10) 34px),repeating-linear-gradient(90deg,transparent 0 47px,rgba(148,163,184,.08) 48px),#081321}
+        .dxb-home-chart svg{width:100%;height:100%;display:block}
+        .dxb-home-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+        .dxb-home-metric{padding:10px;border:1px solid #26374b;border-radius:9px;background:#0b1726;min-width:0}
+        .dxb-home-metric small{display:block;color:#8295aa;font-size:9px;letter-spacing:.7px}
+        .dxb-home-metric b{display:block;color:#e5edf7;font-size:14px;margin-top:5px}
+        .dxb-home-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+        .dxb-home-card{padding:17px;border:1px solid #263548;border-radius:15px;background:linear-gradient(145deg,#101b2a,#0a121e);min-width:0}
+        .dxb-home-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;background:rgba(212,163,64,.12);color:#e8c66f;font-size:17px;margin-bottom:13px}
+        .dxb-home-card h3{margin:0 0 7px;color:#edf3fa;font-size:13px}
+        .dxb-home-card p{margin:0;color:#91a3b8;font-size:11px;line-height:1.65}
+        .dxb-home-bottom{display:grid;grid-template-columns:1fr auto;align-items:center;gap:18px;padding:20px 22px;border:1px solid #263548;border-radius:15px;background:#0a1421}
+        .dxb-home-bottom b{color:#e8d49e;font-size:13px}
+        .dxb-home-bottom p{margin:5px 0 0;color:#91a3b8;font-size:11px;line-height:1.6}
+        .dxb-home-login{max-width:520px;width:100%;margin:0 auto;padding:clamp(22px,4vw,34px);scroll-margin-top:20px}
+        @media(max-width:1050px){.dxb-home-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+        @media(max-width:760px){.dxb-home{margin-top:14px;gap:16px}.dxb-home-hero{grid-template-columns:minmax(0,1fr);padding:22px;border-radius:17px}.dxb-home-hero h2{font-size:clamp(34px,10vw,48px);letter-spacing:-1.5px}.dxb-home-visual{transform:none}.dxb-home-chart{height:145px}.dxb-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dxb-home-card{padding:13px}.dxb-home-bottom{grid-template-columns:1fr}.dxb-home-login{padding:22px}}
+        @media(max-width:390px){.dxb-home-grid{grid-template-columns:1fr}.dxb-home-metrics{gap:5px}.dxb-home-metric{padding:8px}.dxb-home-metric b{font-size:12px}}
+        @media(prefers-reduced-motion:no-preference){.dxb-home-card{transition:transform .18s ease,border-color .18s ease}.dxb-home-card:hover{transform:translateY(-3px);border-color:#8a6a32}}
+      `}</style>
+      <div className="dxb-home-hero">
+        <div>
+          <div className="dxb-home-kicker"><i/> PRIVATE OWNER TERMINAL</div>
+          <h2>See the market.<br/><span>Read the movement.</span></h2>
+          <p className="dxb-home-copy">A focused trading workspace for market charts, Exness market data, signal analysis and manual position tracking — with your tools and settings kept private.</p>
+          <div className="dxb-home-actions"><a className="dxb-home-primary" href="#owner-access">Owner sign in <span aria-hidden="true" style={{marginLeft:8}}>→</span></a><a className="dxb-home-secondary" href="#workspace-features">Explore workspace</a></div>
+        </div>
+        <div className="dxb-home-visual" aria-label="Illustrative market chart preview">
+          <div className="dxb-home-visual-head"><span>DXB · MARKET OVERVIEW</span><span>READ-ONLY FEED</span></div>
+          <div className="dxb-home-chart"><svg viewBox="0 0 520 190" preserveAspectRatio="none" role="img" aria-label="Decorative rising and falling market price line"><defs><linearGradient id="dxbArea" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stopColor="#34d399" stopOpacity=".25"/><stop offset="100%" stopColor="#34d399" stopOpacity="0"/></linearGradient></defs><path d="M0 145 L35 132 60 140 90 105 120 119 150 92 180 110 210 75 245 88 275 55 310 73 340 42 370 59 405 35 440 48 475 20 520 28 L520 190 L0 190Z" fill="url(#dxbArea)"/><path d="M0 145 L35 132 60 140 90 105 120 119 150 92 180 110 210 75 245 88 275 55 310 73 340 42 370 59 405 35 440 48 475 20 520 28" fill="none" stroke="#52d6a1" strokeWidth="2.5" vectorEffect="non-scaling-stroke"/><path d="M0 160 H520" stroke="#e5b85a" strokeDasharray="5 6" opacity=".6"/></svg></div>
+          <div className="dxb-home-metrics"><div className="dxb-home-metric"><small>MARKET DATA</small><b>Exness</b></div><div className="dxb-home-metric"><small>ACCESS</small><b>Private</b></div><div className="dxb-home-metric"><small>EXECUTION</small><b>Disabled</b></div></div>
+        </div>
+      </div>
+      <div id="workspace-features" className="dxb-home-grid">
+        <article className="dxb-home-card"><div className="dxb-home-icon">⌁</div><h3>Live market charts</h3><p>Responsive chart workspace with selectable instruments and multiple timeframes.</p></article>
+        <article className="dxb-home-card"><div className="dxb-home-icon">◫</div><h3>Market watch</h3><p>Follow available instruments and inspect broker-provided Bid and Ask prices.</p></article>
+        <article className="dxb-home-card"><div className="dxb-home-icon">◎</div><h3>Signal analysis</h3><p>Review analytical signals and validation status inside the owner workspace.</p></article>
+        <article className="dxb-home-card"><div className="dxb-home-icon">↗</div><h3>Position tracking</h3><p>Track manually entered demo positions and their running profit or loss.</p></article>
+        <article className="dxb-home-card"><div className="dxb-home-icon">▤</div><h3>Market intelligence</h3><p>Keep market context, news and workspace tools together in one terminal.</p></article>
+      </div>
+      <div className="dxb-home-bottom"><div><b>Private by design. Analysis first.</b><p>Single-owner access · Exness market data is read-only · No automatic broker orders · Strategy controls remain owner-only.</p></div><span style={{color:"#e7bf62",fontSize:11,fontWeight:900,letterSpacing:1}}>DXB BOT SIGNALS</span></div>
+      <section id="owner-access" className="dxb-home-login" style={{...panel}}>
+        <h2 style={{...title,fontSize:25}}>Owner sign in</h2>
+        <p style={{...muted,lineHeight:1.7}}>This is a private, single-owner workspace. Public registration, memberships, subscriptions and customer payments are not available.</p>
+        <form onSubmit={auth}>
+          {field("Owner email",email,setEmail,"email","Your authorized email address")}
+          {field("Password",password,setPassword,"password","Your private password")}
+          <button disabled={busy||!email.trim()||!password} style={{...button,width:"100%",marginTop:18,opacity:busy?0.65:1}}>{busy?"Signing in…":"Sign in to private workspace"}</button>
+        </form>
+        <div style={{...muted,marginTop:16,borderTop:"1px solid #26384d",paddingTop:13}}>Only an account with the owner administrator role can enter.</div>
+      </section>
     </section>:!profile?<section style={panel}>{accountLoading?"Loading your account…":(error||"Account details could not be loaded. Please sign out and sign in again.")}<div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap"}}><button style={{...button,opacity:accountLoading?0.65:1}} disabled={accountLoading} onClick={()=>{if(session)load(session);else bad(new Error("Your sign-in session is missing. Please sign out and sign in again."));}}>{accountLoading?"Retrying…":"Retry account loading"}</button><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div></section>:<>
       <div className="workspace-navigation">
         <nav className="desktop-workspace-nav" aria-label="Workspace navigation" role="tablist">{nav.map(([id,label])=><button role="tab" aria-selected={tab===id} key={id} onClick={()=>setTab(id)} style={{whiteSpace:"nowrap",flex:"0 0 auto",border:"1px solid "+(tab===id?"#2563eb":"#dbe3ec"),background:tab===id?"#eaf3ff":"#ffffff",color:tab===id?"#1d4ed8":"#334155",borderRadius:10,padding:"10px 13px",fontSize:12,fontWeight:tab===id?850:700,cursor:"pointer",boxShadow:tab===id?"inset 0 0 0 1px rgba(37,99,235,.08)":"none"}}>{label}</button>)}</nav>
