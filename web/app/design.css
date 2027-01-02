@@ -777,3 +777,22 @@ html,body,.dxb-ui{
 .dxb-ui .dxb-page-content pre{background:#f4f7fa!important;color:#26384d!important;border:1px solid #dce4ed!important}
 @media(max-width:900px){.dxb-ui{padding:8px 8px 24px!important}.dxb-ui .dxb-topbar{padding:12px!important;min-height:70px;border-radius:11px!important}.dxb-ui .workspace-navigation{padding:4px!important;margin-bottom:10px!important}.dxb-ui .desktop-workspace-nav{gap:3px!important}.dxb-ui .desktop-workspace-nav button{padding:9px 11px!important;font-size:11px!important;min-height:40px!important}.dxb-ui .terminal-workspace{grid-template-columns:minmax(0,1fr)!important}.dxb-ui .terminal-watchlist{max-height:360px;overflow:auto}.dxb-ui .dxb-page-heading{padding-bottom:10px}}
 @media(max-width:600px){.dxb-ui .dxb-topbar{align-items:flex-start!important;flex-wrap:wrap!important;gap:8px!important}.dxb-ui .dxb-topbar h1{font-size:21px!important}.dxb-ui .dxb-topbar>div:last-child{width:100%;justify-content:space-between}.dxb-ui .desktop-workspace-nav{scroll-snap-type:x proximity}.dxb-ui .desktop-workspace-nav button{scroll-snap-align:start;flex:0 0 auto!important}.dxb-ui .dxb-page-heading{align-items:flex-start}.dxb-ui .dxb-page-context{width:100%}.dxb-ui table{min-width:560px}.dxb-ui .dxb-chart-quotes{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+
+
+/* 2027-01 homepage/navigation correction: no global left sidebar. */
+.dxb-ui{display:block!important;grid-template-columns:minmax(0,1fr)!important;grid-auto-flow:row!important;width:100%!important;max-width:1920px!important;margin-inline:auto!important}
+.dxb-ui>.dxb-topbar,.dxb-ui>.dxb-flash,.dxb-ui>.workspace-navigation,.dxb-ui>.dxb-page-content{grid-column:auto!important;width:100%!important;min-width:0!important}
+.dxb-ui>.workspace-navigation{display:block!important;position:relative!important;inset:auto!important;height:auto!important;padding:0!important;margin:0 0 14px!important;border:0!important;border-right:0!important;background:transparent!important;box-shadow:none!important}
+.dxb-ui .desktop-workspace-nav{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;justify-content:flex-start!important;grid-template-columns:none!important;width:100%!important;height:auto!important;min-height:0!important;overflow-x:auto!important;overflow-y:hidden!important;padding:8px!important;gap:7px!important}
+.dxb-ui .desktop-workspace-nav button{display:inline-flex!important;flex:0 0 auto!important;width:auto!important;min-width:0!important;justify-content:center!important;text-align:center!important;white-space:nowrap!important}
+.dxb-ui .mobile-menu-toggle,.dxb-ui .mobile-workspace-menu{display:none!important}
+.dxb-home-auth{animation:dxb-home-enter .72s cubic-bezier(.2,.75,.25,1) both}
+.dxb-home-auth .dxb-home-auth-hero{animation:dxb-home-rise .8s cubic-bezier(.2,.75,.25,1) both}
+.dxb-home-auth .dxb-home-auth-card{animation:dxb-home-rise .65s cubic-bezier(.2,.75,.25,1) both;animation-delay:var(--dxb-delay,0ms);transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease}
+.dxb-home-auth .dxb-home-auth-card:hover{transform:translateY(-4px);border-color:#b58a35!important;box-shadow:0 18px 38px rgba(5,12,24,.2)!important}
+.dxb-home-auth .dxb-home-auth-hero:after{content:"";display:block;position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 20%,rgba(255,255,255,.075) 45%,transparent 68%);transform:translateX(-120%);animation:dxb-home-sheen 2.2s ease .45s 1 both}
+@keyframes dxb-home-enter{from{opacity:0}to{opacity:1}}
+@keyframes dxb-home-rise{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+@keyframes dxb-home-sheen{to{transform:translateX(120%)}}
+@media(max-width:700px){.dxb-ui>.workspace-navigation{position:relative!important;inset:auto!important;width:100%!important;height:auto!important}.dxb-ui .desktop-workspace-nav{flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important}.dxb-ui .desktop-workspace-nav button{flex:0 0 auto!important}}
+@media(prefers-reduced-motion:reduce){.dxb-home-auth,.dxb-home-auth .dxb-home-auth-hero,.dxb-home-auth .dxb-home-auth-card,.dxb-home-auth .dxb-home-auth-hero:after{animation:none!important;transition:none!important;transform:none!important;opacity:1!important}}
