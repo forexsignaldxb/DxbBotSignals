@@ -13,7 +13,8 @@ alter table public.demo_account_ledger add constraint demo_account_ledger_balanc
 alter table public.demo_trades
     add column if not exists specification_version text,
     add column if not exists close_price numeric(20,10),
-    add column if not exists close_idempotency_key text;
+    add column if not exists close_idempotency_key text,
+    add column if not exists price_value_per_lot numeric(24,10);
 
 create unique index if not exists demo_trades_close_idempotency_unique
     on public.demo_trades(close_idempotency_key)
@@ -32,7 +33,8 @@ create or replace function public.open_demo_trade(
     p_take_profit numeric,
     p_estimated_stop_loss numeric,
     p_margin_required numeric,
-    p_specification_version text
+    p_specification_version text,
+    p_price_value_per_lot numeric
 )
 returns public.demo_trades
 language plpgsql
@@ -60,6 +62,7 @@ begin
        or p_stop_loss is null or p_stop_loss <= 0
        or p_estimated_stop_loss is null or p_estimated_stop_loss <= 0
        or p_margin_required is null or p_margin_required <= 0
+       or p_price_value_per_lot is null or p_price_value_per_lot <= 0
        or p_specification_version is null or length(trim(p_specification_version)) = 0 then
         raise exception 'Demo order request is incomplete or invalid' using errcode = '22023';
     end if;
@@ -123,11 +126,11 @@ begin
     insert into public.demo_trades(
         account_id,user_id,idempotency_key,source,symbol,direction,order_type,status,
         volume,requested_entry,execution_entry,stop_loss,take_profit,
-        estimated_stop_loss,margin_required,specification_version,opened_at
+        estimated_stop_loss,margin_required,specification_version,price_value_per_lot,opened_at
     ) values (
         p_account_id,p_user_id,p_idempotency_key,p_source,p_symbol,p_direction,'MARKET','OPEN',
         p_volume,p_execution_entry,p_execution_entry,p_stop_loss,p_take_profit,
-        p_estimated_stop_loss,p_margin_required,p_specification_version,now()
+        p_estimated_stop_loss,p_margin_required,p_specification_version,p_price_value_per_lot,now()
     ) returning * into created;
     return created;
 end;
@@ -201,6 +204,10 @@ begin
     where id = p_trade_id
     returning * into closed;
 
+    insert into public.demo_daily_risk(account_id,user_id,utc_day,opening_equity)
+    values (p_account_id,p_user_id,day_utc,greatest(account_row.balance, 0.01))
+    on conflict (account_id,utc_day) do nothing;
+
     update public.demo_daily_risk
     set realized_pnl = realized_pnl + p_realized_pnl,
         floating_pnl = floating_pnl - trade_row.floating_pnl,
@@ -222,7 +229,7 @@ begin
 end;
 $$;
 
-revoke all on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text) from public, anon, authenticated;
+revoke all on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text,numeric) from public, anon, authenticated;
 revoke all on function public.close_demo_trade(uuid,uuid,uuid,text,numeric,numeric) from public, anon, authenticated;
 grant execute on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text) to service_role;
 grant execute on function public.close_demo_trade(uuid,uuid,uuid,text,numeric,numeric) to service_role;
