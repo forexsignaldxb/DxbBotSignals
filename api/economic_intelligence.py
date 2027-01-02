@@ -89,12 +89,12 @@ def _technical_context(candles: list[dict[str, Any]], quote: dict[str, Any]) -> 
         risk = abs(item["entry"] - item["stop"])
         if risk <= 0 or item["entry"] <= 0:
             continue
-        target = item["entry"] + 2 * risk if name.startswith("LONG") else item["entry"] - 2 * risk
+        target = item["entry"] + 1.3 * risk if name.startswith("LONG") else item["entry"] - 1.3 * risk
         if target <= 0 or item["stop"] <= 0:
             continue
         item["target_1"] = target
         item["risk_distance"] = risk
-        item["risk_reward"] = "1:2"
+        item["risk_reward"] = "1:1.3"
         for key in ("entry", "stop", "target_1", "risk_distance"):
             item[key] = round(item[key], 8)
     return {"levels": levels, "candidate_levels": candidates, "candles_used": len(closed)}
@@ -145,13 +145,13 @@ def _call_gemini(prompt: str) -> dict[str, Any]:
     if not api_key:
         raise HTTPException(503, "Gemini AI is not configured on the API service. No analysis was generated.")
     model = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
-    url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":generateContent?key=" + urllib.parse.quote(api_key, safe="")
+    url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":generateContent"
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.2, "topP": 0.8, "maxOutputTokens": 1800, "responseMimeType": "application/json"},
     }
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+        headers={"Content-Type": "application/json", "Accept": "application/json", "x-goog-api-key": api_key}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=35) as response:
             body = json.loads(response.read().decode("utf-8"))
@@ -170,6 +170,22 @@ def _call_gemini(prompt: str) -> dict[str, Any]:
         raise HTTPException(503, "AI analysis is temporarily unavailable or returned an invalid response. Please retry.") from None
 
 
+def _fresh_quote(feed: Any, symbol: str, attempts: int = 8) -> dict[str, Any]:
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            quote = feed.quote(symbol)
+            age = quote.get("age_seconds")
+            if not quote.get("stale") and age is not None and float(age) <= 15:
+                return quote
+            last_error = "The selected instrument's Exness quote is stale."
+        except Exception as exc:
+            last_error = exc
+        if attempt + 1 < attempts:
+            time.sleep(0.5)
+    raise HTTPException(503, "A fresh Exness quote has not arrived yet. Wait a few seconds and retry.") from None
+
+
 def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news_provider: Any) -> dict[str, Any]:
     symbol = str(symbol or "").strip().upper()
     event_key = str(event_key or "").strip().upper()
@@ -186,9 +202,7 @@ def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news
         if cached and time.time() - cached[0] < 90:
             return dict(cached[1])
     try:
-        quote = feed.quote(symbol)
-        if quote.get("stale") or quote.get("age_seconds") is None or quote["age_seconds"] > 15:
-            raise HTTPException(503, "The selected instrument's Exness quote is stale. Wait for a fresh quote before analysis.")
+        quote = _fresh_quote(feed, symbol)
         m15 = feed.candles(symbol, "M15", 180)
         h1 = feed.candles(symbol, "H1", 120)
     except HTTPException:
