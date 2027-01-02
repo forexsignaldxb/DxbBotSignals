@@ -29,6 +29,23 @@ class EconomicIntelligenceTests(unittest.TestCase):
                                1.3 * candidate["risk_distance"], places=6)
         self.assertEqual(candidate["risk_reward"], "1:1.3")
 
+    def test_fresh_quote_retries_until_first_tick_arrives(self):
+        class Feed:
+            def __init__(self):
+                self.calls = 0
+
+            def quote(self, symbol):
+                self.calls += 1
+                if self.calls == 1:
+                    raise RuntimeError("waiting for first tick")
+                return {"bid": 1.1, "ask": 1.1002, "age_seconds": 0.4, "stale": False}
+
+        feed = Feed()
+        from economic_intelligence import _fresh_quote
+        quote = _fresh_quote(feed, "EURUSD")
+        self.assertEqual(feed.calls, 2)
+        self.assertFalse(quote["stale"])
+
     def test_event_observations_do_not_invent_consensus(self):
         news = {
             "metrics": [{"key": "cpi", "actual": 3.1, "previous": 3.0, "unit": "%"}],
