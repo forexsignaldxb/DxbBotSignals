@@ -112,7 +112,7 @@ begin
         raise exception 'Server-calculated stop-loss amount does not match the trade inputs' using errcode = '23514';
     end if;
     if calculated_loss > equity * 0.05 then
-        raise exception 'Estimated stop-loss risk exceeds the 5% per-trade limit' using errcode = '23514';
+        raise exception 'Estimated stop-loss risk exceeds the 5%% per-trade limit' using errcode = '23514';
     end if;
     if daily_loss >= risk_row.opening_equity * 0.10 then
         raise exception 'Daily loss limit reached; new demo orders are blocked' using errcode = '23514';
