@@ -107,7 +107,7 @@ export default function Home() {
   const [mode,setMode]=useState("login"),[email,setEmail]=useState(""),[password,setPassword]=useState(""),[fullName,setFullName]=useState("");
   const [plans,setPlans]=useState([]),[banks,setBanks]=useState([]),[payments,setPayments]=useState([]),[subscription,setSubscription]=useState(null);
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
-  const [symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
+  const [symbol,setSymbol]=useState(""),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
   const [exnessInstruments,setExnessInstruments]=useState([]),[exnessTradableInstruments,setExnessTradableInstruments]=useState([]),[exnessCatalogueLoading,setExnessCatalogueLoading]=useState(false),[exnessCatalogueError,setExnessCatalogueError]=useState(""),[exnessCatalogueRetry,setExnessCatalogueRetry]=useState(0);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
@@ -373,12 +373,6 @@ export default function Home() {
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
   const chartSymbolIsVisible=instrumentCatalog.some(item=>item.symbol===symbol);
   
-  useEffect(()=>{
-    if(instrumentCatalog.length&&!chartSymbolIsVisible){
-      setSymbol(instrumentCatalog[0].symbol);
-      setInstrumentCategory("All");
-    }
-  },[instrumentCatalog.length,chartSymbolIsVisible]);
   const activeName=subscription?.plans?.name||"No active subscription";
   const remainingLabel=[Math.floor(remaining/3600),Math.floor((remaining%3600)/60),remaining%60].map(v=>String(v).padStart(2,"0")).join(":");
   const trialAlreadyUsed=payments.some(p=>p.plans?.code==="trial24h"&&["pending","approved"].includes(p.status));
@@ -704,7 +698,25 @@ export default function Home() {
       </section>}
       {tab==="prices"&&<MarketWatch api={API} token={session.access_token}/>}
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
-      {tab==="charts"&&<section aria-label="Chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:8}}><MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/></section>}
+      {tab==="charts"&&<section aria-label="Chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:12}}>
+        {!symbol?<div style={{...panel,display:"grid",gap:14}}>
+          <div><h2 style={{margin:"0 0 6px",fontSize:20,color:"#f8fafc"}}>Select a market to open chart</h2><p style={{...muted,margin:0}}>Choose an available Exness instrument. The chart will open only after you select a pair.</p></div>
+          {exnessCatalogueLoading&&<p style={muted}>Loading your tradable Exness instruments…</p>}
+          {exnessCatalogueError&&<p role="alert" style={{color:"#fca5a5",fontSize:13}}>{exnessCatalogueError}</p>}
+          <label style={{display:"grid",gap:7,color:"#cbd5e1",fontSize:12,fontWeight:800}}>MARKET / SYMBOL
+            <select aria-label="Select market to open chart" value="" onChange={event=>{if(event.target.value)setSymbol(event.target.value);}} disabled={!instrumentCatalog.length} style={{width:"100%",minHeight:48,background:"#08111f",color:"#f8fafc",border:"1px solid #475569",borderRadius:9,padding:"10px 12px",fontSize:14}}>
+              <option value="">{instrumentCatalog.length?"Choose an instrument…":"No tradable instruments available"}</option>
+              {instrumentCatalog.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
+            </select>
+          </label>
+          {visibleInstrumentGroups.length>0&&<div style={{display:"grid",gap:12}}>
+            {visibleInstrumentGroups.map(group=><div key={group.category}><h3 style={{margin:"0 0 8px",fontSize:13,color:"#7dd3fc"}}>{group.category}</h3><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(112px,1fr))",gap:7}}>
+              {group.items.map(item=><button key={item.symbol} type="button" onClick={()=>setSymbol(item.symbol)} style={{minHeight:42,padding:"9px 10px",border:"1px solid #34465d",borderRadius:8,background:"#0b1727",color:"#e2e8f0",fontWeight:800,cursor:"pointer"}}>{item.symbol}</button>)}
+            </div></div>)}
+          </div>}
+          {!exnessCatalogueLoading&&!exnessCatalogueError&&!instrumentCatalog.length&&<p style={muted}>The Exness instrument list is empty. Check the owner Exness connection and reload the catalogue.</p>}
+        </div>:<MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/>}
+      </section>}
       {tab==="demo-trading"&&<DemoTradingTerminal api={API} token={session.access_token} symbol={symbol} instruments={instrumentCatalog} onSymbolChange={setSymbol}/>}
       {tab==="forex-news"&&<EconomicNews api={API} token={session.access_token} symbol={symbol} instruments={instrumentCatalog} onSymbolChange={setSymbol}/>}
       {allowed&&tab==="calculator"&&<ProfitLossCalculator instruments={instrumentCatalog}/>} 
