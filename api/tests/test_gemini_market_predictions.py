@@ -1,7 +1,7 @@
 import unittest
-from claude_market_predictions import _features, SCENARIOS, SECONDS
+from gemini_market_predictions import _features, SCENARIOS, SECONDS
 
-class ClaudeMarketPredictionTests(unittest.TestCase):
+class GeminiMarketPredictionTests(unittest.TestCase):
     def test_feature_calculation(self):
         rows=[]
         for i in range(80):

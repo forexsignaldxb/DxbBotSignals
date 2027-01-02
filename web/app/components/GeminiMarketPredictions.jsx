@@ -11,14 +11,14 @@ const scenarios=[
 ];
 const panel={background:"linear-gradient(145deg,#101b2b,#0a1422)",border:"1px solid #26384d",borderRadius:15,padding:16};
 const muted={color:"#94a3b8",fontSize:12,lineHeight:1.65};
-export default function ClaudeMarketPredictions({api,token}){
+export default function GeminiMarketPredictions({api,token}){
  const [symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15");
  const [result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState("");
  async function generate(){
   if(!api||!token){setError("Owner sign-in or API connection is missing.");return;}
   setLoading(true);setError("");
   try{
-   const response=await fetch(api+"/v1/ai/claude/market-predictions",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({symbol,timeframe}),cache:"no-store"});
+   const response=await fetch(api+"/v1/ai/gemini/market-predictions",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({symbol,timeframe}),cache:"no-store"});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(data.detail||data.message||("Prediction request failed (HTTP "+response.status+")."));
    setResult(data);
@@ -28,7 +28,7 @@ export default function ClaudeMarketPredictions({api,token}){
  const biasColor=result?.market_bias==="BULLISH"?"#34d399":result?.market_bias==="BEARISH"?"#fb7185":"#fbbf24";
  return <section style={{display:"grid",gap:14,minWidth:0}}>
   <section style={{...panel,display:"grid",gap:13}}>
-   <div><div style={{color:"#c4a65a",fontSize:10,fontWeight:900,letterSpacing:2}}>CLAUDE · MARKET SCENARIO ENGINE</div><h2 style={{color:"#f8fafc",fontSize:22,margin:"7px 0"}}>AI Market Predictions</h2><p style={muted}>Compare plausible market paths using closed Exness candles. This module is separate from DXB signals and does not execute trades.</p></div>
+   <div><div style={{color:"#c4a65a",fontSize:10,fontWeight:900,letterSpacing:2}}>Gemini · MARKET SCENARIO ENGINE</div><h2 style={{color:"#f8fafc",fontSize:22,margin:"7px 0"}}>AI Market Predictions</h2><p style={muted}>Compare plausible market paths using closed Exness candles. This module is separate from DXB signals and does not execute trades.</p></div>
    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10}}>
     <label style={muted}>Instrument<select value={symbol} onChange={e=>{setSymbol(e.target.value);setResult(null);}} style={{display:"block",width:"100%",marginTop:6,padding:12,borderRadius:10,border:"1px solid #3b4d63",background:"#08111f",color:"#e5edf7"}}>{assets.map(([v,n])=><option key={v} value={v}>{n} · {v}</option>)}</select></label>
     <label style={muted}>Timeframe<select value={timeframe} onChange={e=>{setTimeframe(e.target.value);setResult(null);}} style={{display:"block",width:"100%",marginTop:6,padding:12,borderRadius:10,border:"1px solid #3b4d63",background:"#08111f",color:"#e5edf7"}}>{frames.map(v=><option key={v}>{v}</option>)}</select></label>
@@ -36,7 +36,7 @@ export default function ClaudeMarketPredictions({api,token}){
    </div><div style={{...muted,fontSize:11}}>Configured instruments only · M5 to D1 · read-only Exness data</div>
   </section>
   {error&&<div role="alert" style={{...panel,borderColor:"#9f1239",color:"#fda4af"}}>{error}</div>}
-  {loading&&<section style={panel}><b style={{color:"#e2e8f0"}}>Reviewing market structure and scenarios…</b><p style={muted}>Claude is analysing the latest fully closed candles. This may take several seconds.</p></section>}
+  {loading&&<section style={panel}><b style={{color:"#e2e8f0"}}>Reviewing market structure and scenarios…</b><p style={muted}>Gemini is analysing the latest fully closed candles. This may take several seconds.</p></section>}
   {!result&&!loading&&!error&&<section style={{...panel,textAlign:"center",padding:28}}><div style={{fontSize:30}}>◈</div><b style={{color:"#e2e8f0"}}>No analysis generated yet</b><p style={muted}>Choose an instrument and timeframe, then generate a fresh scenario analysis.</p></section>}
   {result&&<>
    <section style={{...panel,display:"grid",gap:10}}>

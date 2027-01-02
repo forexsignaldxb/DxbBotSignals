@@ -1,10 +1,10 @@
-"""Owner-only Claude scenario analysis over closed Exness candles. Analysis only."""
+"""Owner-only Gemini scenario analysis over closed Exness candles. Analysis only."""
 from __future__ import annotations
-import json, math, os, threading, time, urllib.error, urllib.request
+import json, math, os, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
-class ClaudePredictionError(RuntimeError):
+class GeminiPredictionError(RuntimeError):
     pass
 
 SCENARIOS=("bullish_continuation","bearish_continuation","sideways_range","bullish_breakout","bearish_breakout","fakeout","reversal","no_trade")
@@ -55,10 +55,10 @@ _SCHEMA={"type":"object","properties":{
  "key_risks":{"type":"array","items":{"type":"string"}},"no_trade_conditions":{"type":"array","items":{"type":"string"}}
 },"required":["market_bias","confidence","time_horizon","summary","scenario_likelihoods","scenario_details","key_risks","no_trade_conditions"],"additionalProperties":False}
 
-def _call_claude(symbol,timeframe,features):
-    key=os.getenv("ANTHROPIC_API_KEY","").strip()
-    if not key: raise ClaudePredictionError("Claude is not configured. Add ANTHROPIC_API_KEY to the dxb-bot-signals-api Render environment.")
-    model=os.getenv("ANTHROPIC_MODEL","claude-sonnet-5-6").strip()
+def _call_gemini(symbol,timeframe,features):
+    key=(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+    if not key: raise GeminiPredictionError("Gemini is not configured. Add GEMINI_API_KEY to the dxb-bot-signals-api Render environment.")
+    model=(os.getenv("GEMINI_MARKET_PREDICTIONS_MODEL") or "gemini-3.8-flash").strip()
     prompt={"instrument":symbol,"timeframe":timeframe,"evidence_source":"Exness broker Bid OHLC candles","market_features":features,
       "rules":[
        "Assess plausible near-term paths using only the supplied closed-candle evidence.",
@@ -70,25 +70,48 @@ def _call_claude(symbol,timeframe,features):
        "Use UNCERTAIN and LOW confidence when evidence conflicts or is insufficient.",
        "This is separate from DXB signals. Never publish a signal or place an order."
       ]}
-    body={"model":model,"max_tokens":2400,"messages":[{"role":"user","content":json.dumps(prompt,separators=(",",":"),ensure_ascii=False)}],
-      "output_config":{"format":{"type":"json_schema","schema":_SCHEMA}}}
-    req=urllib.request.Request("https://api.anthropic.com/v1/messages",data=json.dumps(body).encode(),headers={
-      "content-type":"application/json","x-api-key":key,"anthropic-version":"2023-06-01","accept":"application/json","user-agent":"DXB-BOT-SIGNALS/1.0"},method="POST")
-    try:
-      with urllib.request.urlopen(req,timeout=55) as response: payload=json.loads(response.read().decode())
-    except urllib.error.HTTPError as exc:
-      if exc.code in (401,403): raise ClaudePredictionError("Anthropic rejected the API key or workspace permissions.")
-      if exc.code==429: raise ClaudePredictionError("Claude API rate limit reached. Wait briefly and retry.")
-      raise ClaudePredictionError("Claude API request failed (HTTP "+str(exc.code)+").")
-    except Exception as exc: raise ClaudePredictionError("Could not reach Claude API ("+type(exc).__name__+").")
-    block=next((x for x in payload.get("content",[]) if isinstance(x,dict) and x.get("type")=="text"),None)
-    try: result=json.loads(block["text"])
-    except Exception: raise ClaudePredictionError("Claude returned no valid structured prediction.")
+    # Gemini structured output supports a JSON Schema subset; omit unsupported keywords.
+    def clean_schema(value):
+      if isinstance(value,dict):
+        return {k:clean_schema(v) for k,v in value.items() if k!="additionalProperties"}
+      if isinstance(value,list): return [clean_schema(v) for v in value]
+      return value
+    body={"contents":[{"role":"user","parts":[{"text":json.dumps(prompt,separators=(",",":"),ensure_ascii=False)}]}],
+      "generationConfig":{"temperature":0.15,"topP":0.8,"maxOutputTokens":2400,
+        "responseMimeType":"application/json","responseJsonSchema":clean_schema(_SCHEMA)}}
+    url="https://generativelanguage.googleapis.com/v1beta/models/"+urllib.parse.quote(model,safe="-")+":generateContent"
+    req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={
+      "content-type":"application/json","x-goog-api-key":key,"accept":"application/json",
+      "user-agent":"DXB-BOT-SIGNALS/1.0"},method="POST")
+    payload=None
+    for attempt in range(2):
+      try:
+        with urllib.request.urlopen(req,timeout=70) as response: payload=json.loads(response.read().decode())
+        break
+      except urllib.error.HTTPError as exc:
+        if exc.code in (401,403): raise GeminiPredictionError("Google rejected the Gemini API key or project permissions.")
+        if exc.code==429: raise GeminiPredictionError("Gemini free-tier or project rate limit reached. Wait briefly and retry.")
+        if exc.code in (500,502,503,504) and attempt==0:
+          time.sleep(1.5)
+          continue
+        raise GeminiPredictionError("Gemini API request failed (HTTP "+str(exc.code)+").")
+      except Exception as exc:
+        if attempt==0:
+          time.sleep(1.5)
+          continue
+        raise GeminiPredictionError("Could not reach Gemini API ("+type(exc).__name__+").")
+    if payload is None: raise GeminiPredictionError("Gemini did not return a response.")
+    candidates=payload.get("candidates",[])
+    parts=(candidates[0].get("content",{}).get("parts",[]) if candidates else [])
+    text="".join(x.get("text","") for x in parts if isinstance(x,dict) and isinstance(x.get("text"),str))
+    try: result=json.loads(text)
+    except Exception: raise GeminiPredictionError("Gemini returned no valid structured prediction.")
+    if not isinstance(result,dict): raise GeminiPredictionError("Gemini returned an invalid prediction object.")
     return result,model
 
 def generate_market_prediction(symbol,timeframe,market):
     timeframe=str(timeframe).upper()
-    if timeframe not in SECONDS: raise ClaudePredictionError("Unsupported timeframe.")
+    if timeframe not in SECONDS: raise GeminiPredictionError("Unsupported timeframe.")
     now_ms=int(time.time()*1000); seconds=SECONDS[timeframe]; rows=[]
     for row in market.get("candles",[]) if isinstance(market,dict) else []:
       try:
@@ -99,22 +122,22 @@ def generate_market_prediction(symbol,timeframe,market):
         rows.append({"timestamp":stamp,**values})
       except (KeyError,TypeError,ValueError,OverflowError): continue
     rows=sorted({x["timestamp"]:x for x in rows}.values(),key=lambda x:x["timestamp"])
-    if len(rows)<60: raise ClaudePredictionError("Exness supplied only "+str(len(rows))+" fully closed valid candles; at least 60 are required.")
+    if len(rows)<60: raise GeminiPredictionError("Exness supplied only "+str(len(rows))+" fully closed valid candles; at least 60 are required.")
     features=_features(rows[-500:],timeframe)
     cache_key=symbol+":"+timeframe+":"+str(rows[-1]["timestamp"])
     with _LOCK:
       cached=_CACHE.get(cache_key)
       if cached and time.time()-cached[0]<75:
         result=dict(cached[1]); result["cached"]=True; return result
-    analysis,model=_call_claude(symbol,timeframe,features)
+    analysis,model=_call_gemini(symbol,timeframe,features)
     values={}
     for key in SCENARIOS:
       try: value=float(analysis["scenario_likelihoods"][key])
-      except Exception: raise ClaudePredictionError("Claude scenario likelihoods were incomplete.")
-      if not math.isfinite(value): raise ClaudePredictionError("Claude returned an invalid scenario likelihood.")
+      except Exception: raise GeminiPredictionError("Gemini scenario likelihoods were incomplete.")
+      if not math.isfinite(value): raise GeminiPredictionError("Gemini returned an invalid scenario likelihood.")
       values[key]=max(0,min(100,value))
     total=sum(values.values())
-    if total<=0 or abs(total-100)>8: raise ClaudePredictionError("Claude scenario likelihoods did not form a valid 100% distribution.")
+    if total<=0 or abs(total-100)>8: raise GeminiPredictionError("Gemini scenario likelihoods did not form a valid 100% distribution.")
     values={k:round(v*100/total,1) for k,v in values.items()}
     drift=round(100-sum(values.values()),1)
     if drift: values[max(values,key=values.get)]=round(max(values.values())+drift,1)
