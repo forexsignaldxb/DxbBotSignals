@@ -230,12 +230,15 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         if not rows:
             raise HTTPException(404, "Open demo trade not found.")
         trade = rows[0]
-        _spec_row, _ = _spec(trade["symbol"])
         quote = _quote(feed, trade["symbol"])
         close_price = Decimal(str(quote["bid"] if trade["direction"] == "BUY" else quote["ask"]))
         entry = Decimal(str(trade["execution_entry"]))
         volume = Decimal(str(trade["volume"]))
-        value = Decimal(str(trade.get("price_value_per_lot") or _spec_row["price_value_per_lot"]))
+        stored_value = trade.get("price_value_per_lot")
+        if not stored_value:
+            _spec_row, _ = _spec(trade["symbol"])
+            stored_value = _spec_row["price_value_per_lot"]
+        value = Decimal(str(stored_value))
         pnl = ((close_price - entry) if trade["direction"] == "BUY" else (entry - close_price)) * volume * value
         pnl = pnl.quantize(Decimal("0.01"))
         row = _rpc("close_demo_trade", {
