@@ -195,6 +195,28 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         user_id = require_member(authorization)
         if x_trade_confirmation != "confirmed":
             raise HTTPException(400, "Explicit demo-order confirmation is required.")
+        prior_query = urllib.parse.urlencode({
+            "idempotency_key": "eq." + idempotency_key,
+            "user_id": "eq." + user_id,
+            "account_id": "eq." + str(payload.account_id),
+            "select": "*", "limit": "1",
+        })
+        prior_rows = _private_rest("/rest/v1/demo_trades?" + prior_query) or []
+        if prior_rows:
+            prior = prior_rows[0]
+            same_request = (
+                prior.get("symbol") == payload.symbol.upper()
+                and prior.get("direction") == payload.direction
+                and Decimal(str(prior.get("stop_loss"))) == payload.stop_loss
+                and (payload.take_profit is None or Decimal(str(prior.get("take_profit"))) == payload.take_profit)
+                and (payload.volume is None or Decimal(str(prior.get("volume"))) == payload.volume)
+                and payload.expected_execution_price == Decimal(str(prior.get("execution_entry")))
+                and payload.expected_specification_version == prior.get("specification_version")
+            )
+            if not same_request:
+                raise HTTPException(409, "This idempotency key was already used for a different demo order.")
+            account = _account(user_id, payload.account_id)
+            return {"item": prior, "account_code": account["account_code"], "demo_only": True, "replayed": True}
         preview, account, spec_row, _quote_row = _build_preview(payload, user_id, feed)
         _require_preview_confirmation(payload, preview)
         row = _rpc("open_demo_trade", {
