@@ -205,8 +205,31 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  // Bull/bear wallpaper cycle is paused; keep the chart background clear.
-  const wallpaperVisible=false;
+  const [wallpaperCycleEnabled,setWallpaperCycleEnabled]=useState(true);
+  const [wallpaperPreferenceReady,setWallpaperPreferenceReady]=useState(false);
+  const [wallpaperVisible,setWallpaperVisible]=useState(true);
+  useEffect(()=>{
+    try{setWallpaperCycleEnabled(window.localStorage.getItem("dxb-chart-wallpaper-cycle-v1")!=="off");}catch{}
+    setWallpaperPreferenceReady(true);
+  },[]);
+  useEffect(()=>{
+    if(!wallpaperPreferenceReady)return;
+    try{window.localStorage.setItem("dxb-chart-wallpaper-cycle-v1",wallpaperCycleEnabled?"on":"off");}catch{}
+  },[wallpaperCycleEnabled,wallpaperPreferenceReady]);
+  useEffect(()=>{
+    if(!wallpaperPreferenceReady)return;
+    if(!wallpaperCycleEnabled){setWallpaperVisible(false);return;}
+    let timer=null;
+    const showWallpaper=()=>{
+      setWallpaperVisible(true);
+      timer=setTimeout(()=>{
+        setWallpaperVisible(false);
+        timer=setTimeout(showWallpaper,15*60*1000);
+      },2*60*1000);
+    };
+    showWallpaper();
+    return ()=>{if(timer)clearTimeout(timer);};
+  },[wallpaperCycleEnabled,wallpaperPreferenceReady]);
   const marketSessions=[
     {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
     {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
@@ -868,18 +891,12 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
           {instruments.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
         </select>
       </label>
-      {appearanceOpen&&<section aria-label="Chart appearance settings" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,padding:12,margin:"0 0 10px",width:"100%",flex:"1 0 100%",boxSizing:"border-box",border:"1px solid #334155",borderRadius:10,background:"#0b1422"}}>
-        <div style={{gridColumn:"1 / -1",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><b style={{fontSize:10,color:"#cbd5e1",letterSpacing:.8}}>CHART APPEARANCE · SAVED ON THIS DEVICE</b><button type="button" onClick={()=>setAppearance({theme:"auto",background:"",text:"",grid:"",border:"",up:"#22c55e",down:"#ef4444",showGrid:true,crosshair:"normal"})} style={{background:"#172437",color:"#cbd5e1",border:"1px solid #475569",borderRadius:6,padding:"6px 8px",fontSize:10}}>Reset</button></div>
-        <label style={{display:"grid",gap:4,fontSize:10,color:"#aebdce"}}>Theme<select value={appearance.theme} onChange={e=>setAppearance(v=>({...v,theme:e.target.value}))} style={{padding:7,borderRadius:6,background:"#08111f",color:"#e2e8f0",border:"1px solid #34465d"}}><option value="auto">Automatic by chart type</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
-        {["background","text","grid","border","up","down"].map(key=><label key={key} style={{display:"grid",gap:4,fontSize:10,color:"#aebdce"}}>{({background:"Background",text:"Text",grid:"Grid",border:"Scale borders",up:"Bull candle",down:"Bear candle"})[key]}<input type="color" value={appearance[key]||chartPalette[key]} onChange={e=>setAppearance(v=>({...v,[key]:e.target.value}))} style={{width:"100%",height:34,padding:3,borderRadius:6,border:"1px solid #34465d",background:"#08111f"}}/></label>)}
-        <label style={{display:"flex",alignItems:"center",gap:7,fontSize:10,color:"#cbd5e1"}}><input type="checkbox" checked={appearance.showGrid} onChange={e=>setAppearance(v=>({...v,showGrid:e.target.checked}))}/> Show grid lines</label>
-        <label style={{display:"grid",gap:4,fontSize:10,color:"#aebdce"}}>Crosshair<select value={appearance.crosshair} onChange={e=>setAppearance(v=>({...v,crosshair:e.target.value}))} style={{padding:7,borderRadius:6,background:"#08111f",color:"#e2e8f0",border:"1px solid #34465d"}}><option value="normal">Normal</option><option value="magnet">Magnet</option><option value="hidden">Hidden</option></select></label>
-      </section>}
       <div aria-label="Chart timeframe" style={{display:"flex",alignItems:"center",gap:4,overflowX:"auto",maxWidth:"100%",flex:"2 1 360px",padding:"2px 0",WebkitOverflowScrolling:"touch"}}>
         {Object.keys(PERIODS).map(period=><button key={period} type="button" aria-pressed={timeframe===period} onClick={()=>onTimeframeChange?.(period)} style={{flex:"0 0 auto",minWidth:39,minHeight:38,padding:"7px 9px",borderRadius:6,border:"1px solid "+(timeframe===period?"#38bdf8":"#334155"),background:timeframe===period?"#123047":"#0b1220",color:timeframe===period?"#7dd3fc":"#cbd5e1",fontSize:11,fontWeight:800,cursor:"pointer"}}>{period}</button>)}
       </div>
+      <button type="button" onClick={()=>setWallpaperCycleEnabled(enabled=>{const next=!enabled;if(!next)setWallpaperVisible(false);return next;})} aria-pressed={wallpaperCycleEnabled} title={wallpaperCycleEnabled?"Turn off the bull/bear wallpaper cycle":"Turn on the bull/bear wallpaper cycle"} style={{background:wallpaperCycleEnabled?"#123b36":"#172437",color:wallpaperCycleEnabled?"#6ee7b7":"#cbd5e1",border:"1px solid "+(wallpaperCycleEnabled?"#16845f":"#475569"),borderRadius:6,padding:"8px 10px",fontSize:10,fontWeight:800,whiteSpace:"nowrap"}}>WALLPAPER {wallpaperCycleEnabled?"ON":"OFF"}</button>
       <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>STYLE<select aria-label="Chart style" value={chartType} onChange={e=>setChartType(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="candles">Candles</option><option value="bars">OHLC bars</option><option value="line">Line</option><option value="area">Area</option></select></label>
-      <button type="button" onClick={()=>setAppearanceOpen(value=>!value)} aria-expanded={appearanceOpen} style={{background:appearanceOpen?"#123047":"#0b1220",color:"#cbd5e1",border:"1px solid #475569",borderRadius:6,padding:"8px 10px",fontSize:10,fontWeight:800}}>APPEARANCE</button>
+
       <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>SCALE<select aria-label="Price scale mode" value={scaleMode} onChange={e=>setScaleMode(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="normal">Normal</option><option value="log">Log</option><option value="percentage">%</option><option value="indexed">Indexed 100</option></select></label>
       <span aria-live="polite" style={{fontSize:10,fontWeight:800,color:"#7dd3fc",padding:"6px 8px",border:"1px solid "+chartPalette.border,borderRadius:6,whiteSpace:"nowrap"}}>{"DXB · TERMINAL"}</span>
       <button type="button" disabled={fetchDataLoading||bars.length<30||barsTimeframe!==timeframe} onClick={async()=>{setFetchDataLoading(true);setFetchDataError("");setFetchDataResult(null);try{const response=await fetch(api+"/v1/chart/fetch-data",{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify({symbol:marketSymbol,timeframe,candles:bars.slice(-300).map(x=>({timestamp:x.timestamp,open:x.open,high:x.high,low:x.low,close:x.close,volume:x.volume??0})),quote:brokerQuote||{},applied_indicators:{overlays,panels:indicatorPanels,settings:indicatorSettings}})});const body=await response.json();if(!response.ok)throw new Error(body.detail||"Could not fetch chart analysis");setFetchDataResult(body);}catch(error){setFetchDataError(error.message||"Gemini analysis is unavailable. Please try again.");}finally{setFetchDataLoading(false);}}} style={{background:"#123047",color:"#7dd3fc",border:"1px solid #25617d",borderRadius:7,padding:"9px 12px",minHeight:38,fontSize:12,fontWeight:800,cursor:"pointer",flex:"0 0 auto"}}>{fetchDataLoading?"FETCHING…":"✦ FETCH DATA"}</button>
