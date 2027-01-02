@@ -145,13 +145,13 @@ def _call_gemini(prompt: str) -> dict[str, Any]:
     if not api_key:
         raise HTTPException(503, "Gemini AI is not configured on the API service. No analysis was generated.")
     model = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
-    url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":generateContent?key=" + urllib.parse.quote(api_key, safe="")
+    url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":generateContent"
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
         "generationConfig": {"temperature": 0.2, "topP": 0.8, "maxOutputTokens": 1800, "responseMimeType": "application/json"},
     }
     request = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+        headers={"Content-Type": "application/json", "Accept": "application/json", "x-goog-api-key": api_key}, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=35) as response:
             body = json.loads(response.read().decode("utf-8"))
