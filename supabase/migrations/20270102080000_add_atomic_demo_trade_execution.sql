@@ -231,7 +231,7 @@ $$;
 
 revoke all on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text,numeric) from public, anon, authenticated;
 revoke all on function public.close_demo_trade(uuid,uuid,uuid,text,numeric,numeric) from public, anon, authenticated;
-grant execute on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text) to service_role;
+grant execute on function public.open_demo_trade(uuid,uuid,text,text,text,text,numeric,numeric,numeric,numeric,numeric,numeric,text,numeric) to service_role;
 grant execute on function public.close_demo_trade(uuid,uuid,uuid,text,numeric,numeric) to service_role;
 
 comment on function public.open_demo_trade is
