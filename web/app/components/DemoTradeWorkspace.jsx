@@ -44,7 +44,7 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
     <label style={{fontSize:11,color:"#94a3b8"}}>TAKE PROFIT OPTIONAL<input type="number" min="0" step="any" style={{...field,marginTop:4}} value={tp} onChange={e=>{setTp(e.target.value);setPreview(null);}} placeholder="Price"/></label>
     <div style={{fontSize:10,color:"#94a3b8",alignSelf:"end"}}>Automatic volume uses the account equity, risk settings and verified instrument specification. Manual volume remains subject to broker steps and the 5% risk cap.</div>
    </div>
-   <button type="button" disabled={busy||isBlocked} onClick={review} style={{width:"100%",padding:12,marginTop:10,background:"#0ea5e9",border:0,borderRadius:8,fontWeight:900,opacity:busy||isBlocked?.55:1}}>{busy?"CHECKING…":"REVIEW DEMO ORDER"}</button>
+   <button type="button" disabled={busy||isBlocked} onClick={review} style={{width:"100%",padding:12,marginTop:10,background:"#0ea5e9",border:0,borderRadius:8,fontWeight:900,opacity:(busy||isBlocked)?0.55:1}}>{busy?"CHECKING…":"REVIEW DEMO ORDER"}</button>
    {isBlocked&&<p style={{fontSize:11,color:"#fca5a5"}}>This instrument is excluded from demo trading.</p>}
    {preview&&<div style={{marginTop:10,padding:12,border:"1px solid #3c647b",borderRadius:8}}>
     <b style={{color:"#7dd3fc"}}>ORDER REVIEW · NOT PLACED</b>
