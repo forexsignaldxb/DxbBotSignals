@@ -27,6 +27,7 @@ export default function EconomicNews({api,token,symbol,instruments=[],onSymbolCh
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[group,setGroup]=useState("All"),[lastRefresh,setLastRefresh]=useState(null);
  const [analysisSymbol,setAnalysisSymbol]=useState(symbol||"XAUUSD"),[instrumentSearch,setInstrumentSearch]=useState(""),[eventKey,setEventKey]=useState("CPI"),[analysisStage,setAnalysisStage]=useState("PRE_RELEASE"),[aiLoading,setAiLoading]=useState(false),[aiError,setAiError]=useState(""),[aiResult,setAiResult]=useState(null);
  useEffect(()=>{if(symbol)setAnalysisSymbol(symbol);},[symbol]);
+ useEffect(()=>{setAiResult(null);setAiError("");},[analysisSymbol,eventKey,analysisStage]);
  const searchableInstruments=useMemo(()=>instruments.filter(item=>[item.symbol,item.display_name,item.category].some(value=>String(value||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase()))),[instruments,instrumentSearch]);
  const runAiAnalysis=useCallback(async(stage=analysisStage)=>{
   if(!api||!token)return;
