@@ -72,9 +72,9 @@ def health():
     return {"status":"ok","service":"dxb-bot-signals-api","utc":datetime.now(timezone.utc).isoformat()}
 
 @app.get("/v1/economic-news")
-def economic_news(authorization: str | None = Header(default=None)):
+def economic_news(refresh: bool = Query(default=False), authorization: str | None = Header(default=None)):
     require_member(authorization)
-    return get_economic_news()
+    return get_economic_news(force=refresh)
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
