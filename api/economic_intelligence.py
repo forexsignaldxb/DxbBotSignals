@@ -89,7 +89,10 @@ def _technical_context(candles: list[dict[str, Any]], quote: dict[str, Any]) -> 
         risk = abs(item["entry"] - item["stop"])
         if risk <= 0 or item["entry"] <= 0:
             continue
-        item["target_1"] = item["entry"] + 2 * risk if name.startswith("LONG") else item["entry"] - 2 * risk
+        target = item["entry"] + 2 * risk if name.startswith("LONG") else item["entry"] - 2 * risk
+        if target <= 0 or item["stop"] <= 0:
+            continue
+        item["target_1"] = target
         item["risk_distance"] = risk
         item["risk_reward"] = "1:2"
         for key in ("entry", "stop", "target_1", "risk_distance"):
@@ -114,6 +117,27 @@ def _event_observations(event_key: str, news: dict[str, Any]) -> dict[str, Any]:
         "consensus_note": "No market-consensus forecast is present in the connected official statistical feeds. Do not infer or invent one.",
         "source_data_updated_at": news.get("updated_at"),
     }
+
+
+def _safe_string_list(value: Any, limit: int = 8) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item).strip()[:500] for item in value[:limit] if isinstance(item, (str, int, float)) and str(item).strip()]
+
+
+def _safe_scenarios(value: Any) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    output = []
+    for item in value[:5]:
+        if not isinstance(item, dict):
+            continue
+        output.append({
+            "scenario": str(item.get("scenario") or "Scenario")[:120],
+            "condition": str(item.get("condition") or "")[:500],
+            "likely_market_response": str(item.get("likely_market_response") or "")[:700],
+        })
+    return output
 
 
 def _call_gemini(prompt: str) -> dict[str, Any]:
@@ -245,18 +269,18 @@ def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news
         "technical": technical,
         "analysis": {
             "headline": str(analysis.get("headline") or "News impact assessment"),
-            "macro_bias": str(analysis.get("macro_bias") or "MIXED").upper(),
-            "confidence": str(analysis.get("confidence") or "LOW").upper(),
+            "macro_bias": str(analysis.get("macro_bias") or "MIXED").upper() if str(analysis.get("macro_bias") or "MIXED").upper() in {"USD_BULLISH", "USD_BEARISH", "MIXED", "NEUTRAL"} else "MIXED",
+            "confidence": str(analysis.get("confidence") or "LOW").upper() if str(analysis.get("confidence") or "LOW").upper() in {"LOW", "MEDIUM", "HIGH"} else "LOW",
             "confidence_reason": str(analysis.get("confidence_reason") or ""),
             "release_readthrough": str(analysis.get("release_readthrough") or ""),
             "selected_instrument_view": str(analysis.get("selected_instrument_view") or ""),
-            "scenario_matrix": analysis.get("scenario_matrix") if isinstance(analysis.get("scenario_matrix"), list) else [],
+            "scenario_matrix": _safe_scenarios(analysis.get("scenario_matrix")),
             "setup_type": setup_type,
-            "setup_rationale": str(analysis.get("setup_rationale") or ""),
-            "wait_for": analysis.get("wait_for") if isinstance(analysis.get("wait_for"), list) else [],
-            "invalidation_conditions": analysis.get("invalidation_conditions") if isinstance(analysis.get("invalidation_conditions"), list) else [],
-            "risk_notes": analysis.get("risk_notes") if isinstance(analysis.get("risk_notes"), list) else [],
-            "data_gaps": analysis.get("data_gaps") if isinstance(analysis.get("data_gaps"), list) else [],
+            "setup_rationale": str(analysis.get("setup_rationale") or "")[:1200],
+            "wait_for": _safe_string_list(analysis.get("wait_for")),
+            "invalidation_conditions": _safe_string_list(analysis.get("invalidation_conditions")),
+            "risk_notes": _safe_string_list(analysis.get("risk_notes")),
+            "data_gaps": _safe_string_list(analysis.get("data_gaps")),
         },
         "prepared_setup": prepared_levels,
         "verified_specification": {"enabled": sizing_enabled, "version": spec_version},
