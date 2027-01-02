@@ -168,6 +168,14 @@ def _build_preview(payload: DemoOrderInput, user_id: str, feed: Any) -> tuple[di
     return result, account, spec_row, quote
 
 
+def _require_preview_confirmation(payload: DemoOrderInput, preview: dict[str, Any]) -> None:
+    if payload.expected_execution_price is None or not payload.expected_specification_version:
+        raise HTTPException(400, "Review the latest execution price and specification before confirming.")
+    if (payload.expected_execution_price != Decimal(preview["execution_price"])
+            or payload.expected_specification_version != preview["specification_version"]):
+        raise HTTPException(409, "The quote or broker specification changed. Review the order again before confirming.")
+
+
 def create_demo_execution_router(require_member: Callable[[str | None], str], feed: Any) -> APIRouter:
     router = APIRouter(prefix="/v1/demo-trades", tags=["demo-trading"])
 
@@ -188,11 +196,7 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         if x_trade_confirmation != "confirmed":
             raise HTTPException(400, "Explicit demo-order confirmation is required.")
         preview, account, spec_row, _quote_row = _build_preview(payload, user_id, feed)
-        if payload.expected_execution_price is None or not payload.expected_specification_version:
-            raise HTTPException(400, "Review the latest execution price and specification before confirming.")
-        if (payload.expected_execution_price != Decimal(preview["execution_price"])
-                or payload.expected_specification_version != preview["specification_version"]):
-            raise HTTPException(409, "The quote or broker specification changed. Review the order again before confirming.")
+        _require_preview_confirmation(payload, preview)
         row = _rpc("open_demo_trade", {
             "p_user_id": user_id, "p_account_id": str(payload.account_id),
             "p_idempotency_key": idempotency_key, "p_source": payload.source,
