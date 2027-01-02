@@ -111,7 +111,7 @@ export default function Home() {
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
   const [exnessInstruments,setExnessInstruments]=useState([]),[exnessTradableInstruments,setExnessTradableInstruments]=useState([]),[exnessCatalogueLoading,setExnessCatalogueLoading]=useState(false),[exnessCatalogueError,setExnessCatalogueError]=useState(""),[exnessCatalogueRetry,setExnessCatalogueRetry]=useState(0);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
-  const [tab,setTab]=useState("charts"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
+  const [tab,setTab]=useState("home"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
   const [exnessStatus,setExnessStatus]=useState(null),[exnessLoading,setExnessLoading]=useState(false),[exnessQuote,setExnessQuote]=useState(null),[exnessQuoteLoading,setExnessQuoteLoading]=useState(false);
   const [specImportLoading,setSpecImportLoading]=useState(false),[specImportReport,setSpecImportReport]=useState(null);
   const [validationState,setValidationState]=useState(null),[validationLoading,setValidationLoading]=useState(false),[validationSaving,setValidationSaving]=useState(false);
@@ -387,12 +387,13 @@ export default function Home() {
       setSession(data.session);
       const authorized=await load(data.session);
       if(!authorized)throw new Error("This account is not authorized for the private owner workspace.");
+      setTab("home");
       say("Private owner workspace sign-in completed.");
     }catch(e){bad(e);}finally{setBusy(false);}
   }
   async function logout(){
     await db.auth.signOut({scope:"local"});
-    setSession(null);setProfile(null);setTab("dashboard");
+    setSession(null);setProfile(null);setTab("home");
   }
   async function sendPayment(e){
     e.preventDefault();setBusy(true);
@@ -425,7 +426,7 @@ export default function Home() {
       await load(session);
     }catch(e){bad(e);}finally{setBusy(false);}
   }
-  const nav=[["charts","Trading Chart"],["market-watch","Market Watch"],["live-signals","Signals"],["demo-trading","Demo Trading"],["positions","Positions"],["demo-accounts","Demo Accounts"],["forex-news","Market News"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
+  const nav=[["home","Home"],["charts","Trading Chart"],["market-watch","Market Watch"],["live-signals","Signals"],["demo-trading","Demo Trading"],["positions","Positions"],["demo-accounts","Demo Accounts"],["forex-news","Market News"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
   const title={fontSize:20,margin:"0 0 14px"};
   return <main className="dxb-ui" style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
     <header className="dxb-topbar" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
@@ -819,7 +820,18 @@ export default function Home() {
 
       `}</style>
       <div className="dxb-page-content">
-      {tab!=="market-watch"&&<div className="dxb-page-heading"><div><div className="dxb-kicker">PRIVATE TRADING WORKSPACE</div><h2>{nav.find(([id])=>id===tab)?.[1]||"Workspace"}</h2><p>Market context for {symbol} · {timeframe} chart interval</p></div><div className="dxb-page-context"><span>{symbol}</span><span>{timeframe}</span><span>DEMO ONLY</span></div></div>}
+      {tab==="home"&&<section style={{maxWidth:1440,margin:"0 auto",display:"grid",gap:18}}>
+        <section style={{...panel,padding:"clamp(20px,3vw,34px)",background:"linear-gradient(135deg,#111d2d,#091321)"}}>
+          <div style={{color:"#d7b45d",fontSize:10,fontWeight:900,letterSpacing:2}}>PRIVATE OWNER WORKSPACE</div>
+          <h2 style={{...title,fontSize:"clamp(25px,3vw,34px)",marginTop:10}}>Welcome to DXB BOT SIGNALS</h2>
+          <p style={{...muted,lineHeight:1.75,maxWidth:760}}>You are signed in. Choose the workspace area you want to open. Your charts, market tools, signals and administration remain private to the owner account.</p>
+        </section>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(220px,1fr))",gap:12}}>
+          {[[ "charts","Trading Chart","Open the chart workspace and select an available Exness instrument." ],[ "market-watch","Market Watch","Review the available market watchlist and prices." ],[ "live-signals","Signals","Review analytical signals and their current status." ],[ "demo-trading","Demo Trading","Open the manual demo-position tracker." ],[ "positions","Positions","Review manually recorded demo positions." ],[ "forex-news","Market News","Review market news and instrument context." ],[ "demo-accounts","Demo Accounts","Open the available demo-account workspace tools." ],[ "settings","Settings","Open owner-only preferences and connection diagnostics." ]].filter(([id])=>id!=="positions"||profile?.role==="admin").map(([id,label,description])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:18,minHeight:120,border:"1px solid #2b4057",borderRadius:13,background:"#0b1727",color:"#e5edf7",cursor:"pointer",display:"grid",alignContent:"start",gap:8}}><span style={{fontSize:15,fontWeight:850}}>{label} <span style={{color:"#d7b45d"}}>→</span></span><span style={{fontSize:12,color:"#94a3b8",lineHeight:1.6,fontWeight:500}}>{description}</span></button>)}
+        </div>
+        <div style={{...muted,fontSize:11}}>Exness market data is read-only · MT5 integration is future planned only · Automatic broker execution is disabled.</div>
+      </section>}
+      {tab!=="market-watch"&&tab!=="home"&&<div className="dxb-page-heading"><div><div className="dxb-kicker">PRIVATE TRADING WORKSPACE</div><h2>{nav.find(([id])=>id===tab)?.[1]||"Workspace"}</h2><p>Market context for {symbol} · {timeframe} chart interval</p></div><div className="dxb-page-context"><span>{symbol}</span><span>{timeframe}</span><span>DEMO ONLY</span></div></div>}
       {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
       {tab==="demo-accounts"&&<DemoAccounts api={API} token={session.access_token}/>}
       {tab==="settings"&&<section style={{display:"grid",gap:14}}><section style={panel}><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>WORKSPACE PREFERENCES</div><h2 style={title}>Settings</h2><p style={{...muted,lineHeight:1.65}}>Owner-only workspace controls and connection diagnostics. Market data remains read-only; no broker orders are placed from this website.</p><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:9}}>{[["dashboard","Workspace overview"],["prices","Bid / Ask watchlist"],["exness","Exness connection"],["calculator","P/L calculator"],["pairs","Instrument directory"]].map(([id,label])=><button key={id} type="button" onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{textAlign:"left",padding:14,border:"1px solid #2b4057",borderRadius:11,background:"#0b1727",color:"#dbeafe",fontWeight:750,cursor:"pointer"}}>{label}<span style={{display:"block",fontSize:11,color:"#94a3b8",fontWeight:500,marginTop:5}}>Open settings section →</span></button>)}</div></section></section>}
