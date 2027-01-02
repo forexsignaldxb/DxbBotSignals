@@ -596,6 +596,21 @@ class ExnessMarketFeed:
             self._instrument_catalogue_at = time.time()
         return {**result, "cached": False, "cache_age_seconds": 0}
 
+    def instrument_conditions(self, symbol: str) -> dict[str, Any]:
+        """Fetch exact account-specific Exness trading conditions for one symbol."""
+        requested = str(symbol or "").strip().upper()
+        if not re.fullmatch(r"[A-Z0-9._-]{1,11}", requested):
+            raise ExnessAPIError(400, "A valid exact Exness broker symbol is required.")
+        access_point = self.ensure_ready()
+        api_key, _, account_id, _, private_key = self._config()
+        path = (
+            "/v1/configuration/accounts/" + account_id + "/instruments/"
+            + urllib.parse.quote(requested, safe="") + "/conditions"
+        )
+        payload = self._get_json(access_point, path, api_key, private_key)
+        if not isinstance(payload, dict):
+            raise ExnessAPIError(502, "Exness returned invalid instrument conditions.")
+        return payload
     def _start_stream(self, symbol: str):
         self._start_streams([symbol])
 
