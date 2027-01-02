@@ -29,6 +29,8 @@ _BLS_SERIES = {
 }
 _FRED_SERIES = {
     "FEDFUNDS": {"key": "fed_funds", "name": "Effective federal funds rate", "unit": "%", "group": "Interest Rates"},
+    "DFEDTARU": {"key": "fed_target_upper", "name": "Federal funds target range — upper bound", "unit": "%", "group": "Interest Rates"},
+    "DFEDTARL": {"key": "fed_target_lower", "name": "Federal funds target range — lower bound", "unit": "%", "group": "Interest Rates"},
     "RSXFS": {"key": "retail_sales", "name": "Retail sales and food services", "unit": "USD millions", "group": "US Demand & Supply"},
     "INDPRO": {"key": "industrial_production", "name": "Industrial production index", "unit": "index", "group": "US Demand & Supply"},
     "BUSINV": {"key": "business_inventories", "name": "Business inventories", "unit": "USD billions", "group": "US Demand & Supply"},
