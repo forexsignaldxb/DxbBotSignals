@@ -30,7 +30,7 @@ class DemoOrderInput(BaseModel):
     direction: str = Field(pattern=r"^(BUY|SELL)$")
     stop_loss: Decimal = Field(gt=0, max_digits=20, decimal_places=10)
     take_profit: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=10)
-    volume: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=8)
+    volume: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=4)
     source: str = Field(default="manual", pattern=r"^(manual|market_watch|signal)$")
 
 
@@ -79,7 +79,11 @@ def _quote(feed: Any, symbol: str) -> dict[str, Any]:
     except Exception as exc:
         status = getattr(exc, "status_code", None)
         raise HTTPException(status or 503, "A current Exness Bid/Ask quote is unavailable; no demo order was placed.") from None
-    if quote.get("stale") or quote.get("age_seconds") is None or float(quote["age_seconds"]) > 15:
+    try:
+        age = Decimal(str(quote.get("age_seconds")))
+    except (ValueError, TypeError):
+        age = Decimal("NaN")
+    if quote.get("stale") or not age.is_finite() or age < 0 or age > 15:
         raise HTTPException(503, "The Exness quote is stale; refresh the market price before trading.")
     try:
         bid, ask = Decimal(str(quote["bid"])), Decimal(str(quote["ask"]))
