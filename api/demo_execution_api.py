@@ -209,8 +209,9 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
                 and prior.get("direction") == payload.direction
                 and prior.get("source") == payload.source
                 and Decimal(str(prior.get("stop_loss"))) == payload.stop_loss
-                and ((prior.get("take_profit") is None) if payload.take_profit is None
-                     else Decimal(str(prior.get("take_profit"))) == payload.take_profit)
+                and ((prior.get("take_profit") is None and payload.take_profit is None)
+                     or (prior.get("take_profit") is not None and payload.take_profit is not None
+                         and Decimal(str(prior.get("take_profit"))) == payload.take_profit))
                 and (payload.volume is None or Decimal(str(prior.get("volume"))) == payload.volume)
                 and payload.expected_execution_price == Decimal(str(prior.get("execution_entry")))
                 and payload.expected_specification_version == prior.get("specification_version")
