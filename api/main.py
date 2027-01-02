@@ -14,6 +14,7 @@ from backtest_admin import create_backtest_admin_router
 from demo_accounts_api import create_demo_accounts_router
 from demo_execution_api import create_demo_execution_router
 from exness_instrument_specs import create_exness_specs_router, create_exness_specs_admin_router
+from economic_news import get_economic_news
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -69,6 +70,11 @@ def require_member(authorization: str | None):
 @app.get("/health")
 def health():
     return {"status":"ok","service":"dxb-bot-signals-api","utc":datetime.now(timezone.utc).isoformat()}
+
+@app.get("/v1/economic-news")
+def economic_news(authorization: str | None = Header(default=None)):
+    require_member(authorization)
+    return get_economic_news()
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
