@@ -3,6 +3,7 @@ from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
 
+from exness_market import ExnessMarketFeed
 from exness_instrument_specs import (
     ExnessSpecImportRequest, _pending_spec_candidate, create_exness_specs_admin_router,
 )
@@ -27,6 +28,14 @@ class ExnessPendingSpecImportTests(unittest.TestCase):
         self.assertIsNone(row["margin_per_lot"])
         self.assertEqual(len(row["source_sha256"]), 64)
 
+    def test_market_adapter_requests_exact_account_specific_condition_path(self):
+        feed = ExnessMarketFeed()
+        with patch.object(feed, "ensure_ready", return_value="https://gateway.example"), \\
+             patch.object(feed, "_config", return_value=("api-key", "private", "12345", "https://discovery.example", object())), \\
+             patch.object(feed, "_get_json", return_value={"volume_min": "0.01"}) as get_json:
+            result = feed.instrument_conditions("EURUSD.PRO")
+        self.assertEqual(result["volume_min"], "0.01")
+        self.assertEqual(get_json.call_args.args[1], "/v1/configuration/accounts/12345/instruments/EURUSD.PRO/conditions")
     def test_candidate_rejects_missing_or_invalid_volume_limits(self):
         self.assertIsNone(_pending_spec_candidate("EURUSD", {"volume_min": "0.01"}))
         self.assertIsNone(_pending_spec_candidate("BAD SYMBOL", {"volume_min": "0.01"}))
