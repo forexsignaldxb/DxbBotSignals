@@ -89,12 +89,12 @@ def _technical_context(candles: list[dict[str, Any]], quote: dict[str, Any]) -> 
         risk = abs(item["entry"] - item["stop"])
         if risk <= 0 or item["entry"] <= 0:
             continue
-        target = item["entry"] + 2 * risk if name.startswith("LONG") else item["entry"] - 2 * risk
+        target = item["entry"] + 1.3 * risk if name.startswith("LONG") else item["entry"] - 1.3 * risk
         if target <= 0 or item["stop"] <= 0:
             continue
         item["target_1"] = target
         item["risk_distance"] = risk
-        item["risk_reward"] = "1:2"
+        item["risk_reward"] = "1:1.3"
         for key in ("entry", "stop", "target_1", "risk_distance"):
             item[key] = round(item[key], 8)
     return {"levels": levels, "candidate_levels": candidates, "candles_used": len(closed)}
