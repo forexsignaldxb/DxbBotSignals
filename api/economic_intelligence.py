@@ -170,6 +170,22 @@ def _call_gemini(prompt: str) -> dict[str, Any]:
         raise HTTPException(503, "AI analysis is temporarily unavailable or returned an invalid response. Please retry.") from None
 
 
+def _fresh_quote(feed: Any, symbol: str, attempts: int = 8) -> dict[str, Any]:
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            quote = feed.quote(symbol)
+            age = quote.get("age_seconds")
+            if not quote.get("stale") and age is not None and float(age) <= 15:
+                return quote
+            last_error = "The selected instrument's Exness quote is stale."
+        except Exception as exc:
+            last_error = exc
+        if attempt + 1 < attempts:
+            time.sleep(0.5)
+    raise HTTPException(503, "A fresh Exness quote has not arrived yet. Wait a few seconds and retry.") from None
+
+
 def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news_provider: Any) -> dict[str, Any]:
     symbol = str(symbol or "").strip().upper()
     event_key = str(event_key or "").strip().upper()
@@ -186,9 +202,7 @@ def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news
         if cached and time.time() - cached[0] < 90:
             return dict(cached[1])
     try:
-        quote = feed.quote(symbol)
-        if quote.get("stale") or quote.get("age_seconds") is None or quote["age_seconds"] > 15:
-            raise HTTPException(503, "The selected instrument's Exness quote is stale. Wait for a fresh quote before analysis.")
+        quote = _fresh_quote(feed, symbol)
         m15 = feed.candles(symbol, "M15", 180)
         h1 = feed.candles(symbol, "H1", 120)
     except HTTPException:
