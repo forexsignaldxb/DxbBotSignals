@@ -32,6 +32,8 @@ class DemoOrderInput(BaseModel):
     take_profit: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=10)
     volume: Decimal | None = Field(default=None, gt=0, max_digits=14, decimal_places=4)
     source: str = Field(default="manual", pattern=r"^(manual|market_watch|signal)$")
+    expected_execution_price: Decimal | None = Field(default=None, gt=0, max_digits=20, decimal_places=10)
+    expected_specification_version: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class DemoTradeCloseInput(BaseModel):
@@ -186,6 +188,11 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         if x_trade_confirmation != "confirmed":
             raise HTTPException(400, "Explicit demo-order confirmation is required.")
         preview, account, spec_row, _quote_row = _build_preview(payload, user_id, feed)
+        if payload.expected_execution_price is None or not payload.expected_specification_version:
+            raise HTTPException(400, "Review the latest execution price and specification before confirming.")
+        if (payload.expected_execution_price != Decimal(preview["execution_price"])
+                or payload.expected_specification_version != preview["specification_version"]):
+            raise HTTPException(409, "The quote or broker specification changed. Review the order again before confirming.")
         row = _rpc("open_demo_trade", {
             "p_user_id": user_id, "p_account_id": str(payload.account_id),
             "p_idempotency_key": idempotency_key, "p_source": payload.source,
