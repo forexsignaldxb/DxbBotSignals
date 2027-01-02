@@ -57,7 +57,7 @@ begin
        or p_symbol is null or p_symbol !~ '^[A-Z0-9_.-]{2,32}$'
        or p_symbol in ('US30_X10','US500_X100','USTEC_X100')
        or p_direction not in ('BUY','SELL')
-       or p_volume is null or p_volume <= 0
+       or p_volume is null or p_volume <= 0 or p_volume <> round(p_volume, 4)
        or p_execution_entry is null or p_execution_entry <= 0
        or p_stop_loss is null or p_stop_loss <= 0
        or p_estimated_stop_loss is null or p_estimated_stop_loss <= 0
