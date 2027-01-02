@@ -550,6 +550,26 @@ export default function Home() {
         <article className="dxb-home-card"><div className="dxb-home-icon">▤</div><h3>Market intelligence</h3><p>Keep market context, news and workspace tools together in one terminal.</p></article>
       </div>
       <section className="dxb-home-story">
+        <div className="dxb-home-story-head"><div><div className="dxb-home-eyebrow">The product we are building</div><h3>More than a signals page: a private market-analysis terminal.</h3><p>DXB BOT SIGNALS is being developed as a single-owner workspace that brings broker-sourced market data, multi-window charting, signal review and manual demo tracking together. The website is the primary product; the Android experience is secondary.</p></div></div>
+        <div className="dxb-home-benefits">
+          <div className="dxb-home-benefit"><b>Four-market chart desk</b><span>Open a four-window chart layout for XAUUSD, BTCUSD, crude oil and EURUSD, with independent timeframe controls and the ability to close or add chart windows. Symbols load only when confirmed by the Exness catalogue.</span></div>
+          <div className="dxb-home-benefit"><b>Technical chart analysis</b><span>Chart work includes moving-average and ATR-based analysis, support and resistance, fair-value-gap and liquidity context, and subtle Sydney, Tokyo, London and New York session zones.</span></div>
+          <div className="dxb-home-benefit"><b>Exness market-data layer</b><span>Read-only broker connectivity supplies the available instruments, candles and Bid/Ask quotes. Market availability and broker symbol names are respected; unavailable or closed markets are not replaced with invented prices.</span></div>
+          <div className="dxb-home-benefit"><b>Signal lifecycle review</b><span>Review analytical signals, validation status and outcomes. Completed target or stop outcomes belong in history rather than remaining mixed with active signals. Publication remains subject to the owner's approval workflow.</span></div>
+          <div className="dxb-home-benefit"><b>Manual demo-position journal</b><span>Enter demo positions yourself and follow their running P/L and optional stop/target details. This is a tracker, not a funded or virtual-balance trading account.</span></div>
+          <div className="dxb-home-benefit"><b>Market tools and diagnostics</b><span>Use Market Watch, instrument search, market news, a P/L calculator, Exness connection checks and timeframe-health reports, including JSON export for scan results.</span></div>
+        </div>
+      </section>
+      <section className="dxb-home-story">
+        <div className="dxb-home-story-head"><div><div className="dxb-home-eyebrow">How the product is organised</div><h3>One workflow, from the market feed to your review.</h3><p>Each area has a defined role, with private controls kept separate from everyday chart and market viewing.</p></div></div>
+        <div className="dxb-home-steps">
+          <div className="dxb-home-step"><strong>01</strong><b>Market data</b><span>Read the Exness catalogue, supported candles and available Bid/Ask quotes.</span></div>
+          <div className="dxb-home-step"><strong>02</strong><b>Chart desk</b><span>Compare the four selected markets and inspect price action across timeframes.</span></div>
+          <div className="dxb-home-step"><strong>03</strong><b>Signal review</b><span>Study analytical setups, validation and owner-approved publication status.</span></div>
+          <div className="dxb-home-step"><strong>04</strong><b>Demo journal</b><span>Track manually entered positions, then review closed outcomes and reports.</span></div>
+        </div>
+      </section>
+      <section className="dxb-home-story">
         <div className="dxb-home-story-head"><div><div className="dxb-home-eyebrow">Built for a clearer market view</div><h3>One private workspace. A more organised trading routine.</h3><p>DXB BOT SIGNALS brings market observation, chart review, signal analysis and manual position tracking into one focused owner terminal.</p></div></div>
         <div className="dxb-home-benefits">
           <div className="dxb-home-benefit"><b>See more in one place</b><span>Keep available instruments, charts and market context together instead of switching between disconnected screens.</span></div>
