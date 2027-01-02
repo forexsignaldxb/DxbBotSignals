@@ -15,11 +15,12 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
  const open=trades.filter(t=>t.status==="OPEN");
  const quoteSymbols=[...new Set([String(symbol||"").toUpperCase(),...open.map(t=>String(t.symbol||"").toUpperCase())].filter(Boolean))];
  const quoteKey=quoteSymbols.slice().sort().join("|");
+ const quoteCodes=quoteKey?quoteKey.split("|"):[];
  useEffect(()=>{
-  if(!api||!token||!quoteSymbols.length)return;
+  if(!api||!token||!quoteCodes.length)return;
   let active=true;
   const refreshQuotes=async()=>{
-   const results=await Promise.all(quoteSymbols.map(async code=>{
+   const results=await Promise.all(quoteCodes.map(async code=>{
     try{
      const r=await fetch(api+"/v1/market/exness/quote?symbol="+encodeURIComponent(code),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
      const d=await r.json().catch(()=>({}));
@@ -35,7 +36,7 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
   refreshQuotes();
   const timer=setInterval(refreshQuotes,1500);
   return()=>{active=false;clearInterval(timer);};
- },[api,token,quoteKey]);
+ },[api,token,quoteKey,symbol]);
  const quote=quotes[String(symbol||"").toUpperCase()]||null;
  const floatingFor=t=>{
   const q=quotes[String(t.symbol||"").toUpperCase()];
@@ -75,7 +76,7 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
    <div style={{fontSize:10,color:"#94a3b8",marginTop:8}}>Floating P/L, equity and free margin are calculated locally in this browser from incoming Exness Bid/Ask prices. {floatingComplete?"All open positions have a fresh quote.":"Waiting for fresh quotes for one or more open positions."} No server-side P/L calculations are performed.</div>
   </section>
   {error&&<div role="alert" style={{...panel,color:"#fecaca"}}>{error}</div>}{message&&<div role="status" style={{...panel,color:"#bbf7d0"}}>{message}</div>}
-  <section style={panel} aria-live="polite"><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:11,color:"#d7b86a"}}>LIVE EXNESS PRICES · {symbol}</b><span style={{fontSize:10,color:quote?"#86efac":"#fbbf24"}}>{quote?"LIVE · "+Number(quote.age_seconds||0).toFixed(1)+"s old":"PRICE UNAVAILABLE"}</span></div>{quote?<div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginTop:10}}><div style={{...panel,borderColor:"#713b47"}}><div style={{fontSize:10,color:"#fca5a5",fontWeight:850}}>BID · SELL</div><div style={{fontSize:24,fontWeight:900,color:"#fee2e2",fontVariantNumeric:"tabular-nums"}}>{quote.bid}</div></div><div style={{...panel,borderColor:"#315b48"}}><div style={{fontSize:10,color:"#86efac",fontWeight:850}}>ASK · BUY</div><div style={{fontSize:24,fontWeight:900,color:"#dcfce7",fontVariantNumeric:"tabular-nums"}}>{quote.ask}</div></div><div style={{gridColumn:"1/-1",fontSize:10,color:"#94a3b8"}}>Spread: {quote.spread} · Source: {quote.provider} · Updated: {quote.received_at?new Date(quote.received_at).toLocaleTimeString():"—"}</div></div>:<div role="status" style={{fontSize:11,color:"#fbbf24",marginTop:8}}>{quoteError}. {quoteError} New orders remain unavailable until a fresh quote arrives.</div>}</section>
+  <section style={panel} aria-live="polite"><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:11,color:"#d7b86a"}}>LIVE EXNESS PRICES · {symbol}</b><span style={{fontSize:10,color:quote?"#86efac":"#fbbf24"}}>{quote?"LIVE · "+Number(quote.age_seconds||0).toFixed(1)+"s old":"PRICE UNAVAILABLE"}</span></div>{quote?<div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginTop:10}}><div style={{...panel,borderColor:"#713b47"}}><div style={{fontSize:10,color:"#fca5a5",fontWeight:850}}>BID · SELL</div><div style={{fontSize:24,fontWeight:900,color:"#fee2e2",fontVariantNumeric:"tabular-nums"}}>{quote.bid}</div></div><div style={{...panel,borderColor:"#315b48"}}><div style={{fontSize:10,color:"#86efac",fontWeight:850}}>ASK · BUY</div><div style={{fontSize:24,fontWeight:900,color:"#dcfce7",fontVariantNumeric:"tabular-nums"}}>{quote.ask}</div></div><div style={{gridColumn:"1/-1",fontSize:10,color:"#94a3b8"}}>Spread: {quote.spread} · Source: {quote.provider} · Updated: {quote.received_at?new Date(quote.received_at).toLocaleTimeString():"—"}</div></div>:<div role="status" style={{fontSize:11,color:"#fbbf24",marginTop:8}}>{quoteError} New orders remain unavailable until a fresh quote arrives.</div>}</section>
   <section style={panel}><b style={{color:"#d7b86a",fontSize:11}}>DEMO ORDER TICKET · {account.account_code}</b><p style={{fontSize:11,color:isBlocked?"#fca5a5":"#94a3b8"}}>Instrument {symbol} · simulated demo only</p>
    <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
     <button type="button" onClick={()=>{setSide("BUY");setPreview(null);}} style={{padding:11,background:side==="BUY"?"#14532d":"#172334",color:"#dcfce7",border:"1px solid #315b48"}}>BUY</button><button type="button" onClick={()=>{setSide("SELL");setPreview(null);}} style={{padding:11,background:side==="SELL"?"#7f1d1d":"#172334",color:"#fee2e2",border:"1px solid #713b47"}}>SELL</button>
