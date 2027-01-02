@@ -7,10 +7,13 @@ const key=()=>globalThis.crypto?.randomUUID?.()||("dxb-"+Date.now().toString(36)
 const blocked=new Set(["US30_X10","US500_X100","USTEC_X100"]);
 export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh}){
  const [trades,setTrades]=useState([]),[summary,setSummary]=useState(null),[error,setError]=useState(""),[message,setMessage]=useState("");
+ const [quote,setQuote]=useState(null),[quoteError,setQuoteError]=useState("Waiting for the first Exness tick…");
  const [side,setSide]=useState("BUY"),[volume,setVolume]=useState(""),[sl,setSl]=useState(""),[tp,setTp]=useState(""),[preview,setPreview]=useState(null),[body,setBody]=useState(null),[idempotency,setIdempotency]=useState(""),[busy,setBusy]=useState(false),[closing,setClosing]=useState("");
  const isBlocked=blocked.has(String(symbol||"").toUpperCase());
  const load=useCallback(async()=>{if(!api||!token||!account?.id)return;const r=await fetch(api+"/v1/demo-trades?account_id="+encodeURIComponent(account.id),{headers:{Authorization:"Bearer "+token},cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||"Could not load demo trades.");setTrades(d.items||[]);setSummary(d.summary||null);},[api,token,account?.id]);
  useEffect(()=>{setPreview(null);setBody(null);setIdempotency("");load().catch(e=>setError(e.message));},[load,symbol]);
+ const refreshQuote=useCallback(async()=>{if(!api||!token||!symbol)return;try{const r=await fetch(api+"/v1/demo-trades/quote?symbol="+encodeURIComponent(String(symbol).toUpperCase()),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||"Live Exness Bid/Ask is unavailable.");setQuote(d);setQuoteError("");}catch(e){setQuote(null);setQuoteError(e.message||"Live quote unavailable.");}},[api,token,symbol]);
+ useEffect(()=>{setQuote(null);setQuoteError("Connecting to Exness live prices…");refreshQuote();const timer=setInterval(refreshQuote,2000);return()=>clearInterval(timer);},[refreshQuote]);
  const open=trades.filter(t=>t.status==="OPEN");
  const review=async()=>{setBusy(true);setError("");setMessage("");try{
   if(isBlocked)throw new Error("This instrument is excluded from demo trading.");
@@ -36,6 +39,7 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
    <div style={{fontSize:10,color:"#94a3b8",marginTop:8}}>Equity and margin reflect server-calculated open-position values. Floating P/L monitoring is not yet active; figures update when account/trade data refreshes.</div>
   </section>
   {error&&<div role="alert" style={{...panel,color:"#fecaca"}}>{error}</div>}{message&&<div role="status" style={{...panel,color:"#bbf7d0"}}>{message}</div>}
+  <section style={panel} aria-live="polite"><div style={{display:"flex",justifyContent:"space-between",gap:8,alignItems:"center",flexWrap:"wrap"}}><b style={{fontSize:11,color:"#d7b86a"}}>LIVE EXNESS PRICES · {symbol}</b><span style={{fontSize:10,color:quote?"#86efac":"#fbbf24"}}>{quote?"LIVE · "+Number(quote.age_seconds||0).toFixed(1)+"s old":"PRICE UNAVAILABLE"}</span></div>{quote?<div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8,marginTop:10}}><div style={{...panel,borderColor:"#713b47"}}><div style={{fontSize:10,color:"#fca5a5",fontWeight:850}}>BID · SELL</div><div style={{fontSize:24,fontWeight:900,color:"#fee2e2",fontVariantNumeric:"tabular-nums"}}>{quote.bid}</div></div><div style={{...panel,borderColor:"#315b48"}}><div style={{fontSize:10,color:"#86efac",fontWeight:850}}>ASK · BUY</div><div style={{fontSize:24,fontWeight:900,color:"#dcfce7",fontVariantNumeric:"tabular-nums"}}>{quote.ask}</div></div><div style={{gridColumn:"1/-1",fontSize:10,color:"#94a3b8"}}>Spread: {quote.spread} · Source: {quote.provider} · Updated: {quote.received_at?new Date(quote.received_at).toLocaleTimeString():"—"}</div></div>:<div role="status" style={{fontSize:11,color:"#fbbf24",marginTop:8}}>{quoteError}. New orders remain unavailable until a fresh quote arrives.</div>}</section>
   <section style={panel}><b style={{color:"#d7b86a",fontSize:11}}>DEMO ORDER TICKET · {account.account_code}</b><p style={{fontSize:11,color:isBlocked?"#fca5a5":"#94a3b8"}}>Instrument {symbol} · simulated demo only</p>
    <div style={{display:"grid",gridTemplateColumns:"repeat(2,minmax(0,1fr))",gap:8}}>
     <button type="button" onClick={()=>{setSide("BUY");setPreview(null);}} style={{padding:11,background:side==="BUY"?"#14532d":"#172334",color:"#dcfce7",border:"1px solid #315b48"}}>BUY</button><button type="button" onClick={()=>{setSide("SELL");setPreview(null);}} style={{padding:11,background:side==="SELL"?"#7f1d1d":"#172334",color:"#fee2e2",border:"1px solid #713b47"}}>SELL</button>
@@ -44,7 +48,7 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
     <label style={{fontSize:11,color:"#94a3b8"}}>TAKE PROFIT OPTIONAL<input type="number" min="0" step="any" style={{...field,marginTop:4}} value={tp} onChange={e=>{setTp(e.target.value);setPreview(null);}} placeholder="Price"/></label>
     <div style={{fontSize:10,color:"#94a3b8",alignSelf:"end"}}>Automatic volume uses the account equity, risk settings and verified instrument specification. Manual volume remains subject to broker steps and the 5% risk cap.</div>
    </div>
-   <button type="button" disabled={busy||isBlocked} onClick={review} style={{width:"100%",padding:12,marginTop:10,background:"#0ea5e9",border:0,borderRadius:8,fontWeight:900,opacity:(busy||isBlocked)?0.55:1}}>{busy?"CHECKING…":"REVIEW DEMO ORDER"}</button>
+   <button type="button" disabled={busy||isBlocked||!quote} onClick={review} style={{width:"100%",padding:12,marginTop:10,background:"#0ea5e9",border:0,borderRadius:8,fontWeight:900,opacity:(busy||isBlocked||!quote)?0.55:1}}>{busy?"CHECKING…":"REVIEW DEMO ORDER"}</button>
    {isBlocked&&<p style={{fontSize:11,color:"#fca5a5"}}>This instrument is excluded from demo trading.</p>}
    {preview&&<div style={{marginTop:10,padding:12,border:"1px solid #3c647b",borderRadius:8}}>
     <b style={{color:"#7dd3fc"}}>ORDER REVIEW · NOT PLACED</b>
