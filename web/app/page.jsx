@@ -108,6 +108,7 @@ export default function Home() {
   const [plans,setPlans]=useState([]),[banks,setBanks]=useState([]),[payments,setPayments]=useState([]),[subscription,setSubscription]=useState(null);
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
   const [symbol,setSymbol]=useState(""),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
+  const [chartPanels,setChartPanels]=useState(()=>Array.from({length:4},(_,i)=>({id:`chart-${i+1}`,symbol:"",timeframe:"M15"})));
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
   const [exnessInstruments,setExnessInstruments]=useState([]),[exnessTradableInstruments,setExnessTradableInstruments]=useState([]),[exnessCatalogueLoading,setExnessCatalogueLoading]=useState(false),[exnessCatalogueError,setExnessCatalogueError]=useState(""),[exnessCatalogueRetry,setExnessCatalogueRetry]=useState(0);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
@@ -850,24 +851,29 @@ export default function Home() {
       </section>}
       {tab==="prices"&&<MarketWatch api={API} token={session.access_token}/>}
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
-      {tab==="charts"&&<section aria-label="Chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:12}}>
-        {!symbol?<div style={{...panel,display:"grid",gap:14}}>
-          <div><h2 style={{margin:"0 0 6px",fontSize:20,color:"#f8fafc"}}>Select a market to open chart</h2><p style={{...muted,margin:0}}>Choose an available Exness instrument. The chart will open only after you select a pair.</p></div>
-          {exnessCatalogueLoading&&<p style={muted}>Loading your tradable Exness instruments…</p>}
-          {exnessCatalogueError&&<p role="alert" style={{color:"#fca5a5",fontSize:13}}>{exnessCatalogueError}</p>}
-          <label style={{display:"grid",gap:7,color:"#cbd5e1",fontSize:12,fontWeight:800}}>MARKET / SYMBOL
-            <select aria-label="Select market to open chart" value="" onChange={event=>{if(event.target.value)setSymbol(event.target.value);}} disabled={!instrumentCatalog.length} style={{width:"100%",minHeight:48,background:"#08111f",color:"#f8fafc",border:"1px solid #475569",borderRadius:9,padding:"10px 12px",fontSize:14}}>
-              <option value="">{instrumentCatalog.length?"Choose an instrument…":"No tradable instruments available"}</option>
-              {instrumentCatalog.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
-            </select>
-          </label>
-          {visibleInstrumentGroups.length>0&&<div style={{display:"grid",gap:12}}>
-            {visibleInstrumentGroups.map(group=><div key={group.category}><h3 style={{margin:"0 0 8px",fontSize:13,color:"#7dd3fc"}}>{group.category}</h3><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(112px,1fr))",gap:7}}>
-              {group.items.map(item=><button key={item.symbol} type="button" onClick={()=>setSymbol(item.symbol)} style={{minHeight:42,padding:"9px 10px",border:"1px solid #34465d",borderRadius:8,background:"#0b1727",color:"#e2e8f0",fontWeight:800,cursor:"pointer"}}>{item.symbol}</button>)}
-            </div></div>)}
-          </div>}
-          {!exnessCatalogueLoading&&!exnessCatalogueError&&!instrumentCatalog.length&&<p style={muted}>The Exness instrument list is empty. Check the owner Exness connection and reload the catalogue.</p>}
-        </div>:<MarketChart api={API} token={session.access_token} symbol={symbol} feedSymbol={symbol} timeframe={timeframe} onTimeframeChange={setTimeframe} instruments={instrumentCatalog} onSymbolChange={setSymbol} previewOnly={false}/>}
+      {tab==="charts"&&<section aria-label="Four chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:12}}>
+        <div style={{...panel,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"12px 15px"}}>
+          <div><h2 style={{margin:0,fontSize:18,color:"#f8fafc"}}>Multi-chart workspace</h2><p style={{...muted,margin:"4px 0 0"}}>Four independent chart windows · choose an Exness instrument in each window.</p></div>
+          <button type="button" onClick={()=>setChartPanels(items=>[...items,{id:"chart-"+Date.now(),symbol:"",timeframe:"M15"}])} style={{...button,minHeight:40,padding:"9px 14px"}}>＋ Add chart</button>
+        </div>
+        <div className="dxb-multi-chart-grid">
+          {chartPanels.map((chart,index)=><section key={chart.id} className="dxb-multi-chart-panel" aria-label={`Chart window ${index+1}`}>
+            <header className="dxb-multi-chart-header">
+              <div className="dxb-multi-chart-title"><span className="dxb-multi-chart-index">{index+1}</span><strong>{chart.symbol||"Choose instrument"}</strong></div>
+              <button type="button" aria-label={`Close chart ${index+1}`} title="Close chart" onClick={()=>setChartPanels(items=>items.filter(item=>item.id!==chart.id))} className="dxb-multi-chart-close">×</button>
+            </header>
+            {!chart.symbol?<div className="dxb-multi-chart-empty">
+              <p>Select an available Exness instrument for this chart.</p>
+              {exnessCatalogueLoading&&<span>Loading tradable instruments…</span>}
+              {exnessCatalogueError&&<span role="alert">{exnessCatalogueError}</span>}
+              <select aria-label={`Select instrument for chart ${index+1}`} value="" disabled={!instrumentCatalog.length} onChange={event=>{const value=event.target.value;if(value){setChartPanels(items=>items.map(item=>item.id===chart.id?{...item,symbol:value}:item));setSymbol(value);}}}>
+                <option value="">{instrumentCatalog.length?"Choose instrument…":"No tradable instruments available"}</option>
+                {instrumentCatalog.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}</option>)}
+              </select>
+            </div>:<MarketChart api={API} token={session.access_token} symbol={chart.symbol} feedSymbol={chart.symbol} timeframe={chart.timeframe} onTimeframeChange={value=>setChartPanels(items=>items.map(item=>item.id===chart.id?{...item,timeframe:value}:item))} instruments={instrumentCatalog} onSymbolChange={value=>{setChartPanels(items=>items.map(item=>item.id===chart.id?{...item,symbol:value}:item));setSymbol(value);}} previewOnly={false}/>}
+          </section>)}
+        </div>
+        {!chartPanels.length&&<div style={{...panel,textAlign:"center",padding:30}}><p style={muted}>All chart windows are closed.</p><button type="button" onClick={()=>setChartPanels([{id:"chart-"+Date.now(),symbol:"",timeframe:"M15"}])} style={button}>＋ Open a chart</button></div>}
       </section>}
       {tab==="demo-trading"&&<DemoTradingTerminal api={API} token={session.access_token} symbol={symbol} instruments={instrumentCatalog} onSymbolChange={setSymbol}/>}
       {tab==="forex-news"&&<EconomicNews api={API} token={session.access_token} symbol={symbol} instruments={instrumentCatalog} onSymbolChange={setSymbol}/>}
