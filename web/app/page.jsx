@@ -451,9 +451,7 @@ export default function Home() {
       <div style={{...muted,marginTop:16,borderTop:"1px solid #26384d",paddingTop:13}}>Only an account with the owner administrator role can enter.</div>
     </section>:!profile?<section style={panel}>{accountLoading?"Loading your account…":(error||"Account details could not be loaded. Please sign out and sign in again.")}<div style={{marginTop:12,display:"flex",gap:8,flexWrap:"wrap"}}><button style={{...button,opacity:accountLoading?0.65:1}} disabled={accountLoading} onClick={()=>{if(session)load(session);else bad(new Error("Your sign-in session is missing. Please sign out and sign in again."));}}>{accountLoading?"Retrying…":"Retry account loading"}</button><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div></section>:<>
       <div className="workspace-navigation">
-        <button type="button" className="mobile-menu-toggle" aria-expanded={mobileNavOpen} aria-controls="mobile-workspace-menu" onClick={()=>setMobileNavOpen(v=>!v)}>{mobileNavOpen?"✕ Close menu":"☰ Menu"} <span>{nav.find(([id])=>id===tab)?.[1]||"Workspace"}</span></button>
-        <nav className="desktop-workspace-nav" aria-label="Workspace navigation" role="tablist">{nav.map(([id,label])=><button role="tab" aria-selected={tab===id} key={id} onClick={()=>{setTab(id);setMobileNavOpen(false);}} style={{whiteSpace:"nowrap",flex:"0 0 auto",border:"1px solid "+(tab===id?"#0ea5e9":"#26384d"),background:tab===id?"linear-gradient(135deg,rgba(14,165,233,.22),rgba(15,118,110,.16))":"#0d1726",color:tab===id?"#bae6fd":"#a8b7c9",borderRadius:11,padding:"11px 15px",fontSize:13,fontWeight:tab===id?850:650,cursor:"pointer",boxShadow:tab===id?"inset 0 0 0 1px rgba(56,189,248,.12)":"none"}}>{label}</button>)}</nav>
-        {mobileNavOpen&&<nav id="mobile-workspace-menu" className="mobile-workspace-menu" aria-label="Mobile workspace navigation">{nav.map(([id,label])=><button type="button" key={id} aria-current={tab===id?"page":undefined} onClick={()=>{setTab(id);setMobileNavOpen(false);}}>{label}{tab===id?" ✓":""}</button>)}</nav>}
+        <nav className="desktop-workspace-nav" aria-label="Workspace navigation" role="tablist">{nav.map(([id,label])=><button role="tab" aria-selected={tab===id} key={id} onClick={()=>setTab(id)} style={{whiteSpace:"nowrap",flex:"0 0 auto",border:"1px solid "+(tab===id?"#2563eb":"#dbe3ec"),background:tab===id?"#eaf3ff":"#ffffff",color:tab===id?"#1d4ed8":"#334155",borderRadius:10,padding:"10px 13px",fontSize:12,fontWeight:tab===id?850:700,cursor:"pointer",boxShadow:tab===id?"inset 0 0 0 1px rgba(37,99,235,.08)":"none"}}>{label}</button>)}</nav>
       </div>
       <style jsx>{`
         .workspace-navigation{margin-bottom:12px}
@@ -475,6 +473,21 @@ export default function Home() {
           .dxb-ui header h1{font-size:22px!important}
           .dxb-ui header>div:last-child{max-width:100%}
           .dxb-ui button{min-height:42px}
+        }
+        /* Unified top navigation: no side drawer or mobile dropdown. */
+        .workspace-navigation{width:100%;min-width:0;margin:0 0 14px!important}
+        .mobile-menu-toggle,.mobile-workspace-menu{display:none!important}
+        .desktop-workspace-nav{
+          display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;
+          align-items:center;gap:7px!important;width:100%;max-width:100%;box-sizing:border-box;
+          overflow-x:auto!important;overflow-y:hidden!important;padding:8px!important;
+          background:#fff!important;border:1px solid #dbe3ec!important;border-radius:13px!important;
+          scrollbar-width:thin;overscroll-behavior-x:contain;
+        }
+        .desktop-workspace-nav button{flex:0 0 auto!important;min-height:42px!important}
+        @media(max-width:700px){
+          .desktop-workspace-nav{display:flex!important;flex-wrap:nowrap!important;gap:6px!important;padding:7px!important}
+          .desktop-workspace-nav button{font-size:11px!important;padding:9px 11px!important;min-height:40px!important}
         }
         @media(prefers-reduced-motion:reduce){.dxb-ui button{transition:none!important}}
 
