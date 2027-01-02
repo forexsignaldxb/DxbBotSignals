@@ -166,6 +166,44 @@ def _pending_spec_candidate(symbol: str, raw: dict[str, Any]) -> dict[str, Any] 
 def create_exness_specs_admin_router(require_admin: Callable[[str | None], str], feed: Any) -> APIRouter:
     router = APIRouter(prefix="/v1/admin/exness/instrument-specifications", tags=["admin-exness-specifications"])
 
+    @router.get("/status")
+    def specification_status(authorization: str | None = Header(default=None)):
+        require_admin(authorization)
+        symbols = ("XAUUSD", "BTCUSD", "USOIL", "EURUSD")
+        query = urllib.parse.urlencode({
+            "broker": "eq.Exness",
+            "symbol": "in.(" + ",".join(symbols) + ")",
+            "select": "symbol,verification_status,position_sizing_enabled,specification_version,"
+                      "source,source_sha256,verified_at,verified_by,expires_at,effective_at",
+            "order": "effective_at.desc",
+            "limit": "100",
+        })
+        rows = _private_rest("/rest/v1/exness_instrument_specs?" + query) or []
+        grouped = {symbol: [] for symbol in symbols}
+        for row in rows:
+            if isinstance(row, dict):
+                code = str(row.get("symbol", "")).upper()
+                if code in grouped:
+                    grouped[code].append(row)
+        items = []
+        for symbol in symbols:
+            candidates = grouped[symbol]
+            valid_rows = [row for row in candidates if _valid_row(row, symbol)]
+            row = valid_rows[0] if valid_rows else (candidates[0] if candidates else None)
+            enabled = bool(valid_rows)
+            items.append({
+                "symbol": symbol,
+                "status": "verified_enabled" if enabled else (
+                    str(row.get("verification_status") or "missing") if row else "missing"
+                ),
+                "position_sizing_enabled": enabled,
+                "specification_version": row.get("specification_version") if row else None,
+                "source": row.get("source") if row else None,
+                "verified_at": row.get("verified_at") if row else None,
+                "expires_at": row.get("expires_at") if row else None,
+            })
+        return {"items": items, "all_ready": all(item["position_sizing_enabled"] for item in items)}
+
     @router.post("/import-pending")
     def import_pending_specs(payload: ExnessSpecImportRequest,
                              authorization: str | None = Header(default=None)):
@@ -173,18 +211,19 @@ def create_exness_specs_admin_router(require_admin: Callable[[str | None], str],
         catalogue = feed.instrument_catalogue(force_refresh=True)
         tradable = {str(item).upper() for item in catalogue.get("tradable_instruments", [])}
         requested = []
+        skipped = []
         for value in payload.symbols:
             symbol = str(value or "").strip().upper()
             if not re.fullmatch(r"[A-Z0-9._-]{2,32}", symbol):
                 raise HTTPException(400, "Each symbol must be an exact Exness broker symbol.")
-            if symbol not in tradable:
-                raise HTTPException(400, "Every requested symbol must exist in the current tradable Exness account catalogue.")
             if symbol not in requested:
                 requested.append(symbol)
+            if symbol not in tradable:
+                skipped.append({"symbol": symbol, "reason": "not_in_current_tradable_account_catalogue"})
 
         candidates = []
-        skipped = []
-        for symbol in requested:
+        tradable_requested = [symbol for symbol in requested if symbol in tradable]
+        for symbol in tradable_requested:
             try:
                 raw = feed.instrument_conditions(symbol)
             except Exception:
