@@ -18,7 +18,7 @@ export default function GeminiMarketPredictions({api,token}){
   if(!api||!token){setError("Owner sign-in or API connection is missing.");return;}
   setLoading(true);setError("");
   try{
-   const response=await fetch(api+"/v1/ai/Gemini/market-predictions",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({symbol,timeframe}),cache:"no-store"});
+   const response=await fetch(api+"/v1/ai/gemini/market-predictions",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify({symbol,timeframe}),cache:"no-store"});
    const data=await response.json().catch(()=>({}));
    if(!response.ok)throw new Error(data.detail||data.message||("Prediction request failed (HTTP "+response.status+")."));
    setResult(data);
