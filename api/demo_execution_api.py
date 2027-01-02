@@ -179,6 +179,23 @@ def _require_preview_confirmation(payload: DemoOrderInput, preview: dict[str, An
 def create_demo_execution_router(require_member: Callable[[str | None], str], feed: Any) -> APIRouter:
     router = APIRouter(prefix="/v1/demo-trades", tags=["demo-trading"])
 
+    @router.get("/quote")
+    def demo_quote(symbol: str, authorization: str | None = Header(default=None)):
+        require_member(authorization)
+        code = str(symbol or "").strip().upper()
+        if code in EXCLUDED_SYMBOLS:
+            raise HTTPException(422, "This instrument is excluded from demo trading.")
+        quote = _quote(feed, code)
+        bid = Decimal(str(quote["bid"]))
+        ask = Decimal(str(quote["ask"]))
+        return {
+            "symbol": code, "bid": str(bid), "ask": str(ask),
+            "spread": str(ask - bid), "provider": "Exness",
+            "received_at": quote.get("received_at"),
+            "age_seconds": quote.get("age_seconds"), "stale": False,
+            "demo_only": True,
+        }
+
     @router.post("/preview")
     def preview_order(payload: DemoOrderInput, authorization: str | None = Header(default=None)):
         user_id = require_member(authorization)
