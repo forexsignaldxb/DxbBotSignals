@@ -41,14 +41,19 @@ class ExnessPendingSpecImportTests(unittest.TestCase):
         self.assertIsNone(_pending_spec_candidate("EURUSD", {"volume_min": "0.01"}))
         self.assertIsNone(_pending_spec_candidate("BAD SYMBOL", {"volume_min": "0.01"}))
 
-    def test_admin_import_only_accepts_current_tradable_symbols(self):
+    def test_admin_import_reports_unavailable_symbol_without_blocking_batch(self):
         feed = Mock()
         feed.instrument_catalogue.return_value = {"tradable_instruments": ["EURUSD"]}
         router = create_exness_specs_admin_router(lambda auth: "admin-id", feed)
         endpoint = next(route.endpoint for route in router.routes if route.path.endswith("/import-pending"))
-        with self.assertRaises(HTTPException) as caught:
-            endpoint(ExnessSpecImportRequest(symbols=["GBPUSD"]), authorization="token")
-        self.assertEqual(caught.exception.status_code, 400)
+        with patch("exness_instrument_specs._private_rest", return_value=[]):
+            result = endpoint(ExnessSpecImportRequest(symbols=["GBPUSD"]), authorization="token")
+        self.assertEqual(result["requested"], 1)
+        self.assertEqual(result["candidates_received"], 0)
+        self.assertEqual(result["skipped"], [{
+            "symbol": "GBPUSD",
+            "reason": "not_in_current_tradable_account_catalogue",
+        }])
         feed.instrument_conditions.assert_not_called()
 
     def test_admin_import_upserts_pending_rows_without_overwriting_existing(self):
