@@ -562,6 +562,57 @@ export default function Home() {
         .terminal-action:hover{border-color:#a47b2c!important;background:#1a1d20!important}
         @media(max-width:1180px){.terminal-workspace{grid-template-columns:190px minmax(0,1fr)}}
         @media(max-width:760px){.terminal-workspace{grid-template-columns:minmax(0,1fr)}}
+
+        /* DXB terminal design-system pass: consistent hierarchy, touch targets and responsive page rhythm. */
+        :root{color-scheme:dark}
+        main{max-width:1600px!important;margin-inline:auto!important;padding:clamp(12px,2vw,26px)!important}
+        main section{min-width:0}
+        main h1,main h2,main h3{letter-spacing:-.025em}
+        main button,main select,main input,main textarea{font:inherit}
+        main button{min-height:42px;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+        main button:not(:disabled):active{transform:translateY(1px)}
+        main button:focus-visible,main input:focus-visible,main select:focus-visible,main textarea:focus-visible{outline:2px solid #d7ad52!important;outline-offset:3px}
+        main button:disabled{cursor:not-allowed!important;filter:saturate(.55)}
+        main input,main select,main textarea{min-height:43px}
+        main section[style*="border-radius: 18px"],main section[style*="borderRadius:18"]{box-shadow:0 10px 28px rgba(0,0,0,.2)}
+        .desktop-workspace-nav{display:flex;align-items:center;flex-wrap:wrap}
+        .desktop-workspace-nav button{min-height:44px;padding:10px 15px!important;border-radius:9px!important;font-weight:750!important;letter-spacing:.01em}
+        .mobile-workspace-menu button{min-height:48px!important}
+        .terminal-workspace{align-items:start!important}
+        .terminal-watchlist,.terminal-inspector{min-width:0}
+        .terminal-chart-area{min-width:0;overflow:hidden}
+        .terminal-section-heading{font-size:11px!important;font-weight:850!important}
+        .terminal-market-item{min-height:46px!important}
+        .terminal-action{min-height:40px!important;border-radius:9px!important}
+        main table{font-variant-numeric:tabular-nums}
+        main details{border:1px solid #26384d;border-radius:10px;padding:10px 12px;background:rgba(8,17,31,.55)}
+        main summary{cursor:pointer;font-weight:700}
+        main [role="status"]{line-height:1.5}
+        @media(max-width:900px){
+          main{padding:12px!important}
+          .desktop-workspace-nav{gap:5px!important}
+          .desktop-workspace-nav button{flex:1 1 auto;justify-content:center}
+          .terminal-workspace{grid-template-columns:minmax(0,1fr)!important}
+          .terminal-watchlist{order:0}
+          .terminal-chart-area{order:1}
+          .terminal-inspector{order:2}
+        }
+        @media(max-width:600px){
+          main{padding:9px!important}
+          main section{scroll-margin-top:12px}
+          main button{min-height:44px}
+          .desktop-workspace-nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;box-sizing:border-box}
+          .desktop-workspace-nav button{width:100%;min-width:0;padding:10px 8px!important;font-size:12px!important}
+          .mobile-workspace-menu{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+          .terminal-watchlist,.terminal-inspector,.terminal-chart-area{border-radius:10px!important}
+          main table{min-width:520px}
+          main pre{max-width:100%;overflow:auto}
+        }
+        @media(prefers-reduced-motion:reduce){
+          main button{transition:none!important}
+          *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+        }
+
       `}</style>
       {tab==="market-watch"&&<MarketWatch api={API} token={session.access_token} onOpenChart={code=>{setSymbol(code);setTab("charts");setMobileNavOpen(false);}}/>}
       {tab==="demo-accounts"&&<DemoAccounts api={API} token={session.access_token}/>}
