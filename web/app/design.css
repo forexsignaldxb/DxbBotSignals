@@ -563,3 +563,44 @@ html,body,.dxb-ui{
 .dxb-page-content .dxb-auto-direction-metric b[style*="#15803d"]{color:#15803d!important}
 .dxb-page-content .dxb-auto-direction-metric b[style*="220, 38, 38"],
 .dxb-page-content .dxb-auto-direction-metric b[style*="#dc2626"]{color:#dc2626!important}
+
+
+/* Audit follow-up: normalize remaining legacy dark cards across every non-chart workspace.
+   The chart workspace is deliberately excluded so its canvas and timed wallpaper remain intact. */
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(145deg,rgba(17,27,43"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(135deg,#10263a"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(140deg,#102b3d"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(145deg,#111d2d"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(155deg,#101a28"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="linear-gradient(145deg,#0b"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#0b1522"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#0a1421"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#08111f"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#081321"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#0a1422"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#102f36"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#17263a"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="background:#123b32"]{
+  background:#ffffff!important;
+  background-image:none!important;
+  color:#17212f!important;
+  border-color:#dce3ec!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.055)!important;
+}
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#e5"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#f8fafc"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#edf4fb"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#dbeafe"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#cbd5e1"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#b9c8d8"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#94a3b8"]{
+  color:#475467!important;
+}
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#34d399"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#22c55e"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#86efac"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#6ee7b7"]{color:#15803d!important}
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#fda4af"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#fb7185"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#f87171"],
+.dxb-page-content :not(.dxb-chart-workspace):not(.dxb-chart-workspace *)[style*="color:#fecaca"]{color:#dc2626!important}
