@@ -108,7 +108,7 @@ export default function Home() {
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
   const [symbol,setSymbol]=useState("XAUUSD"),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
-  const [exnessInstruments,setExnessInstruments]=useState([]);
+  const [exnessInstruments,setExnessInstruments]=useState([]),[exnessTradableInstruments,setExnessTradableInstruments]=useState([]),[exnessCatalogueLoading,setExnessCatalogueLoading]=useState(false),[exnessCatalogueError,setExnessCatalogueError]=useState(""),[exnessCatalogueRetry,setExnessCatalogueRetry]=useState(0);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
   const [tab,setTab]=useState("market-watch"),[mobileNavOpen,setMobileNavOpen]=useState(false),[message,setMessage]=useState(""),[error,setError]=useState(""),[busy,setBusy]=useState(false),[remaining,setRemaining]=useState(0);
   const [exnessStatus,setExnessStatus]=useState(null),[exnessLoading,setExnessLoading]=useState(false),[exnessQuote,setExnessQuote]=useState(null),[exnessQuoteLoading,setExnessQuoteLoading]=useState(false);
@@ -131,7 +131,7 @@ export default function Home() {
   const importPendingExnessSpecs=async()=>{
     if(profile?.role!=="admin"||!session?.access_token){bad(new Error("Owner admin sign-in is required to import Exness specifications."));return;}
     if(!API){bad(new Error("The API URL is not configured for this website."));return;}
-    const symbols=[...new Set(exnessInstruments.map(item=>String(item.symbol||"").trim().toUpperCase()).filter(Boolean))];
+    const symbols=[...new Set(exnessTradableInstruments.map(item=>String(item.symbol||"").trim().toUpperCase()).filter(Boolean))];
     if(!symbols.length){bad(new Error("The current tradable Exness instrument catalogue is not loaded. Check the Exness connection and try again."));return;}
     if(!window.confirm("Import broker conditions for "+symbols.length+" exact tradable Exness instruments? This stores pending evidence only. It will not enable position sizing or place trades."))return;
     setSpecImportLoading(true);setSpecImportReport(null);
@@ -333,14 +333,38 @@ export default function Home() {
     return()=>clearInterval(timer);
   },[subscription,profile?.role]);
   useEffect(()=>{
-    if(!API||profile?.role!=="admin"||!session?.access_token){setExnessInstruments([]);return;}
+    if(!API||profile?.role!=="admin"||!session?.access_token){setExnessInstruments([]);setExnessTradableInstruments([]);setExnessCatalogueError("");setExnessCatalogueLoading(false);return;}
     let active=true;
-    fetch(API+"/v1/market/exness/instruments",{headers:{Authorization:"Bearer "+session.access_token,Accept:"application/json"},cache:"no-store"})
-      .then(async response=>{const body=await response.json().catch(()=>({}));if(!response.ok)throw new Error(body.detail||"Exness account instrument catalogue unavailable");return body;})
-      .then(body=>{if(active&&Array.isArray(body.instruments))setExnessInstruments(body.instruments.filter(item=>item.tradable===true&&item.market_data_supported===true).map(item=>({...item,category:instrumentCategoryFor(item.symbol),display_name:item.display_name||item.symbol,provider:"Exness"})));})
-      .catch(error=>{if(active)console.warn("Could not load Exness account instrument catalogue",error);});
-    return()=>{active=false;};
-  },[profile?.role,session?.access_token]);
+    const controller=new AbortController();
+    const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const loadCatalogue=async()=>{
+      setExnessCatalogueLoading(true);setExnessCatalogueError("");
+      let lastError="Exness account instrument catalogue unavailable.";
+      try{
+        for(let attempt=0;attempt<4;attempt++){
+          try{
+            const response=await fetch(API+"/v1/market/exness/instruments",{headers:{Authorization:"Bearer "+session.access_token,Accept:"application/json"},cache:"no-store",signal:controller.signal});
+            const body=await response.json().catch(()=>({}));
+            if(!response.ok){lastError=body.detail||body.message||("Exness catalogue request failed (HTTP "+response.status+").");if([429,502,503,504].includes(response.status)&&attempt<3){const retryAfter=Number(response.headers.get("Retry-After"));await wait(Number.isFinite(retryAfter)&&retryAfter>0?Math.min(retryAfter*1000,10000):1000*Math.pow(2,attempt));continue;}throw new Error(lastError);}
+            if(!Array.isArray(body.instruments))throw new Error("Exness returned an invalid instrument catalogue. Please retry.");
+            const tradable=body.instruments.filter(item=>item&&item.tradable===true&&typeof item.symbol==="string"&&item.symbol.trim());
+            const supported=tradable.filter(item=>item.market_data_supported===true).map(item=>({...item,category:instrumentCategoryFor(item.symbol),display_name:item.display_name||item.symbol,provider:"Exness"}));
+            if(active){setExnessTradableInstruments(tradable);setExnessInstruments(supported);setExnessCatalogueError("");}
+            return;
+          }catch(error){
+            if(error?.name==="AbortError")return;
+            lastError=error?.message||String(error);
+            if(attempt<3&&/429|rate limit|too many requests/i.test(lastError)){await wait(1000*Math.pow(2,attempt));continue;}
+            throw error;
+          }
+        }
+        throw new Error(lastError);
+      }catch(error){if(active){setExnessTradableInstruments([]);setExnessInstruments([]);setExnessCatalogueError(error?.message||String(error));console.warn("Could not load Exness account instrument catalogue",error);}}
+      finally{if(active)setExnessCatalogueLoading(false);}
+    };
+    loadCatalogue();
+    return()=>{active=false;controller.abort();};
+  },[profile?.role,session?.access_token,exnessCatalogueRetry]);
   const chosen=plans.find(p=>p.id===selectedPlan);
   const instrumentCatalog=exnessInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:true}));
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
@@ -408,7 +432,7 @@ export default function Home() {
   }
   const nav=[["market-watch","Market Watch"],["demo-accounts","Demo Accounts"],["positions","Positions"],["charts","Chart"],["live-signals","Signals"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
   const title={fontSize:20,margin:"0 0 14px"};
-  return <main style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
+  return <main className="dxb-ui" style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
     <header style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
       <div><div style={{display:"flex",alignItems:"center",gap:9}}><span style={{display:"inline-grid",placeItems:"center",width:42,height:42,borderRadius:12,background:"linear-gradient(145deg,#f6d36b,#a66a16)",color:"#171006",fontWeight:1000,fontSize:17,boxShadow:"0 0 22px rgba(212,163,64,.18)"}}>DX</span><div style={{color:"#f0c45a",fontSize:12,letterSpacing:2.5,fontWeight:950}}>DXB BOT SIGNALS</div></div><h1 style={{fontSize:"clamp(22px,3vw,30px)",margin:"8px 0 4px",letterSpacing:"-.7px"}}>DXB Trading Terminal</h1><div style={muted}>EXNESS LIVE DATA · MARKET ANALYSIS · DEMO & MANUAL POSITIONS</div></div>
       {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>PRIVATE ACCESS</span>}
@@ -432,6 +456,27 @@ export default function Home() {
       </div>
       <style jsx>{`
         .workspace-navigation{margin-bottom:12px}
+        .dxb-ui{--dxb-border:#263548;--dxb-panel:#0b1421;--dxb-muted:#9aaabd}
+        .dxb-ui button{min-height:40px;border-radius:10px!important;font-family:inherit;letter-spacing:.01em;transition:background .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease}
+        .dxb-ui button:hover:not(:disabled){filter:brightness(1.08);border-color:#b58a35!important}
+        .dxb-ui button:active:not(:disabled){transform:translateY(1px)}
+        .dxb-ui button:focus-visible,.dxb-ui input:focus-visible,.dxb-ui select:focus-visible,.dxb-ui textarea:focus-visible{outline:2px solid #e8c76e!important;outline-offset:2px}
+        .dxb-ui button:disabled{cursor:not-allowed!important;filter:saturate(.55)}
+        .dxb-ui input,.dxb-ui select,.dxb-ui textarea{min-height:42px;border-radius:10px!important;border-color:#304257!important;background:#081321!important;color:#e5edf7!important}
+        .dxb-ui details{border:1px solid #263548;border-radius:10px;padding:9px 11px;background:rgba(8,17,29,.72)}
+        .dxb-ui summary{cursor:pointer;color:#c8d7e8;font-weight:700}
+        .dxb-ui table th{color:#a9bdd0;font-weight:750}
+        .dxb-ui table td,.dxb-ui table th{line-height:1.45}
+        @media(max-width:700px){
+          .dxb-ui{padding-left:8px!important;padding-right:8px!important}
+          .dxb-ui header{align-items:flex-start!important;padding:12px!important;gap:10px!important;margin-bottom:12px!important}
+          .dxb-ui header>div:first-child{min-width:0}
+          .dxb-ui header h1{font-size:22px!important}
+          .dxb-ui header>div:last-child{max-width:100%}
+          .dxb-ui button{min-height:42px}
+        }
+        @media(prefers-reduced-motion:reduce){.dxb-ui button{transition:none!important}}
+
         header{border-color:#2d2a20!important;background:linear-gradient(180deg,rgba(13,17,24,.98),rgba(7,11,18,.98))!important;border-radius:12px!important}
         .desktop-workspace-nav{border-color:#292b31;background:#090f18;border-radius:12px;padding:7px;gap:6px}
         .desktop-workspace-nav button[aria-selected="true"]{border-color:#b58a35!important;background:linear-gradient(135deg,rgba(199,151,53,.22),rgba(27,107,76,.16))!important;color:#f6d477!important;box-shadow:inset 0 0 0 1px rgba(230,190,92,.12),0 0 16px rgba(212,163,64,.08)!important}
@@ -543,7 +588,8 @@ export default function Home() {
       {tab==="live-signals"&&profile?.role==="admin"&&<ExnessSignalFeed api={API} token={session.access_token}/>}
       {tab==="exness"&&profile?.role==="admin"&&<section style={{...panel,display:"grid",gap:14}}><div><div style={{color:"#7dd3fc",fontSize:11,fontWeight:900,letterSpacing:2}}>OWNER-ONLY DIAGNOSTICS</div><h2 style={title}>Exness read-only market connection</h2><p style={{...muted,lineHeight:1.65}}>Check whether the configured Exness API key can access the Trading API. This check only verifies account access; it cannot place, modify or close trades. Your API key and private signing key are never displayed.</p></div><div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><button type="button" disabled={exnessLoading} onClick={checkExness} style={{...button,opacity:exnessLoading?0.65:1}}>{exnessLoading?"Checking Exness…":"Check connection"}</button><button type="button" disabled={exnessQuoteLoading} onClick={testExnessQuote} style={{...button,background:"#0f766e",color:"#ecfdf5",opacity:exnessQuoteLoading?0.65:1}}>{exnessQuoteLoading?"Requesting EURUSD…":"Test Exness live quote"}</button><span style={muted}>Requests EURUSD and waits briefly for the first live tick.</span></div>{exnessQuote&&<div style={{padding:14,borderRadius:12,border:"1px solid #166534",background:"rgba(6,78,59,.18)"}}><div style={{fontWeight:850,color:"#6ee7b7",marginBottom:8}}>LIVE EXNESS QUOTE · {exnessQuote.symbol||"EURUSD"}</div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:10}}><div><div style={muted}>BID</div><div style={{fontSize:20,fontWeight:850,color:"#fb7185",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.bid).toFixed(5)}</div></div><div><div style={muted}>ASK</div><div style={{fontSize:20,fontWeight:850,color:"#34d399",fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.ask).toFixed(5)}</div></div><div><div style={muted}>SPREAD</div><div style={{fontSize:16,fontWeight:800,fontVariantNumeric:"tabular-nums"}}>{Number(exnessQuote.spread??(exnessQuote.ask-exnessQuote.bid)).toFixed(5)}</div></div></div><div style={{...muted,marginTop:8}}>Source: Exness · Updated: {exnessQuote.updated_at||"just now"}</div></div>}{exnessStatus&&<div style={{padding:14,borderRadius:12,border:"1px solid "+(exnessStatus.connected?"#166534":"#854d0e"),background:exnessStatus.connected?"rgba(6,78,59,.18)":"rgba(120,53,15,.14)"}}><div style={{fontWeight:850,color:exnessStatus.connected?"#6ee7b7":"#fbbf24",marginBottom:8}}>{exnessStatus.connected?"CONNECTED":"NOT CONNECTED"}</div><div style={{...muted,color:"#cbd5e1"}}>Status: {exnessStatus.status||"unknown"}</div>{exnessStatus.http_status&&<div style={muted}>HTTP status: {exnessStatus.http_status}</div>}{exnessStatus.message&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13,lineHeight:1.6}}>{exnessStatus.message}</p>}{Array.isArray(exnessStatus.missing)&&exnessStatus.missing.length>0&&<p style={{margin:"8px 0 0",color:"#fcd34d",fontSize:13}}>Missing Render settings: {exnessStatus.missing.join(", ")}</p>}{exnessStatus.websocket&&<div style={muted}>Live tick stream: {exnessStatus.websocket}</div>}{Number.isFinite(exnessStatus.cached_quotes)&&<div style={muted}>Cached live quotes: {exnessStatus.cached_quotes}</div>}{exnessStatus.note&&<p style={{margin:"8px 0 0",color:"#94a3b8",fontSize:12,lineHeight:1.6}}>{exnessStatus.note}</p>}</div>}<section style={{borderTop:"1px solid #26384d",paddingTop:14,display:"grid",gap:10}}>
         <div><h3 style={{fontSize:16,margin:"0 0 5px",color:"#7dd3fc"}}>Exness instrument specifications</h3><p style={{...muted,lineHeight:1.6,margin:0}}>Fetches current broker conditions for every exact tradable symbol in the loaded Exness catalogue. Records remain pending until contract-currency valuation and margin inputs are independently verified.</p></div>
-        <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><button type="button" disabled={specImportLoading||!exnessInstruments.length} onClick={importPendingExnessSpecs} style={{...button,opacity:specImportLoading||!exnessInstruments.length?0.65:1}}>{specImportLoading?"Importing pending specifications…":"Import pending Exness specifications"}</button><span style={muted}>{exnessInstruments.length} tradable catalogue symbols loaded · batches of 10</span></div>
+        <div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><button type="button" disabled={specImportLoading||exnessCatalogueLoading||!!exnessCatalogueError||!exnessTradableInstruments.length} onClick={importPendingExnessSpecs} style={{...button,opacity:specImportLoading||!exnessInstruments.length?0.65:1}}>{specImportLoading?"Importing pending specifications…":"Import pending Exness specifications"}</button><span style={muted}>{exnessTradableInstruments.length} exact tradable symbols loaded · batches of 10</span></div>
+        <div role="status" aria-live="polite" style={{padding:"10px 12px",border:"1px solid "+(exnessCatalogueError?"#854d0e":"#26384d"),borderRadius:10,background:exnessCatalogueError?"rgba(120,53,15,.12)":"#091321",display:"flex",gap:9,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}><span style={{...muted,color:exnessCatalogueError?"#fbbf24":"#cbd5e1"}}>{exnessCatalogueLoading?"Loading exact tradable symbols from Exness…":exnessCatalogueError?"Catalogue unavailable: "+exnessCatalogueError:exnessTradableInstruments.length+" exact tradable symbols loaded · "+exnessInstruments.length+" currently market-data supported"}</span><button type="button" disabled={exnessCatalogueLoading} onClick={()=>setExnessCatalogueRetry(v=>v+1)} style={{...button,background:"#263244",color:"#e5e7eb",padding:"9px 12px",boxShadow:"none",opacity:exnessCatalogueLoading?0.6:1}}>{exnessCatalogueLoading?"Loading…":"Reload catalogue"}</button></div>
         {specImportReport&&<div style={{padding:13,border:"1px solid #334155",borderRadius:10,background:"#091321",display:"grid",gap:6,fontSize:12,color:"#cbd5e1"}}><b style={{color:"#fbbf24"}}>IMPORT REPORT · PENDING ONLY</b><div>Requested: {specImportReport.requested} · Valid candidates: {specImportReport.candidates_received} · New records: {specImportReport.new_pending_records}</div><div>Skipped: {specImportReport.skipped.length} · Failed batches: {specImportReport.failed_batches.length}</div>{specImportReport.skipped.length>0&&<details><summary>Skipped symbols</summary><pre style={{whiteSpace:"pre-wrap",fontSize:11}}>{JSON.stringify(specImportReport.skipped,null,2)}</pre></details>}{specImportReport.failed_batches.length>0&&<details><summary>Failed batches</summary><pre style={{whiteSpace:"pre-wrap",fontSize:11}}>{JSON.stringify(specImportReport.failed_batches,null,2)}</pre></details>}<div style={{color:"#fbbf24"}}>Verification status: pending · Position sizing: disabled · Broker order execution: not used</div></div>}
       </section>
       <section style={{borderTop:"1px solid #26384d",paddingTop:14,display:"grid",gap:10}}>
