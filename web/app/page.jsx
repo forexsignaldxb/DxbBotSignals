@@ -631,6 +631,33 @@ export default function Home() {
           }
           .mobile-menu-toggle span{color:#64748b!important}
         }
+        /* Desktop + mobile: keep every workspace section in the top navigation. */
+        .workspace-navigation{display:block!important;width:100%;min-width:0;margin:0 0 14px!important}
+        .mobile-menu-toggle,.mobile-workspace-menu{display:none!important}
+        .desktop-workspace-nav{
+          display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;
+          align-items:center;gap:8px!important;width:100%;max-width:100%;box-sizing:border-box;
+          overflow:visible!important;padding:9px!important;
+          background:#0b1421!important;border:1px solid #263548!important;border-radius:13px!important;
+          box-shadow:0 8px 24px rgba(15,23,42,.12)!important;
+        }
+        .desktop-workspace-nav button{
+          display:inline-flex!important;align-items:center;justify-content:center;flex:0 0 auto!important;
+          min-height:42px!important;padding:10px 15px!important;border-radius:9px!important;
+          white-space:nowrap!important;font-size:12px!important;font-weight:750!important;
+          border:1px solid #334155!important;background:#172334!important;color:#dbe6f3!important;
+        }
+        .desktop-workspace-nav button[aria-selected="true"]{
+          border-color:#3b82f6!important;background:#17345a!important;color:#bfdbfe!important;
+          box-shadow:inset 0 0 0 1px rgba(96,165,250,.12)!important;
+        }
+        @media(min-width:701px){
+          .desktop-workspace-nav{flex-wrap:wrap!important;overflow:visible!important}
+        }
+        @media(max-width:700px){
+          .desktop-workspace-nav{flex-wrap:nowrap!important;overflow-x:auto!important;overflow-y:hidden!important;scrollbar-width:thin}
+          .desktop-workspace-nav button{flex:0 0 auto!important;padding:9px 12px!important;font-size:11px!important}
+        }
         main [role="status"]{line-height:1.5}
         @media(max-width:900px){
           main{padding:12px!important}
