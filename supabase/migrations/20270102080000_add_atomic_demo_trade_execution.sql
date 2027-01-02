@@ -50,6 +50,7 @@ declare
     equity numeric(18,2);
     used_margin numeric(18,2);
     daily_loss numeric(18,2);
+    calculated_loss numeric(14,2);
 begin
     if p_user_id is null or p_account_id is null
        or p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 128
@@ -67,6 +68,7 @@ begin
         raise exception 'Demo order request is incomplete or invalid' using errcode = '22023';
     end if;
 
+    perform pg_advisory_xact_lock(hashtextextended(p_idempotency_key, 8801));
     select * into prior from public.demo_trades
     where idempotency_key = p_idempotency_key;
     if found then
@@ -105,11 +107,11 @@ begin
     for update;
     daily_loss := greatest(0, -(risk_row.realized_pnl + risk_row.floating_pnl));
 
-    if round(abs(p_execution_entry - p_stop_loss) * p_volume * p_price_value_per_lot, 2)
-       <> p_estimated_stop_loss then
+    calculated_loss := round(abs(p_execution_entry - p_stop_loss) * p_volume * p_price_value_per_lot, 2);
+    if abs(calculated_loss - p_estimated_stop_loss) > 0.01 then
         raise exception 'Server-calculated stop-loss amount does not match the trade inputs' using errcode = '23514';
     end if;
-    if p_estimated_stop_loss > equity * 0.05 then
+    if calculated_loss > equity * 0.05 then
         raise exception 'Estimated stop-loss risk exceeds the 5% per-trade limit' using errcode = '23514';
     end if;
     if daily_loss >= risk_row.opening_equity * 0.10 then
@@ -139,7 +141,7 @@ begin
     ) values (
         p_account_id,p_user_id,p_idempotency_key,p_source,p_symbol,p_direction,'MARKET','OPEN',
         p_volume,p_execution_entry,p_execution_entry,p_stop_loss,p_take_profit,
-        p_estimated_stop_loss,p_margin_required,p_specification_version,p_price_value_per_lot,now()
+        calculated_loss,p_margin_required,p_specification_version,p_price_value_per_lot,now()
     ) returning * into created;
     return created;
 end;
@@ -173,6 +175,7 @@ begin
         raise exception 'Demo close request is invalid' using errcode = '22023';
     end if;
 
+    perform pg_advisory_xact_lock(hashtextextended(p_idempotency_key, 8802));
     select * into prior from public.demo_trades
     where close_idempotency_key = p_idempotency_key;
     if found then
