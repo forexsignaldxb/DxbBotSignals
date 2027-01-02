@@ -30,6 +30,28 @@ class DemoExecutionApiTests(unittest.TestCase):
         }})()
         self.assertEqual(_quote(feed, "EURUSD")["bid"], "1.1000")
 
+    def test_authenticated_demo_quote_endpoint_returns_bid_ask_and_spread(self):
+        feed = type("Feed", (), {"quote": lambda self, symbol: {
+            "bid": "1.1000", "ask": "1.1002", "stale": False,
+            "age_seconds": 0.5, "received_at": "2027-01-02T00:00:00+00:00"
+        }})()
+        router = create_demo_execution_router(lambda authorization: "verified-user", feed)
+        route = next(route for route in router.routes if route.path == "/v1/demo-trades/quote")
+        result = route.endpoint(symbol="EURUSD", authorization="Bearer session")
+        self.assertEqual(result["bid"], "1.1000")
+        self.assertEqual(result["ask"], "1.1002")
+        self.assertEqual(result["spread"], "0.0002")
+        self.assertEqual(result["provider"], "Exness")
+        self.assertFalse(result["stale"])
+
+    def test_demo_quote_endpoint_keeps_excluded_indices_blocked(self):
+        feed = type("Feed", (), {"quote": lambda self, symbol: self.fail("excluded symbol must not request quote")})()
+        router = create_demo_execution_router(lambda authorization: "verified-user", feed)
+        route = next(route for route in router.routes if route.path == "/v1/demo-trades/quote")
+        with self.assertRaises(HTTPException) as caught:
+            route.endpoint(symbol="US30_X10", authorization="Bearer session")
+        self.assertEqual(caught.exception.status_code, 422)
+
     def test_order_requires_explicit_confirmation_header(self):
         router = create_demo_execution_router(lambda authorization: "verified-user", object())
         open_route = next(route for route in router.routes if route.path == "/v1/demo-trades" and "POST" in route.methods)
