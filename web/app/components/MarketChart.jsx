@@ -202,6 +202,22 @@ function buildMacdSeries(data,fast=12,slow=26,signalPeriod=9) {
 
 export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTimeframeChange,instruments=[],onSymbolChange=()=>{},onQuoteChange=NOOP_QUOTE_CHANGE,previewOnly=false,compact=false}) {
   const marketSymbol=feedSymbol||symbol;
+  const [instrumentPickerOpen,setInstrumentPickerOpen]=useState(false);
+  const [instrumentPickerSearch,setInstrumentPickerSearch]=useState("");
+  const [instrumentPickerCategory,setInstrumentPickerCategory]=useState("All");
+  const instrumentPickerCategories=["All","Forex","Precious Metals","Metals","Crypto","Energies","Commodities","Indices"];
+  const instrumentPickerItems=useMemo(()=>{
+    const normalize=value=>String(value||"").trim();
+    const query=instrumentPickerSearch.trim().toLowerCase();
+    const filtered=instruments.filter(item=>{
+      const category=normalize(item.category)||"Forex";
+      const categoryMatch=instrumentPickerCategory==="All"||category===instrumentPickerCategory||(instrumentPickerCategory==="Metals"&&category==="Precious Metals");
+      const textMatch=!query||[item.symbol,item.display_name,category].some(value=>normalize(value).toLowerCase().includes(query));
+      return categoryMatch&&textMatch;
+    });
+    const order=["Forex","Precious Metals","Metals","Crypto","Energies","Commodities","Indices"];
+    return order.map(category=>({category,items:filtered.filter(item=>(normalize(item.category)||"Forex")===category)})).filter(group=>group.items.length);
+  },[instruments,instrumentPickerSearch,instrumentPickerCategory]);
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
@@ -862,11 +878,22 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   </div>;
   return <div className={expanded?"dxb-chart-workspace dxb-chart-expanded":"dxb-chart-workspace"} style={expanded?{position:"fixed",inset:0,zIndex:9999,display:"grid",gridTemplateRows:"auto auto 1fr",gap:10,padding:12,background:"#070d18",overflowY:"auto"}:{display:"flex",flexDirection:"column",gap:10,minWidth:0}}>
     <div className="dxb-chart-toolbar" style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:"#0b1422",border:"1px solid #24364b",borderRadius:12,padding:10,minWidth:0,boxShadow:"0 8px 22px rgba(0,0,0,.18)"}}>
-      <label style={{display:"flex",alignItems:"center",gap:7,color:"#cbd5e1",fontSize:11,fontWeight:800,flex:"1 1 180px",minWidth:0}}>SYMBOL
-        <select aria-label="Chart instrument" value={symbol} onChange={e=>onSymbolChange(e.target.value)} style={{minWidth:0,flex:1,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 10px",fontSize:13,fontWeight:700}}>
-          {instruments.map(item=><option key={item.symbol} value={item.symbol}>{item.symbol}{item.display_name&&item.display_name!==item.symbol?" · "+item.display_name:""}{item.category?" · "+item.category:""}</option>)}
-        </select>
-      </label>
+      <div style={{position:"relative",display:"flex",alignItems:"center",gap:7,color:"#cbd5e1",fontSize:11,fontWeight:800,flex:"1 1 230px",minWidth:0}}>
+        <span>SYMBOL</span>
+        <button type="button" aria-label="Choose chart instrument" aria-haspopup="dialog" aria-expanded={instrumentPickerOpen} onClick={()=>{setInstrumentPickerOpen(value=>!value);setInstrumentPickerSearch("");}} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,minWidth:0,flex:1,background:"#0b1220",color:"#f8fafc",border:"1px solid #475569",borderRadius:7,padding:"9px 11px",fontSize:13,fontWeight:800,cursor:"pointer",textAlign:"left"}}>
+          <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{symbol} <span style={{fontSize:10,color:"#94a3b8",fontWeight:600}}>{instruments.find(item=>item.symbol===symbol)?.category||"Market"}</span></span><span aria-hidden="true">⌄</span>
+        </button>
+        {instrumentPickerOpen&&<div role="dialog" aria-label="Select chart instrument" style={{position:"absolute",top:"calc(100% + 8px)",left:0,zIndex:1000,width:"min( min(92vw, 520px), calc(100vw - 28px))",maxHeight:"min(72vh,620px)",overflow:"hidden",display:"grid",gridTemplateRows:"auto auto 1fr",background:"#0b1422",border:"1px solid #3b526b",borderRadius:12,boxShadow:"0 18px 50px rgba(0,0,0,.55)",padding:10,gap:9}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><b style={{fontSize:12,color:"#e2e8f0"}}>ALL SUPPORTED INSTRUMENTS <span style={{color:"#7dd3fc"}}>({instruments.length})</span></b><button type="button" onClick={()=>setInstrumentPickerOpen(false)} aria-label="Close instrument selector" style={{background:"#172437",border:"1px solid #34465d",color:"#cbd5e1",borderRadius:6,padding:"5px 9px"}}>✕</button></div>
+          <div style={{display:"grid",gap:8}}>
+            <input autoFocus aria-label="Search instruments" value={instrumentPickerSearch} onChange={event=>setInstrumentPickerSearch(event.target.value)} placeholder="Search symbol or instrument name…" style={{width:"100%",boxSizing:"border-box",background:"#07101d",color:"#f8fafc",border:"1px solid #38506a",borderRadius:8,padding:"10px 11px",fontSize:13,outline:"none"}}/>
+            <div style={{display:"flex",gap:6,overflowX:"auto",paddingBottom:2}}>{instrumentPickerCategories.map(category=><button key={category} type="button" aria-pressed={instrumentPickerCategory===category} onClick={()=>setInstrumentPickerCategory(category)} style={{flex:"0 0 auto",whiteSpace:"nowrap",border:"1px solid "+(instrumentPickerCategory===category?"#0ea5e9":"#34465d"),background:instrumentPickerCategory===category?"#123047":"#101d2d",color:instrumentPickerCategory===category?"#bae6fd":"#aebdce",borderRadius:7,padding:"7px 9px",fontSize:10,fontWeight:800}}>{category}</button>)}</div>
+          </div>
+          <div style={{overflowY:"auto",minHeight:100,display:"grid",alignContent:"start",gap:10}}>
+            {instrumentPickerItems.length?instrumentPickerItems.map(group=><section key={group.category} style={{display:"grid",gap:6}}><div style={{fontSize:10,color:"#7dd3fc",fontWeight:900,letterSpacing:.8}}>{group.category.toUpperCase()} · {group.items.length}</div><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(118px,1fr))",gap:6}}>{group.items.map(item=><button key={item.symbol} type="button" onClick={()=>{onSymbolChange(item.symbol);setInstrumentPickerOpen(false);setInstrumentPickerSearch("");}} style={{display:"grid",gap:3,minWidth:0,textAlign:"left",background:item.symbol===symbol?"#123b4b":"#101d2d",color:item.symbol===symbol?"#7dd3fc":"#e2e8f0",border:"1px solid "+(item.symbol===symbol?"#0e7490":"#2b4057"),borderRadius:8,padding:"9px 10px",cursor:"pointer"}}><b style={{fontSize:12,overflowWrap:"anywhere"}}>{item.symbol}</b>{item.display_name&&item.display_name!==item.symbol&&<span style={{fontSize:9,color:"#94a3b8",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{item.display_name}</span>}</button>)}</div></section>):<div style={{padding:16,textAlign:"center",fontSize:12,color:"#94a3b8"}}>No supported instruments match this search.</div>}
+          </div>
+        </div>}
+      </div>
       {appearanceOpen&&<section aria-label="Chart appearance settings" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,padding:12,margin:"0 0 10px",width:"100%",flex:"1 0 100%",boxSizing:"border-box",border:"1px solid #334155",borderRadius:10,background:"#0b1422"}}>
         <div style={{gridColumn:"1 / -1",display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}><b style={{fontSize:10,color:"#cbd5e1",letterSpacing:.8}}>CHART APPEARANCE · SAVED ON THIS DEVICE</b><button type="button" onClick={()=>setAppearance({theme:"auto",background:"",text:"",grid:"",border:"",up:"#22c55e",down:"#ef4444",showGrid:true,crosshair:"normal"})} style={{background:"#172437",color:"#cbd5e1",border:"1px solid #475569",borderRadius:6,padding:"6px 8px",fontSize:10}}>Reset</button></div>
         <label style={{display:"grid",gap:4,fontSize:10,color:"#aebdce"}}>Theme<select value={appearance.theme} onChange={e=>setAppearance(v=>({...v,theme:e.target.value}))} style={{padding:7,borderRadius:6,background:"#08111f",color:"#e2e8f0",border:"1px solid #34465d"}}><option value="auto">Automatic by chart type</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
