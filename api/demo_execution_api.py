@@ -101,7 +101,7 @@ def _account_state(user_id: str, account: dict[str, Any]) -> tuple[Decimal, Deci
         "user_id": "eq." + user_id,
         "select": "status,margin_required,floating_pnl,realized_pnl,opened_at,closed_at",
         "order": "created_at.desc",
-        "limit": "500",
+        "status": "eq.OPEN", "limit": "1000",
     })
     trades = _private_rest("/rest/v1/demo_trades?" + query) or []
     open_trades = [row for row in trades if row.get("status") == "OPEN"]
