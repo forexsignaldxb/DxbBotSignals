@@ -109,6 +109,7 @@ export default function Home() {
   const [selectedPlan,setSelectedPlan]=useState(""),[amount,setAmount]=useState(""),[reference,setReference]=useState(""),[transferDate,setTransferDate]=useState(new Date().toISOString().slice(0,10));
   const [symbol,setSymbol]=useState(""),[timeframe,setTimeframe]=useState("M15"),[candles,setCandles]=useState([]);
   const [chartPanels,setChartPanels]=useState(()=>Array.from({length:4},(_,i)=>({id:`chart-${i+1}`,symbol:"",timeframe:"M15"})));
+  const [chartDefaultsApplied,setChartDefaultsApplied]=useState(false);
   const [instrumentCategory,setInstrumentCategory]=useState("All"),[instrumentSearch,setInstrumentSearch]=useState("");
   const [exnessInstruments,setExnessInstruments]=useState([]),[exnessTradableInstruments,setExnessTradableInstruments]=useState([]),[exnessCatalogueLoading,setExnessCatalogueLoading]=useState(false),[exnessCatalogueError,setExnessCatalogueError]=useState(""),[exnessCatalogueRetry,setExnessCatalogueRetry]=useState(0);
   const [pending,setPending]=useState([]),[bankForm,setBankForm]=useState({bank_name:"BOTIM PAY",account_name:"ARSHDEEP SINGH",iban:"",account_number:"971565107701",swift_code:"",instructions:"Send the subscription amount using BOTIM Pay, then submit the transaction reference and transfer date."}),[priceEdits,setPriceEdits]=useState({});
@@ -369,6 +370,18 @@ export default function Home() {
   },[profile?.role,session?.access_token,exnessCatalogueRetry]);
   const chosen=plans.find(p=>p.id===selectedPlan);
   const instrumentCatalog=exnessInstruments.map(item=>({...item,brokerSymbol:item.symbol,liveFeedAvailable:true}));
+  useEffect(()=>{
+    if(chartDefaultsApplied||!instrumentCatalog.length)return;
+    const preferred=["XAUUSD","BTCUSD","USOIL","EURUSD"];
+    const defaults=preferred.map((base,index)=>{
+      const match=instrumentCatalog.find(item=>String(item.symbol||"").toUpperCase()===base)
+        ||instrumentCatalog.find(item=>String(item.symbol||"").toUpperCase().startsWith(base));
+      return {id:`chart-${index+1}`,symbol:match?.symbol||"",timeframe:"M15"};
+    });
+    setChartPanels(defaults);
+    setChartDefaultsApplied(true);
+  },[exnessInstruments,chartDefaultsApplied]);
+
   const selectedInstrument=instrumentCatalog.find(item=>item.symbol===symbol);
   const visibleInstruments=instrumentCatalog.filter(item=>(instrumentCategory==="All"||item.category===instrumentCategory)&&((item.symbol||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())||(item.display_name||"").toLowerCase().includes(instrumentSearch.trim().toLowerCase())));
   const visibleInstrumentGroups=instrumentCategories.filter(c=>c!=="All").map(category=>({category,items:visibleInstruments.filter(item=>item.category===category)})).filter(group=>group.items.length);
@@ -859,11 +872,11 @@ export default function Home() {
         <div className="dxb-multi-chart-grid">
           {chartPanels.map((chart,index)=><section key={chart.id} className="dxb-multi-chart-panel" aria-label={`Chart window ${index+1}`}>
             <header className="dxb-multi-chart-header">
-              <div className="dxb-multi-chart-title"><span className="dxb-multi-chart-index">{index+1}</span><strong>{chart.symbol||"Choose instrument"}</strong></div>
+              <div className="dxb-multi-chart-title"><span className="dxb-multi-chart-index">{index+1}</span><strong>{chart.symbol==="USOIL"?"CRUDE OIL · USOIL":chart.symbol||(["XAUUSD","BTCUSD","USOIL","EURUSD"][index]||"Choose instrument")}</strong></div>
               <button type="button" aria-label={`Close chart ${index+1}`} title="Close chart" onClick={()=>setChartPanels(items=>items.filter(item=>item.id!==chart.id))} className="dxb-multi-chart-close">×</button>
             </header>
             {!chart.symbol?<div className="dxb-multi-chart-empty">
-              <p>Select an available Exness instrument for this chart.</p>
+              <p>{["XAUUSD","BTCUSD","USOIL","EURUSD"][index]} is not currently available in the connected Exness market-data catalogue. Choose another listed instrument or reload the catalogue.</p>
               {exnessCatalogueLoading&&<span>Loading tradable instruments…</span>}
               {exnessCatalogueError&&<span role="alert">{exnessCatalogueError}</span>}
               <select aria-label={`Select instrument for chart ${index+1}`} value="" disabled={!instrumentCatalog.length} onChange={event=>{const value=event.target.value;if(value){setChartPanels(items=>items.map(item=>item.id===chart.id?{...item,symbol:value}:item));setSymbol(value);}}}>
