@@ -205,8 +205,21 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  // Bull/bear wallpaper cycle is paused; keep the chart background clear.
-  const wallpaperVisible=false;
+  const [wallpaperCycleEnabled,setWallpaperCycleEnabled]=useState(true);
+  const [wallpaperVisible,setWallpaperVisible]=useState(true);
+  useEffect(()=>{
+    if(!wallpaperCycleEnabled){setWallpaperVisible(false);return;}
+    let timer=null;
+    const showWallpaper=()=>{
+      setWallpaperVisible(true);
+      timer=setTimeout(()=>{
+        setWallpaperVisible(false);
+        timer=setTimeout(showWallpaper,15*60*1000);
+      },2*60*1000);
+    };
+    showWallpaper();
+    return ()=>{if(timer)clearTimeout(timer);};
+  },[wallpaperCycleEnabled]);
   const marketSessions=[
     {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
     {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
@@ -871,6 +884,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       <div aria-label="Chart timeframe" style={{display:"flex",alignItems:"center",gap:4,overflowX:"auto",maxWidth:"100%",flex:"2 1 360px",padding:"2px 0",WebkitOverflowScrolling:"touch"}}>
         {Object.keys(PERIODS).map(period=><button key={period} type="button" aria-pressed={timeframe===period} onClick={()=>onTimeframeChange?.(period)} style={{flex:"0 0 auto",minWidth:39,minHeight:38,padding:"7px 9px",borderRadius:6,border:"1px solid "+(timeframe===period?"#38bdf8":"#334155"),background:timeframe===period?"#123047":"#0b1220",color:timeframe===period?"#7dd3fc":"#cbd5e1",fontSize:11,fontWeight:800,cursor:"pointer"}}>{period}</button>)}
       </div>
+      <button type="button" onClick={()=>setWallpaperCycleEnabled(enabled=>{const next=!enabled;if(!next)setWallpaperVisible(false);return next;})} aria-pressed={wallpaperCycleEnabled} title={wallpaperCycleEnabled?"Turn off the bull/bear wallpaper cycle":"Turn on the bull/bear wallpaper cycle"} style={{background:wallpaperCycleEnabled?"#123b36":"#172437",color:wallpaperCycleEnabled?"#6ee7b7":"#cbd5e1",border:"1px solid "+(wallpaperCycleEnabled?"#16845f":"#475569"),borderRadius:6,padding:"8px 10px",fontSize:10,fontWeight:800,whiteSpace:"nowrap"}}>WALLPAPER {wallpaperCycleEnabled?"ON":"OFF"}</button>
       <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>STYLE<select aria-label="Chart style" value={chartType} onChange={e=>setChartType(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="candles">Candles</option><option value="bars">OHLC bars</option><option value="line">Line</option><option value="area">Area</option></select></label>
 
       <label style={{display:"flex",alignItems:"center",gap:5,fontSize:10,color:"#94a3b8"}}>SCALE<select aria-label="Price scale mode" value={scaleMode} onChange={e=>setScaleMode(e.target.value)} style={{background:"#0b1220",color:"#e2e8f0",border:"1px solid #475569",borderRadius:6,padding:"8px"}}><option value="normal">Normal</option><option value="log">Log</option><option value="percentage">%</option><option value="indexed">Indexed 100</option></select></label>
