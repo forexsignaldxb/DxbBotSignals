@@ -25,11 +25,11 @@ const descriptions={
 };
 export default function EconomicNews({api,token}){
  const [data,setData]=useState(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[group,setGroup]=useState("All"),[lastRefresh,setLastRefresh]=useState(null);
- const load=useCallback(async()=>{
+ const load=useCallback(async(force=false)=>{
   if(!api||!token){setError("Market data service is not configured.");setLoading(false);return;}
   setLoading(true);
   try{
-   const r=await fetch(api+"/v1/economic-news",{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
+   const r=await fetch(api+"/v1/economic-news"+(force?"?refresh=true":""),{headers:{Authorization:"Bearer "+token,Accept:"application/json"},cache:"no-store"});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.detail||"Could not load US economic data.");
    setData(d);setLastRefresh(new Date());setError("");
@@ -45,9 +45,9 @@ export default function EconomicNews({api,token}){
    <div style={{fontSize:11,fontWeight:900,letterSpacing:2,color:"#7dd3fc"}}>MACROECONOMIC INTELLIGENCE · UNITED STATES</div>
    <div style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",flexWrap:"wrap"}}>
     <div><h2 style={{fontSize:25,margin:"0 0 5px",fontWeight:900}}>Forex News & Economic Data</h2><p style={{margin:0,color:"#9fb0c4",fontSize:13,lineHeight:1.6}}>Official US releases that can influence USD pairs, gold, indices and energy markets.</p></div>
-    <button onClick={load} disabled={loading} style={{border:0,borderRadius:10,padding:"11px 15px",fontWeight:850,background:"#38bdf8",color:"#061522",cursor:"pointer",opacity:loading?.6:1}}>{loading?"Updating…":"↻ Refresh data"}</button>
+    <button onClick={()=>load(true)} disabled={loading} style={{border:0,borderRadius:10,padding:"11px 15px",fontWeight:850,background:"#38bdf8",color:"#061522",cursor:"pointer",opacity:loading?.6:1}}>{loading?"Updating…":"↻ Refresh data"}</button>
    </div>
-   <div style={{display:"flex",gap:8,flexWrap:"wrap",fontSize:12,color:"#a8b7c9"}}><span style={{padding:"6px 9px",background:"#102f36",borderRadius:8,color:"#86efac"}}>{available} live data series</span><span style={{padding:"6px 9px",background:"#17263a",borderRadius:8}}>Official BLS + Federal Reserve FRED</span><span style={{padding:"6px 9px",background:"#17263a",borderRadius:8}}>Times shown in Dubai (GST)</span></div>
+   <div style={{display:"flex",gap:8,flexWrap:"wrap",fontSize:12,color:"#a8b7c9"}}><span style={{padding:"6px 9px",background:"#102f36",borderRadius:8,color:"#86efac"}}>{available} official data series</span><span style={{padding:"6px 9px",background:"#17263a",borderRadius:8}}>Official BLS + Federal Reserve FRED</span><span style={{padding:"6px 9px",background:"#17263a",borderRadius:8}}>Times shown in Dubai (GST)</span></div>
   </header>
   {error&&<div role="alert" style={{padding:12,border:"1px solid #92400e",borderRadius:10,color:"#fcd34d",background:"#42200655"}}>{error}</div>}
   {data?.errors?.length>0&&<div style={{padding:11,border:"1px solid #854d0e",borderRadius:10,color:"#fcd34d",fontSize:12}}>Some official sources did not respond: {data.errors.join("; ")}. Available series remain visible.</div>}
