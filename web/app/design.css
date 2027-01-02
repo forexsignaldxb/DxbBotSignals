@@ -514,3 +514,52 @@ html,body,.dxb-ui{
   }
   .dxb-ui:has(.dxb-chart-workspace) .desktop-workspace-nav button{color:#344054!important}
 }
+
+
+/* High-contrast trading values for the white terminal theme. */
+.dxb-auto-direction-metric{
+  min-width:0!important;
+  padding:12px!important;
+  border:1px solid #d9e0e9!important;
+  border-radius:10px!important;
+  background:#ffffff!important;
+  color:#17212f!important;
+  box-shadow:0 1px 3px rgba(15,23,42,.055)!important;
+}
+.dxb-auto-direction-metric small{
+  display:block!important;
+  margin-bottom:5px!important;
+  color:#596579!important;
+  font-size:10px!important;
+  font-weight:700!important;
+  letter-spacing:.045em!important;
+}
+.dxb-auto-direction-metric b{
+  display:block!important;
+  color:#111827!important;
+  font-size:clamp(13px,2.2vw,16px)!important;
+  font-weight:800!important;
+  line-height:1.35!important;
+  overflow-wrap:anywhere!important;
+  font-variant-numeric:tabular-nums!important;
+}
+.dxb-page-content [style*="#111827"]{
+  color:#17212f!important;
+}
+.dxb-page-content [style*="#111827"] small,
+.dxb-page-content [style*="#111827"] span{
+  color:#596579!important;
+}
+.dxb-page-content [style*="#111827"] b,
+.dxb-page-content [style*="#111827"] strong{
+  color:#111827;
+}
+.dxb-page-content [style*="#111827"] input,
+.dxb-page-content [style*="#111827"] select{
+  color:#111827!important;
+  background:#ffffff!important;
+}
+.dxb-page-content .dxb-auto-direction-metric b[style*="21, 128, 61"],
+.dxb-page-content .dxb-auto-direction-metric b[style*="#15803d"]{color:#15803d!important}
+.dxb-page-content .dxb-auto-direction-metric b[style*="220, 38, 38"],
+.dxb-page-content .dxb-auto-direction-metric b[style*="#dc2626"]{color:#dc2626!important}
