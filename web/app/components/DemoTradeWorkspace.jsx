@@ -23,10 +23,10 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
   {error&&<div role="alert" style={{...panel,color:"#fecaca"}}>{error}</div>}{message&&<div role="status" style={{...panel,color:"#bbf7d0"}}>{message}</div>}
   <section style={panel}><b style={{color:"#d7b86a",fontSize:11}}>DEMO ORDER TICKET · {account.account_code}</b><p style={{fontSize:11,color:isBlocked?"#fca5a5":"#94a3b8"}}>{isBlocked?"Instrument excluded: broker conditions unavailable.":"Instrument "+symbol+" · demo only"}</p>
    <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
-    <button onClick={()=>setSide("BUY")} style={{padding:11,background:side==="BUY"?"#14532d":"#172334",color:"#dcfce7"}}>BUY</button><button onClick={()=>setSide("SELL")} style={{padding:11,background:side==="SELL"?"#7f1d1d":"#172334",color:"#fee2e2"}}>SELL</button>
-    <label style={{fontSize:11,color:"#94a3b8"}}>VOLUME LOTS<input style={{...field,marginTop:4}} value={volume} onChange={e=>setVolume(e.target.value)} placeholder="Blank = auto size"/></label>
-    <label style={{fontSize:11,color:"#94a3b8"}}>STOP LOSS REQUIRED<input style={{...field,marginTop:4}} value={sl} onChange={e=>setSl(e.target.value)} placeholder="Price"/></label>
-    <label style={{fontSize:11,color:"#94a3b8"}}>TAKE PROFIT OPTIONAL<input style={{...field,marginTop:4}} value={tp} onChange={e=>setTp(e.target.value)} placeholder="Price"/></label>
+    <button onClick={()=>{setSide("BUY");setPreview(null);}} style={{padding:11,background:side==="BUY"?"#14532d":"#172334",color:"#dcfce7"}}>BUY</button><button onClick={()=>{setSide("SELL");setPreview(null);}} style={{padding:11,background:side==="SELL"?"#7f1d1d":"#172334",color:"#fee2e2"}}>SELL</button>
+    <label style={{fontSize:11,color:"#94a3b8"}}>VOLUME LOTS<input style={{...field,marginTop:4}} value={volume} onChange={e=>{setVolume(e.target.value);setPreview(null);}} placeholder="Blank = auto size"/></label>
+    <label style={{fontSize:11,color:"#94a3b8"}}>STOP LOSS REQUIRED<input style={{...field,marginTop:4}} value={sl} onChange={e=>{setSl(e.target.value);setPreview(null);}} placeholder="Price"/></label>
+    <label style={{fontSize:11,color:"#94a3b8"}}>TAKE PROFIT OPTIONAL<input style={{...field,marginTop:4}} value={tp} onChange={e=>{setTp(e.target.value);setPreview(null);}} placeholder="Price"/></label>
     <div style={{fontSize:10,color:"#94a3b8",alignSelf:"end"}}>Manual volume remains subject to broker steps and the 5% risk cap.</div>
    </div>
    <button disabled={busy||isBlocked} onClick={review} style={{width:"100%",padding:12,marginTop:10,background:"#0ea5e9",border:0,borderRadius:8,fontWeight:900}}>{busy?"CHECKING…":"REVIEW DEMO ORDER"}</button>
@@ -39,8 +39,8 @@ export default function DemoTradeWorkspace({api,token,account,symbol,onRefresh})
    </div>}
    <p style={{fontSize:10,color:"#94a3b8"}}>Fresh quote, verified specification, 5% trade risk, 10% daily loss and margin are rechecked by the server. Confirmation is always required.</p>
   </section>
-  <section style={panel}><b style={{fontSize:11,color:"#d7b86a"}}>OPEN DEMO POSITIONS ({open.length})</b>{open.length?open.map(t=><div key={t.id} style={{padding:10,borderBottom:"1px solid #26384d",display:"flex",justifyContent:"space-between",gap:8}}><div style={{fontSize:11,color:"#cbd5e1"}}>{t.symbol} {t.direction} · {t.volume} lots · Entry {t.execution_entry}<div>SL {t.stop_loss||"—"} · TP {t.take_profit||"—"} · P/L $ {fmt(t.floating_pnl)}</div></div><button disabled={closing===t.id} onClick={()=>close(t)}>{closing===t.id?"CLOSING":"CLOSE"}</button></div>):<p style={{fontSize:11,color:"#94a3b8"}}>No open demo positions.</p>}</section>
+  <section style={panel}><b style={{fontSize:11,color:"#d7b86a"}}>OPEN DEMO POSITIONS ({open.length})</b>{open.length?open.map(t=><div key={t.id} style={{padding:10,borderBottom:"1px solid #26384d",display:"flex",justifyContent:"space-between",gap:8}}><div style={{fontSize:11,color:"#cbd5e1"}}>{t.symbol} {t.direction} · {t.volume} lots · Entry {t.execution_entry}<div>SL {t.stop_loss||"—"} · TP {t.take_profit||"—"} · Unrealized P/L monitor pending</div></div><button disabled={closing===t.id} onClick={()=>close(t)}>{closing===t.id?"CLOSING":"CLOSE"}</button></div>):<p style={{fontSize:11,color:"#94a3b8"}}>No open demo positions.</p>}</section>
   <section style={panel}><b style={{fontSize:11,color:"#d7b86a"}}>DEMO TRADE HISTORY</b>{trades.map(t=><div key={t.id} style={{padding:8,borderBottom:"1px solid #26384d",fontSize:11,color:"#cbd5e1"}}>{t.symbol} {t.direction} · {t.volume} lots · {t.status} · P/L {t.realized_pnl==null?"—":"$"+fmt(t.realized_pnl)}</div>)}</section>
-  <div style={{fontSize:10,color:"#94a3b8"}}>Balance $ {fmt(summary?.balance??account.balance)} · Equity $ {fmt(summary?.equity??account.balance)} · Free margin {summary?"$ "+fmt(summary.free_margin):"—"} · Simulated only.</div>
+  <div style={{fontSize:10,color:"#94a3b8"}}>Balance $ {fmt(summary?.balance??account.balance)} · Equity (unrealized P/L monitor pending) $ {fmt(summary?.equity??account.balance)} · Free margin {summary?"$ "+fmt(summary.free_margin):"—"} · Simulated only.</div>
  </section>;
 }
