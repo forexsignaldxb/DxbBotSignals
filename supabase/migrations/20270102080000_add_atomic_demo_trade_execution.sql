@@ -105,6 +105,10 @@ begin
     for update;
     daily_loss := greatest(0, -(risk_row.realized_pnl + risk_row.floating_pnl));
 
+    if round(abs(p_execution_entry - p_stop_loss) * p_volume * p_price_value_per_lot, 2)
+       <> p_estimated_stop_loss then
+        raise exception 'Server-calculated stop-loss amount does not match the trade inputs' using errcode = '23514';
+    end if;
     if p_estimated_stop_loss > equity * 0.05 then
         raise exception 'Estimated stop-loss risk exceeds the 5% per-trade limit' using errcode = '23514';
     end if;
