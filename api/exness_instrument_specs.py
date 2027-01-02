@@ -6,8 +6,11 @@ to position sizing.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import re
+from decimal import Decimal, InvalidOperation
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -15,21 +18,25 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from fastapi import APIRouter, Header, HTTPException
+from pydantic import BaseModel, Field
 
 
-def _private_rest(path: str) -> Any:
+def _private_rest(path: str, method: str = "GET", payload: Any = None, prefer: str | None = None) -> Any:
     base_url = os.getenv("SUPABASE_URL", "").rstrip("/")
     service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     if not base_url or not service_key:
         raise HTTPException(503, "Private instrument specification storage is not configured.")
-    request = urllib.request.Request(
-        base_url + path,
-        headers={
-            "apikey": service_key,
-            "Authorization": "Bearer " + service_key,
-            "Accept": "application/json",
-        },
-    )
+    body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "apikey": service_key,
+        "Authorization": "Bearer " + service_key,
+        "Accept": "application/json",
+    }
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if prefer:
+        headers["Prefer"] = prefer
+    request = urllib.request.Request(base_url + path, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=12) as response:
             raw = response.read().decode("utf-8")
@@ -99,5 +106,117 @@ def create_exness_specs_router(require_member: Callable[[str | None], str]) -> A
         row = get_verified_spec(symbol)
         # Only the normalized, non-secret contract fields needed by the calculator are returned.
         return {"item": row}
+
+    return router
+
+
+class ExnessSpecImportRequest(BaseModel):
+    symbols: list[str] = Field(min_length=1, max_length=10)
+
+
+def _positive_decimal(value: Any) -> Decimal | None:
+    try:
+        parsed = Decimal(str(value))
+        return parsed if parsed.is_finite() and parsed > 0 else None
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def _pending_spec_candidate(symbol: str, raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize broker-returned conditions without inventing sizing conversions."""
+    code = str(symbol or "").strip().upper()
+    if not re.fullmatch(r"[A-Z0-9._-]{2,32}", code) or not isinstance(raw, dict):
+        return None
+    minimum = _positive_decimal(raw.get("volume_min"))
+    maximum = _positive_decimal(raw.get("volume_max"))
+    step = _positive_decimal(raw.get("volume_step"))
+    if not minimum or not maximum or not step or maximum < minimum:
+        return None
+    contract_size = _positive_decimal(raw.get("contract_size"))
+    point_digits = raw.get("point_digits")
+    tick_size = Decimal(1).scaleb(-point_digits) if isinstance(point_digits, int) and 0 <= point_digits <= 12 else None
+    canonical = json.dumps(raw, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return {
+        "broker": "Exness",
+        "symbol": code,
+        "account_type": "unclassified",
+        "specification_version": "pending-" + digest[:16],
+        "contract_size": str(contract_size) if contract_size else None,
+        "tick_size": str(tick_size) if tick_size else None,
+        "tick_value_per_lot": None,
+        "price_value_per_lot": None,
+        "margin_rate": None,
+        "margin_currency": str(raw.get("margin_currency") or "").strip() or None,
+        "margin_per_lot": None,
+        "minimum_volume": str(minimum),
+        "maximum_volume": str(maximum),
+        "volume_step": str(step),
+        "calculation_mode": str(raw.get("calc_mode") or "").strip() or None,
+        "source": "Exness Trading API instrument conditions",
+        "source_url": "https://www.exness-api.com/reference/trading/get-instrument-condition",
+        "source_sha256": digest,
+        "raw_specification": raw,
+        "verification_status": "pending",
+        "position_sizing_enabled": False,
+        "expires_at": None,
+    }
+
+
+def create_exness_specs_admin_router(require_admin: Callable[[str | None], str], feed: Any) -> APIRouter:
+    router = APIRouter(prefix="/v1/admin/exness/instrument-specifications", tags=["admin-exness-specifications"])
+
+    @router.post("/import-pending")
+    def import_pending_specs(payload: ExnessSpecImportRequest,
+                             authorization: str | None = Header(default=None)):
+        require_admin(authorization)
+        catalogue = feed.instrument_catalogue(force_refresh=True)
+        tradable = {str(item).upper() for item in catalogue.get("tradable_instruments", [])}
+        requested = []
+        for value in payload.symbols:
+            symbol = str(value or "").strip().upper()
+            if not re.fullmatch(r"[A-Z0-9._-]{2,32}", symbol):
+                raise HTTPException(400, "Each symbol must be an exact Exness broker symbol.")
+            if symbol not in tradable:
+                raise HTTPException(400, "Every requested symbol must exist in the current tradable Exness account catalogue.")
+            if symbol not in requested:
+                requested.append(symbol)
+
+        candidates = []
+        skipped = []
+        for symbol in requested:
+            try:
+                raw = feed.instrument_conditions(symbol)
+            except Exception:
+                skipped.append({"symbol": symbol, "reason": "broker_conditions_unavailable"})
+                continue
+            candidate = _pending_spec_candidate(symbol, raw)
+            if candidate is None:
+                skipped.append({"symbol": symbol, "reason": "broker_conditions_incomplete"})
+            else:
+                candidates.append(candidate)
+
+        inserted = 0
+        if candidates:
+            query = urllib.parse.urlencode({
+                "on_conflict": "broker,symbol,account_type,specification_version"
+            })
+            rows = _private_rest(
+                "/rest/v1/exness_instrument_specs?" + query,
+                method="POST",
+                payload=candidates,
+                prefer="resolution=ignore-duplicates,return=representation",
+            )
+            inserted = len(rows) if isinstance(rows, list) else (1 if isinstance(rows, dict) else 0)
+        return {
+            "success": True,
+            "requested": len(requested),
+            "candidates_received": len(candidates),
+            "new_pending_records": inserted,
+            "skipped": skipped,
+            "position_sizing_enabled": False,
+            "verification_status": "pending",
+            "note": "Broker conditions are stored as unverified candidates only. Monetary conversion and account margin inputs must be independently verified before sizing can be enabled.",
+        }
 
     return router
