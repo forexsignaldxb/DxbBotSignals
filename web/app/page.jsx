@@ -632,8 +632,7 @@ export default function Home() {
           main{padding:9px!important}
           main section{scroll-margin-top:12px}
           main button{min-height:44px}
-          .desktop-workspace-nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;box-sizing:border-box}
-          .desktop-workspace-nav button{width:100%;min-width:0;padding:10px 8px!important;font-size:12px!important}
+          /* Keep desktop navigation hidden on phones; use the dedicated mobile menu toggle. */
           .mobile-workspace-menu{grid-template-columns:repeat(2,minmax(0,1fr))!important}
           .terminal-watchlist,.terminal-inspector,.terminal-chart-area{border-radius:10px!important}
           main table{min-width:520px}
