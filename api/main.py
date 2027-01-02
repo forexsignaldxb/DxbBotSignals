@@ -1495,3 +1495,31 @@ app.include_router(create_demo_execution_router(require_member, exness_feed))
 app.include_router(create_exness_specs_router(require_member))
 
 app.include_router(create_exness_specs_admin_router(require_admin, exness_feed))
+
+
+# Owner-only Claude scenario analysis. Separate from the DXB signal engine.
+from claude_market_predictions import generate_market_prediction, ClaudePredictionError
+
+class ClaudeMarketPredictionRequest(BaseModel):
+    symbol: str = Field(min_length=2, max_length=16)
+    timeframe: str = Field(min_length=2, max_length=4)
+
+
+@app.post("/v1/ai/claude/market-predictions")
+def claude_market_predictions(payload: ClaudeMarketPredictionRequest,
+                              authorization: str | None = Header(default=None)):
+    require_admin(authorization)
+    symbol = payload.symbol.strip().upper()
+    timeframe = payload.timeframe.strip().upper()
+    if symbol not in {"XAUUSD", "BTCUSD", "USOIL", "EURUSD"}:
+        raise HTTPException(400, "AI predictions are limited to XAUUSD, BTCUSD, USOIL and EURUSD.")
+    if timeframe not in {"M5", "M15", "M30", "H1", "H4", "D1"}:
+        raise HTTPException(400, "Choose M5, M15, M30, H1, H4 or D1.")
+    try:
+        market = exness_feed.candles(symbol, timeframe, 500)
+        return generate_market_prediction(symbol, timeframe, market)
+    except ExnessAPIError as exc:
+        raise HTTPException(exc.status_code, exc.detail)
+    except ClaudePredictionError as exc:
+        status = 503 if "not configured" in str(exc).lower() else 502
+        raise HTTPException(status, str(exc))
