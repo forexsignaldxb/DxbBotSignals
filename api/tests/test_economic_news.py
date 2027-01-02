@@ -6,12 +6,9 @@ from economic_news import _bls_metric, _metric
 class EconomicNewsMetricTests(unittest.TestCase):
     def test_cpi_is_reported_as_year_over_year_percent(self):
         meta = {"key": "cpi", "name": "CPI", "unit": "index", "group": "Inflation"}
-        rows = [
-            {"period": "M12", "year": "2026", "value": "325"},
-            {"period": "M11", "year": "2026", "value": "324"},
-        ]
-        rows.extend({"period": f"M{i:02d}", "year": "2025", "value": str(300 + i)}
-                    for i in range(1, 13))
+        rows = [{"period": f"M{i:02d}", "year": "2026",
+                  "value": str(325 - (12 - i))} for i in range(1, 13)]
+        rows.append({"period": "M12", "year": "2025", "value": "312"})
         result = _bls_metric(meta, rows, "yoy")
         self.assertEqual(result["unit"], "%")
         self.assertAlmostEqual(result["actual"], (325 / 312 - 1) * 100, places=3)
