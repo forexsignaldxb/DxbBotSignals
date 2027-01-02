@@ -238,3 +238,58 @@ body{color:var(--shell-text)!important}
 
 /* Keep the private sign-in surface centered across the full shell width. */
 .dxb-ui:not(:has(.workspace-navigation))>section{grid-column:1/-1;justify-self:center;width:min(100%,560px)}
+
+
+/* TradingView-inspired indicator controls: presentation only. */
+.dxb-tv-indicator-suite .dxb-advanced-content{display:grid;gap:13px}
+.dxb-tv-indicator-suite .dxb-tv-section-title{
+  display:flex;align-items:center;gap:9px;color:#17212f;font-size:15px;font-weight:800;letter-spacing:-.02em
+}
+.dxb-tv-indicator-suite .dxb-tv-section-title:before{
+  content:"";display:block;width:3px;height:17px;border-radius:3px;background:#2962ff
+}
+.dxb-tv-indicator-suite .dxb-tv-indicator-chip{
+  display:inline-flex!important;align-items:center;gap:7px;min-height:34px;
+  padding:7px 11px!important;border:1px solid #d5dbe5!important;border-radius:7px!important;
+  background:#fff!important;color:#344054!important;font-size:11px!important;font-weight:650!important;
+  letter-spacing:.005em;box-shadow:0 1px 1px rgba(16,24,40,.035);transition:background .15s,border-color .15s,color .15s
+}
+.dxb-tv-indicator-suite .dxb-tv-indicator-chip[aria-pressed="true"]{
+  background:#edf3ff!important;border-color:#2962ff!important;color:#1746b5!important;
+  box-shadow:inset 0 0 0 1px rgba(41,98,255,.08)
+}
+.dxb-tv-indicator-suite .dxb-tv-indicator-chip:hover{border-color:#8aa9ee!important;background:#f6f8ff!important}
+.dxb-tv-indicator-suite .dxb-tv-settings-card,
+.dxb-tv-indicator-suite .dxb-tv-colour-card,
+.dxb-tv-indicator-suite .dxb-tv-momentum-card{
+  background:#fff!important;border:1px solid #e1e6ee!important;border-radius:9px!important;
+  box-shadow:0 1px 2px rgba(16,24,40,.035)
+}
+.dxb-tv-indicator-suite .dxb-tv-settings-card b,
+.dxb-tv-indicator-suite .dxb-tv-colour-card b,
+.dxb-tv-indicator-suite .dxb-tv-momentum-card b{color:#344054!important}
+.dxb-tv-indicator-suite .dxb-tv-settings-card label{color:#475467!important;font-size:11px!important;font-weight:600}
+.dxb-tv-indicator-suite .dxb-tv-settings-card input:not([type="color"]){
+  background:#fff!important;border:1px solid #cfd6e1!important;border-radius:6px!important;color:#101828!important;
+  min-height:34px;padding:7px 9px!important;font-size:12px!important
+}
+.dxb-tv-indicator-suite .dxb-tv-colour-card label{background:#f8fafc!important;border-color:#e1e6ee!important;color:#344054!important}
+.dxb-tv-indicator-suite .dxb-tv-momentum-card button{
+  min-height:33px;border-radius:6px!important;font-size:11px!important
+}
+.dxb-tv-indicator-suite .dxb-tv-oscillator-card{
+  background:#fff!important;border:1px solid #dfe4ec!important;border-radius:9px!important;
+  box-shadow:0 1px 2px rgba(16,24,40,.04)
+}
+.dxb-tv-indicator-suite .dxb-tv-oscillator-card>div:first-child{
+  align-items:center;min-height:36px;border-bottom:1px solid #e7ebf1;
+  background:#f8fafc;color:#344054!important
+}
+.dxb-tv-indicator-suite .dxb-tv-oscillator-card>div:first-child span{font-size:10px;letter-spacing:.02em}
+.dxb-tv-indicator-suite .dxb-tv-oscillator-card>div:last-child{background:#fff}
+.dxb-tv-indicator-suite .dxb-tv-oscillator-card canvas{background:#fff}
+@media(max-width:640px){
+  .dxb-tv-indicator-suite .dxb-tv-indicator-chip{min-height:36px;padding:8px 10px!important}
+  .dxb-tv-indicator-suite .dxb-tv-settings-card{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+  .dxb-tv-indicator-suite .dxb-tv-settings-card>div:first-child{grid-column:1/-1}
+}
