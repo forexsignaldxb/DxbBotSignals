@@ -31,7 +31,7 @@ export default function ExnessInstrumentSync({api,token}){
    <div style={{fontSize:10,letterSpacing:1.5,color:"#d7b86a",fontWeight:900}}>OWNER WORKSPACE · EXNESS</div>
    <h2 style={{fontSize:23,color:"#f8fafc",margin:"7px 0"}}>Instrument specification sync</h2>
    <p style={{fontSize:12,color:"#94a3b8",lineHeight:1.65,margin:0}}>Check the exact account-tradable Exness contract conditions for all four terminal instruments. This sync collects broker evidence only; it does not enable position sizing or place orders.</p>
-   <button type="button" disabled={busy||loading} onClick={sync} style={{...button,marginTop:14,opacity:busy||loading?.6:1}}>{busy?"CHECKING EXNESS…":"SYNC ALL 4 INSTRUMENTS"}</button>
+   <button type="button" disabled={busy||loading} onClick={sync} style={{...button,marginTop:14,opacity:(busy||loading)?0.6:1}}>{busy?"CHECKING EXNESS…":"SYNC ALL 4 INSTRUMENTS"}</button>
    <button type="button" onClick={()=>{setError("");refresh().catch(e=>setError(e.message));}} style={{marginLeft:9,background:"#172334",border:"1px solid #34465a",borderRadius:9,color:"#dbe6f3",padding:"10px 13px",cursor:"pointer"}}>Refresh status</button>
   </header>
   {error&&<div role="alert" style={{...panel,color:"#fca5a5"}}>{error}</div>}
