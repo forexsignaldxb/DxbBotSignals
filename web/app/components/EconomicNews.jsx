@@ -66,6 +66,21 @@ export default function EconomicNews({api,token}){
    {data?.calendar?.length?data.calendar.map((e,i)=><div key={e.release_at+i} style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center",padding:"11px 0",borderTop:"1px solid #26384d",flexWrap:"wrap"}}><div style={{fontWeight:750,fontSize:13}}>{e.title}</div><div style={{fontSize:12,color:"#7dd3fc",fontVariantNumeric:"tabular-nums"}}>{localTime(e.release_at)}</div></div>):<div style={{fontSize:13,color:"#9fb0c4"}}>{loading?"Loading release schedule…":"No matching BLS releases are currently listed in the next 120 days."}</div>}
    <a href="https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" target="_blank" rel="noreferrer" style={{fontSize:12,color:"#7dd3fc",textDecoration:"none",paddingTop:8}}>Federal Reserve FOMC meeting calendar ↗</a>
   </section>
+  <section style={{background:"#0d1726",border:"1px solid #26384d",borderRadius:15,padding:15,display:"grid",gap:10}}>
+   <h3 style={{margin:0,fontSize:17}}>Official economic release reports</h3>
+   <p style={{margin:0,fontSize:12,color:"#9fb0c4",lineHeight:1.6}}>Open the source agency's full release tables, explanations and methodology from inside this workspace.</p>
+   <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(210px,1fr))",gap:9}}>
+    {[
+     ["CPI & Core CPI","https://www.bls.gov/news.release/cpi.htm","BLS · Inflation report"],
+     ["Employment Situation & Payrolls","https://www.bls.gov/news.release/empsit.htm","BLS · Jobs and unemployment"],
+     ["Wages & Real Earnings","https://www.bls.gov/news.release/realer.htm","BLS · Earnings report"],
+     ["Federal Reserve rate decisions","https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm","Federal Reserve · FOMC statements"],
+     ["Retail sales","https://www.census.gov/retail/index.html","US Census Bureau · Consumer demand"],
+     ["Industrial production & capacity","https://www.federalreserve.gov/releases/g17/","Federal Reserve · US production"],
+     ["Crude oil supply report","https://www.eia.gov/petroleum/supply/weekly/","EIA · Weekly petroleum data"]
+    ].map(([name,url,source])=><a key={name} href={url} target="_blank" rel="noreferrer" style={{display:"grid",gap:5,padding:12,border:"1px solid #2b4057",borderRadius:10,background:"#101e30",textDecoration:"none"}}><span style={{fontSize:13,fontWeight:850,color:"#dbeafe"}}>{name} ↗</span><span style={{fontSize:11,color:"#8ca3bb"}}>{source}</span></a>)}
+   </div>
+  </section>
   <section style={{background:"#0d1726",border:"1px solid #26384d",borderRadius:15,padding:15,display:"grid",gap:8}}>
    <div style={{fontWeight:850,fontSize:14}}>Data transparency</div>
    <p style={{margin:0,fontSize:12,color:"#9fb0c4",lineHeight:1.65}}>{data?.forecast_note||"Actual and previous values are sourced from official statistical agencies. Market-consensus forecasts are not supplied by these sources and will not be fabricated."}</p>
