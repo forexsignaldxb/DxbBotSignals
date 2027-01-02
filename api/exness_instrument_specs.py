@@ -179,14 +179,18 @@ def create_exness_specs_admin_router(require_admin: Callable[[str | None], str],
             "limit": "100",
         })
         rows = _private_rest("/rest/v1/exness_instrument_specs?" + query) or []
-        latest = {}
+        grouped = {symbol: [] for symbol in symbols}
         for row in rows:
             if isinstance(row, dict):
-                latest.setdefault(str(row.get("symbol", "")).upper(), row)
+                code = str(row.get("symbol", "")).upper()
+                if code in grouped:
+                    grouped[code].append(row)
         items = []
         for symbol in symbols:
-            row = latest.get(symbol)
-            enabled = bool(row and _valid_row(row, symbol))
+            candidates = grouped[symbol]
+            valid_rows = [row for row in candidates if _valid_row(row, symbol)]
+            row = valid_rows[0] if valid_rows else (candidates[0] if candidates else None)
+            enabled = bool(valid_rows)
             items.append({
                 "symbol": symbol,
                 "status": "verified_enabled" if enabled else (
