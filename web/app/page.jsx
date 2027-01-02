@@ -434,6 +434,19 @@ export default function Home() {
   const nav=[["market-watch","Market Watch"],["charts","Charts"],["live-signals","Signals"],["demo-trading","Demo Trading"],["demo-accounts","Demo Accounts"],["positions","Positions"],["forex-news","Forex News"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
   const title={fontSize:20,margin:"0 0 14px"};
   return <main className="dxb-ui" style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
+    {accountLoading&&<div className="dxb-loading-splash" role="status" aria-live="polite" aria-label="Loading DXB BOT SIGNALS trading terminal">
+      <div className="dxb-splash-orbit dxb-splash-orbit-one"></div><div className="dxb-splash-orbit dxb-splash-orbit-two"></div>
+      <div className="dxb-splash-content">
+        <div className="dxb-splash-logo">DX</div>
+        <div className="dxb-splash-brand">DXB BOT SIGNALS</div>
+        <div className="dxb-splash-title">Trading Terminal</div>
+        <div className="dxb-splash-chart" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div className="dxb-splash-status"><span className="dxb-splash-pulse"></span> SECURE WORKSPACE · LOADING</div>
+        <div className="dxb-splash-track"><span></span></div>
+        <div className="dxb-splash-caption">Restoring your private trading session</div>
+      </div>
+      <div className="dxb-splash-footer">EXNESS MARKET DATA <span>·</span> ANALYSIS <span>·</span> DEMO TRADING</div>
+    </div>}
     <header className="dxb-topbar" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
       <div><div style={{display:"flex",alignItems:"center",gap:9}}><span style={{display:"inline-grid",placeItems:"center",width:42,height:42,borderRadius:12,background:"linear-gradient(145deg,#f6d36b,#a66a16)",color:"#171006",fontWeight:1000,fontSize:17,boxShadow:"0 0 22px rgba(212,163,64,.18)"}}>DX</span><div style={{color:"#f0c45a",fontSize:12,letterSpacing:2.5,fontWeight:950}}>DXB BOT SIGNALS</div></div><h1 style={{fontSize:"clamp(22px,3vw,30px)",margin:"8px 0 4px",letterSpacing:"-.7px"}}>DXB Trading Terminal</h1><div style={muted}>EXNESS LIVE DATA · MARKET ANALYSIS · DEMO & MANUAL POSITIONS</div></div>
       {session?<div style={{display:"flex",gap:10,alignItems:"center",flexWrap:"wrap"}}><span style={muted}>{session.user.email}</span><button style={{...button,background:"#263244",color:"#e5e7eb"}} onClick={logout}>Sign out</button></div>:<span style={{border:"1px solid #334155",borderRadius:20,padding:"8px 12px",color:"#fbbf24",fontSize:12}}>PRIVATE ACCESS</span>}
