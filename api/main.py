@@ -1497,16 +1497,16 @@ app.include_router(create_exness_specs_router(require_member))
 app.include_router(create_exness_specs_admin_router(require_admin, exness_feed))
 
 
-# Owner-only Claude scenario analysis. Separate from the DXB signal engine.
-from claude_market_predictions import generate_market_prediction, ClaudePredictionError
+# Owner-only Gemini scenario analysis. Separate from the DXB signal engine.
+from gemini_market_predictions import generate_market_prediction, GeminiPredictionError
 
-class ClaudeMarketPredictionRequest(BaseModel):
+class GeminiMarketPredictionRequest(BaseModel):
     symbol: str = Field(min_length=2, max_length=16)
     timeframe: str = Field(min_length=2, max_length=4)
 
 
-@app.post("/v1/ai/claude/market-predictions")
-def claude_market_predictions(payload: ClaudeMarketPredictionRequest,
+@app.post("/v1/ai/gemini/market-predictions")
+def gemini_market_predictions(payload: GeminiMarketPredictionRequest,
                               authorization: str | None = Header(default=None)):
     require_admin(authorization)
     symbol = payload.symbol.strip().upper()
@@ -1520,6 +1520,6 @@ def claude_market_predictions(payload: ClaudeMarketPredictionRequest,
         return generate_market_prediction(symbol, timeframe, market)
     except ExnessAPIError as exc:
         raise HTTPException(exc.status_code, exc.detail)
-    except ClaudePredictionError as exc:
+    except GeminiPredictionError as exc:
         status = 503 if "not configured" in str(exc).lower() else 502
         raise HTTPException(status, str(exc))
