@@ -81,7 +81,7 @@ function Visual({variant="hero"}) {
         <path d="M48 182 C120 170 145 192 210 150 S300 166 360 125 S455 139 520 91 S620 104 708 52" fill="none" stroke="#38bdf8" strokeWidth="3"/>
         {variant==="indicators"&&<g><path d="M48 205 C145 185 220 202 300 178 S455 185 540 151 S650 155 710 132" fill="none" stroke="#fbbf24" strokeWidth="2.5" strokeDasharray="7 5"/><rect x="440" y="45" width="145" height="35" rx="8" fill="#123b36" stroke="#34d399"/><text x="512" y="67" fill="#a7f3d0" fontSize="14" textAnchor="middle">Trend + FVG zones</text></g>}
       </g>}
-      <text x="28" y="236" fill="#8ba7bf" fontSize="11" letterSpacing="2">{variant==="bridge"?"MT5 TERMINAL  →  DXB API  /  LIVE CONNECTION PATH":variant==="indicators"?"TECHNICAL ANALYSIS TOOLKIT":"MARKET STRUCTURE  /  PRICE ACTION"}</text>
+      <text x="28" y="236" fill="#8ba7bf" fontSize="11" letterSpacing="2">{variant==="bridge"?"FUTURE INTEGRATION CONCEPT  /  NOT CONNECTED":variant==="indicators"?"TECHNICAL ANALYSIS TOOLKIT":"MARKET STRUCTURE  /  PRICE ACTION"}</text>
     </svg>
   </div>;
 }
@@ -476,15 +476,43 @@ export default function Home() {
         .dxb-home-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;background:rgba(212,163,64,.12);color:#e8c66f;font-size:17px;margin-bottom:13px}
         .dxb-home-card h3{margin:0 0 7px;color:#edf3fa;font-size:13px}
         .dxb-home-card p{margin:0;color:#91a3b8;font-size:11px;line-height:1.65}
+        .dxb-home-story{position:relative;overflow:hidden;border:1px solid #263548;border-radius:19px;background:linear-gradient(145deg,#0e1928,#08111d);padding:clamp(20px,3.2vw,34px);animation:dxb-story-in .7s ease both}
+        .dxb-home-story:before{content:"";position:absolute;inset:0 auto 0 -45%;width:35%;background:linear-gradient(90deg,transparent,rgba(212,163,64,.055),transparent);transform:skewX(-18deg);animation:dxb-story-sweep 9s ease-in-out infinite;pointer-events:none}
+        .dxb-home-story-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:20px;position:relative}
+        .dxb-home-eyebrow{color:#d7b45d;font-size:10px;font-weight:900;letter-spacing:1.8px;text-transform:uppercase}
+        .dxb-home-story h3{margin:7px 0 8px;color:#f4f7fb;font-size:clamp(22px,3vw,32px);letter-spacing:-.8px;line-height:1.15}
+        .dxb-home-story p{color:#9aacc0;font-size:13px;line-height:1.75;margin:0;max-width:760px}
+        .dxb-home-benefits{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px;position:relative}
+        .dxb-home-benefit{padding:16px;border:1px solid #26384d;border-radius:13px;background:rgba(7,16,28,.72);animation:dxb-card-arrive .65s ease both}
+        .dxb-home-benefit:nth-child(2){animation-delay:.1s}.dxb-home-benefit:nth-child(3){animation-delay:.2s}.dxb-home-benefit:nth-child(4){animation-delay:.3s}.dxb-home-benefit:nth-child(5){animation-delay:.4s}.dxb-home-benefit:nth-child(6){animation-delay:.5s}
+        .dxb-home-benefit b{display:block;color:#e8d49e;font-size:13px;margin-bottom:6px}
+        .dxb-home-benefit span{display:block;color:#91a3b8;font-size:11px;line-height:1.65}
+        .dxb-home-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;position:relative}
+        .dxb-home-step{padding:15px;border:1px solid #26384d;border-radius:12px;background:#0a1421;animation:dxb-card-arrive .6s ease both}
+        .dxb-home-step:nth-child(2){animation-delay:.1s}.dxb-home-step:nth-child(3){animation-delay:.2s}.dxb-home-step:nth-child(4){animation-delay:.3s}
+        .dxb-home-step strong{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:rgba(212,163,64,.13);color:#e8c66f;font-size:12px;margin-bottom:12px}
+        .dxb-home-step b{display:block;color:#e5edf7;font-size:12px;margin-bottom:6px}
+        .dxb-home-step span{display:block;color:#91a3b8;font-size:11px;line-height:1.6}
+        .dxb-home-mt5{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,.9fr);gap:22px;align-items:center;position:relative}
+        .dxb-home-planned{display:inline-flex;align-items:center;gap:7px;border:1px solid #80652c;border-radius:30px;padding:6px 10px;color:#f1d58b;background:rgba(212,163,64,.09);font-size:9px;font-weight:900;letter-spacing:1px}
+        .dxb-home-planned:before{content:"";width:6px;height:6px;border-radius:50%;background:#e8c66f;box-shadow:0 0 10px rgba(232,198,111,.7)}
+        .dxb-home-mt5 ul{display:grid;gap:9px;padding:0;margin:16px 0 0;list-style:none}
+        .dxb-home-mt5 li{color:#a9b8c9;font-size:12px;line-height:1.55;padding-left:18px;position:relative}
+        .dxb-home-mt5 li:before{content:"→";position:absolute;left:0;color:#e8c66f}
+        .dxb-home-note{margin-top:14px;padding:11px 13px;border-left:2px solid #c49a43;background:rgba(212,163,64,.07);color:#c2cddd;font-size:11px;line-height:1.65}
+        .dxb-home-story .dxb-home-visual{transform:none;animation:none;box-shadow:none}
+        @keyframes dxb-story-in{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes dxb-story-sweep{0%,25%{left:-45%;opacity:0}45%{opacity:1}75%,100%{left:130%;opacity:0}}
         .dxb-home-bottom{display:grid;grid-template-columns:1fr auto;align-items:center;gap:18px;padding:20px 22px;border:1px solid #263548;border-radius:15px;background:#0a1421}
         .dxb-home-bottom b{color:#e8d49e;font-size:13px}
         .dxb-home-bottom p{margin:5px 0 0;color:#91a3b8;font-size:11px;line-height:1.6}
         .dxb-home-login{max-width:520px;width:100%;margin:0 auto;padding:clamp(22px,4vw,34px);scroll-margin-top:20px}
         @media(max-width:1050px){.dxb-home-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-        @media(max-width:760px){.dxb-home{margin-top:14px;gap:16px}.dxb-home-hero{grid-template-columns:minmax(0,1fr);padding:22px;border-radius:17px}.dxb-home-hero h2{font-size:clamp(34px,10vw,48px);letter-spacing:-1.5px}.dxb-home-visual{transform:none}.dxb-home-chart{height:145px}.dxb-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dxb-home-card{padding:13px}.dxb-home-bottom{grid-template-columns:1fr}.dxb-home-login{padding:22px}}
+        @media(max-width:760px){.dxb-home{margin-top:14px;gap:16px}.dxb-home-hero{grid-template-columns:minmax(0,1fr);padding:22px;border-radius:17px}.dxb-home-hero h2{font-size:clamp(34px,10vw,48px);letter-spacing:-1.5px}.dxb-home-visual{transform:none}.dxb-home-chart{height:145px}.dxb-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dxb-home-card{padding:13px}.dxb-home-bottom{grid-template-columns:1fr}.dxb-home-login{padding:22px}.dxb-home-benefits{grid-template-columns:repeat(2,minmax(0,1fr))}.dxb-home-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.dxb-home-mt5{grid-template-columns:minmax(0,1fr)}} 
+        @media(max-width:420px){.dxb-home-benefits,.dxb-home-steps{grid-template-columns:minmax(0,1fr)}.dxb-home-story-head{display:block}}
         @media(max-width:390px){.dxb-home-grid{grid-template-columns:1fr}.dxb-home-metrics{gap:5px}.dxb-home-metric{padding:8px}.dxb-home-metric b{font-size:12px}}
         @media(prefers-reduced-motion:no-preference){.dxb-home-card{transition:transform .18s ease,border-color .18s ease}.dxb-home-card:hover{transform:translateY(-3px);border-color:#8a6a32}}
-        @media(prefers-reduced-motion:reduce){.dxb-home-visual,.dxb-home-card,.dxb-home-metric,.dxb-home-visual-head span:last-child,.dxb-home-chart:after,.dxb-home-chart svg path{animation:none!important;transition:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important;opacity:1!important}.dxb-home-visual{transform:none}.dxb-home-chart:after{display:none}}
+        @media(prefers-reduced-motion:reduce){.dxb-home-visual,.dxb-home-card,.dxb-home-metric,.dxb-home-visual-head span:last-child,.dxb-home-chart:after,.dxb-home-chart svg path,.dxb-home-story,.dxb-home-story:before,.dxb-home-benefit,.dxb-home-step{animation:none!important;transition:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important;opacity:1!important;transform:none!important}.dxb-home-visual{transform:none}.dxb-home-chart:after{display:none}}
       `}</style>
       <div className="dxb-home-hero">
         <div>
@@ -506,6 +534,44 @@ export default function Home() {
         <article className="dxb-home-card"><div className="dxb-home-icon">↗</div><h3>Position tracking</h3><p>Track manually entered demo positions and their running profit or loss.</p></article>
         <article className="dxb-home-card"><div className="dxb-home-icon">▤</div><h3>Market intelligence</h3><p>Keep market context, news and workspace tools together in one terminal.</p></article>
       </div>
+      <section className="dxb-home-story">
+        <div className="dxb-home-story-head"><div><div className="dxb-home-eyebrow">Built for a clearer market view</div><h3>One private workspace. A more organised trading routine.</h3><p>DXB BOT SIGNALS brings market observation, chart review, signal analysis and manual position tracking into one focused owner terminal.</p></div></div>
+        <div className="dxb-home-benefits">
+          <div className="dxb-home-benefit"><b>See more in one place</b><span>Keep available instruments, charts and market context together instead of switching between disconnected screens.</span></div>
+          <div className="dxb-home-benefit"><b>Make analysis easier to review</b><span>Use chart timeframes and analytical signal views to study price behaviour and market conditions.</span></div>
+          <div className="dxb-home-benefit"><b>Track positions deliberately</b><span>Record demo positions manually and follow their running P/L without a virtual account balance.</span></div>
+          <div className="dxb-home-benefit"><b>Review outcomes</b><span>Keep completed signal outcomes separate from active items so history is easier to understand.</span></div>
+          <div className="dxb-home-benefit"><b>Use it across screens</b><span>Responsive layouts support desktop, tablet and mobile chart review.</span></div>
+          <div className="dxb-home-benefit"><b>Keep control with the owner</b><span>Private sign-in protects strategy settings and administration; the current feed is read-only.</span></div>
+        </div>
+      </section>
+      <section className="dxb-home-story">
+        <div className="dxb-home-story-head"><div><div className="dxb-home-eyebrow">How the workspace works</div><h3>From market data to reviewable decisions.</h3><p>A simple explanation of the current workflow — without suggesting that the platform places broker orders.</p></div></div>
+        <div className="dxb-home-steps">
+          <div className="dxb-home-step"><strong>01</strong><b>Observe</b><span>Read available Exness market data and inspect supported instruments.</span></div>
+          <div className="dxb-home-step"><strong>02</strong><b>Analyse</b><span>Review charts, timeframes and signal-analysis information in the owner workspace.</span></div>
+          <div className="dxb-home-step"><strong>03</strong><b>Track</b><span>Follow manually entered demo positions and monitor running profit or loss.</span></div>
+          <div className="dxb-home-step"><strong>04</strong><b>Learn</b><span>Review closed outcomes and market context to improve your own process.</span></div>
+        </div>
+      </section>
+      <section className="dxb-home-story">
+        <div className="dxb-home-mt5">
+          <div>
+            <span className="dxb-home-planned">FUTURE PLANNED INTEGRATION</span>
+            <div className="dxb-home-eyebrow" style={{marginTop:16}}>MetaTrader 5 · Roadmap</div>
+            <h3>Familiar MT5 tools, with a potential DXB connection.</h3>
+            <p>MetaTrader 5 integration is a future direction, not a currently active connection. If developed, it could bring a familiar trading environment alongside DXB market analysis.</p>
+            <ul>
+              <li>Potential account and platform connectivity, subject to a secure supported integration.</li>
+              <li>Compare DXB analysis with charts and tools available in the MT5 terminal.</li>
+              <li>Explore optional position-monitoring workflows and clearer trade context.</li>
+              <li>Keep any future broker execution separately controlled and disabled unless explicitly approved.</li>
+            </ul>
+            <div className="dxb-home-note">Status: planned only. No MT5 bridge is currently connected, and no MT5 account data or orders are being accessed by this website.</div>
+          </div>
+          <div><Visual variant="bridge"/></div>
+        </div>
+      </section>
       <div className="dxb-home-bottom"><div><b>Private by design. Analysis first.</b><p>Single-owner access · Exness market data is read-only · No automatic broker orders · Strategy controls remain owner-only.</p></div><span style={{color:"#e7bf62",fontSize:11,fontWeight:900,letterSpacing:1}}>DXB BOT SIGNALS</span></div>
       <section id="owner-access" className="dxb-home-login" style={{...panel}}>
         <h2 style={{...title,fontSize:25}}>Owner sign in</h2>
