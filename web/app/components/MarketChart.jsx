@@ -206,8 +206,18 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
   const [wallpaperCycleEnabled,setWallpaperCycleEnabled]=useState(true);
+  const [wallpaperPreferenceReady,setWallpaperPreferenceReady]=useState(false);
   const [wallpaperVisible,setWallpaperVisible]=useState(true);
   useEffect(()=>{
+    try{setWallpaperCycleEnabled(window.localStorage.getItem("dxb-chart-wallpaper-cycle-v1")!=="off");}catch{}
+    setWallpaperPreferenceReady(true);
+  },[]);
+  useEffect(()=>{
+    if(!wallpaperPreferenceReady)return;
+    try{window.localStorage.setItem("dxb-chart-wallpaper-cycle-v1",wallpaperCycleEnabled?"on":"off");}catch{}
+  },[wallpaperCycleEnabled,wallpaperPreferenceReady]);
+  useEffect(()=>{
+    if(!wallpaperPreferenceReady)return;
     if(!wallpaperCycleEnabled){setWallpaperVisible(false);return;}
     let timer=null;
     const showWallpaper=()=>{
@@ -219,7 +229,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     };
     showWallpaper();
     return ()=>{if(timer)clearTimeout(timer);};
-  },[wallpaperCycleEnabled]);
+  },[wallpaperCycleEnabled,wallpaperPreferenceReady]);
   const marketSessions=[
     {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
     {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
