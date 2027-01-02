@@ -338,3 +338,28 @@ body{color:var(--shell-text)!important}
   .dxb-ui:has(.dxb-chart-workspace) .dxb-chart-workspace>div:has(>div>small:first-child){order:20!important}
   .dxb-ui:has(.dxb-chart-workspace) .dxb-main-chart{order:10!important}
 }
+
+
+/* White default page canvas; keep terminal cards and chart wallpaper layers intact. */
+:root{
+  color-scheme:light;
+  --shell-bg:#ffffff;
+  --shell-text:#172334;
+}
+html,body{
+  background:#ffffff!important;
+  color:#172334!important;
+}
+body{
+  background:#ffffff!important;
+}
+.dxb-ui{
+  background:#ffffff!important;
+  color:#172334!important;
+}
+.dxb-ui>.dxb-page-content{
+  color:#172334!important;
+}
+.dxb-page-heading h2{color:#172334!important}
+.dxb-page-heading p{color:#64748b!important}
+.dxb-page-heading .dxb-kicker{color:#47749c!important}
