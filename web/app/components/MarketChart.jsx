@@ -205,17 +205,8 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
   const [isMobile,setIsMobile]=useState(false);
   const [sessionNow,setSessionNow]=useState(()=>Date.now());
   useEffect(()=>{const timer=setInterval(()=>setSessionNow(Date.now()),30000);return()=>clearInterval(timer);},[]);
-  const [wallpaperVisible,setWallpaperVisible]=useState(false);
-  const wallpaperCycleStartedAt=useRef(Date.now());
-  useEffect(()=>{
-    const update=()=>{
-      const elapsed=Date.now()-wallpaperCycleStartedAt.current;
-      setWallpaperVisible(elapsed%900000<300000);
-    };
-    update();
-    const timer=setInterval(update,500);
-    return()=>clearInterval(timer);
-  },[]);
+  // Bull/bear wallpaper cycle is paused; keep the chart background clear.
+  const wallpaperVisible=false;
   const marketSessions=[
     {name:"Sydney",zone:"Australia/Sydney",hours:"08:00–17:00",color:"#38bdf8"},
     {name:"Tokyo",zone:"Asia/Tokyo",hours:"09:00–18:00",color:"#f59e0b"},
