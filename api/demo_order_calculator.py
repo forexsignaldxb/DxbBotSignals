@@ -64,6 +64,7 @@ def calculate_demo_order_preview(
     take_profit: Decimal | int | str | None = None,
     max_risk_percent: Decimal = Decimal("5"),
     minimum_risk_reward: Decimal = Decimal("1.3"),
+    requested_volume: Decimal | int | str | None = None,
 ) -> DemoOrderPreview:
     """Size down to the nearest valid lot step; reject if even minimum lot is unsafe."""
     code = str(symbol or "").strip().upper()
@@ -108,11 +109,18 @@ def calculate_demo_order_preview(
         raise DemoOrderCalculationError("Broker volume limits or step are inconsistent.")
     budget = (equity * risk_cap / Decimal("100")).quantize(Decimal("0.01"))
     loss_per_lot = risk_distance * price_value
-    raw_volume = budget / loss_per_lot
-    stepped = (raw_volume / step).to_integral_value(rounding=ROUND_FLOOR) * step
-    volume = min(stepped, maximum)
-    if volume < minimum:
-        raise DemoOrderCalculationError("Minimum broker volume would exceed the 5% trade-risk budget.")
+    if requested_volume is None:
+        raw_volume = budget / loss_per_lot
+        stepped = (raw_volume / step).to_integral_value(rounding=ROUND_FLOOR) * step
+        volume = min(stepped, maximum)
+        if volume < minimum:
+            raise DemoOrderCalculationError("Minimum broker volume would exceed the 5% trade-risk budget.")
+    else:
+        volume = _positive(requested_volume, "Requested volume")
+        if volume < minimum or volume > maximum:
+            raise DemoOrderCalculationError("Requested volume is outside the verified broker volume limits.")
+        if (volume / step) != (volume / step).to_integral_value():
+            raise DemoOrderCalculationError("Requested volume does not match the verified broker volume step.")
     estimated_loss = (volume * loss_per_lot).quantize(Decimal("0.01"))
     margin = (volume * margin_per_lot).quantize(Decimal("0.01"))
     if estimated_loss > budget:
