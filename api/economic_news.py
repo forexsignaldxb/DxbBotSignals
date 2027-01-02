@@ -136,17 +136,24 @@ def _bls_metric(meta: dict, rows: list[dict], mode: str = "level") -> dict:
     actual = value
     change = value - prior if prior is not None else None
     unit = meta["unit"]
+    display_previous = prior
     if mode == "yoy" and len(observations) >= 13 and observations[12]["value"]:
         actual = (value / observations[12]["value"] - 1) * 100
-        change = actual
         unit = "%"
+        if len(observations) >= 14 and observations[13]["value"]:
+            display_previous = (observations[1]["value"] / observations[13]["value"] - 1) * 100
+            change = actual - display_previous
+        else:
+            display_previous = None
+            change = None
     if meta["key"] == "payrolls" and prior is not None:
         actual = value - prior
-        change = actual
+        display_previous = observations[1]["value"] - observations[2]["value"] if len(observations) > 2 else None
+        change = actual - display_previous if display_previous is not None else actual
         unit = "thousand jobs added"
     return {"key": meta["key"], "name": meta["name"], "group": meta["group"],
             "actual": round(actual, 4), "raw_value": round(value, 4),
-            "previous": round(prior, 4) if prior is not None else None,
+            "previous": round(display_previous, 4) if display_previous is not None else None,
             "change": round(change, 4) if change is not None else None,
             "period": latest["date"], "unit": unit, "source": "BLS",
             "status": "available"}
