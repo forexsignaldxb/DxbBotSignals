@@ -29,7 +29,7 @@ _BLS_SERIES = {
 }
 _FRED_SERIES = {
     "FEDFUNDS": {"key": "fed_funds", "name": "Effective federal funds rate", "unit": "%", "group": "Interest Rates"},
-    "RSXFS": {"key": "retail_sales", "name": "Retail sales (control group proxy: total retail and food services)", "unit": "USD millions", "group": "US Demand & Supply"},
+    "RSXFS": {"key": "retail_sales", "name": "Retail sales and food services", "unit": "USD millions", "group": "US Demand & Supply"},
     "INDPRO": {"key": "industrial_production", "name": "Industrial production index", "unit": "index", "group": "US Demand & Supply"},
     "BUSINV": {"key": "business_inventories", "name": "Business inventories", "unit": "USD billions", "group": "US Demand & Supply"},
     "WCESTUS1": {"key": "crude_inventories", "name": "US commercial crude oil inventories (excluding SPR)", "unit": "thousand barrels", "group": "US Demand & Supply"},
@@ -87,6 +87,7 @@ def _fred_observations(series_id: str) -> list[dict]:
             output.append({"date": date, "value": float(value)})
         except ValueError:
             continue
+    output.sort(key=lambda item: item["date"], reverse=True)
     return output
 
 
