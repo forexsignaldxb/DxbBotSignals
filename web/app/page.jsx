@@ -886,11 +886,11 @@ export default function Home() {
       {tab==="positions"&&profile?.role==="admin"&&allowed&&<ManualPositions api={API} token={session.access_token}/> }
       {tab==="charts"&&<section aria-label="Four chart workspace" style={{width:"100%",minWidth:0,display:"grid",gap:12}}>
         <div style={{...panel,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap",padding:"12px 15px"}}>
-          <div><h2 style={{margin:0,fontSize:18,color:"#f8fafc"}}>Multi-chart workspace</h2><p style={{...muted,margin:"4px 0 0"}}>Four independent chart windows · choose an Exness instrument in each window.</p></div>
+          <div><h2 style={{margin:0,fontSize:18,color:"#f8fafc"}}>Multi-chart workspace</h2><p style={{...muted,margin:"4px 0 0"}}>{chartPanels.length} chart{chartPanels.length===1?"":"s"} open · panels resize automatically as you close or add charts.</p></div>
           <button type="button" onClick={()=>setChartPanels(items=>[...items,{id:"chart-"+Date.now(),symbol:"",timeframe:"M15"}])} style={{...button,minHeight:40,padding:"9px 14px"}}>＋ Add chart</button>
         </div>
-        <div className="dxb-multi-chart-grid">
-          {chartPanels.map((chart,index)=><section key={chart.id} className="dxb-multi-chart-panel" aria-label={`Chart window ${index+1}`}>
+        <div className="dxb-multi-chart-grid" style={{gridTemplateColumns:chartPanels.length===1?"minmax(0,1fr)": "repeat(2,minmax(0,1fr))",alignItems:"stretch"}}>
+          {chartPanels.map((chart,index)=><section key={chart.id} className="dxb-multi-chart-panel" style={{gridColumn:chartPanels.length===3&&index===2?"1 / -1":undefined,minWidth:0,width:"100%",minHeight:chartPanels.length===1?"min(72vh,900px)":undefined,display:"flex",flexDirection:"column"}} aria-label={`Chart window ${index+1}`}>
             <header className="dxb-multi-chart-header">
               <div className="dxb-multi-chart-title"><span className="dxb-multi-chart-index">{index+1}</span><strong>{chart.symbol==="USOIL"?"CRUDE OIL · USOIL":chart.symbol||(["XAUUSD","BTCUSD","USOIL","EURUSD"][index]||"Choose instrument")}</strong></div>
               <button type="button" aria-label={`Close chart ${index+1}`} title="Close chart" onClick={()=>setChartPanels(items=>items.filter(item=>item.id!==chart.id))} className="dxb-multi-chart-close">×</button>
