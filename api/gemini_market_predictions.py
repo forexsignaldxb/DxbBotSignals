@@ -1,6 +1,6 @@
 """Owner-only Gemini scenario analysis over closed Exness candles. Analysis only."""
 from __future__ import annotations
-import json, math, os, threading, time, urllib.error, urllib.request
+import json, math, os, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
@@ -137,7 +137,7 @@ def generate_market_prediction(symbol,timeframe,market):
       if not math.isfinite(value): raise GeminiPredictionError("Gemini returned an invalid scenario likelihood.")
       values[key]=max(0,min(100,value))
     total=sum(values.values())
-    if total<=0 or abs(total-100)>8: raise GeminiPredictionError("Claude scenario likelihoods did not form a valid 100% distribution.")
+    if total<=0 or abs(total-100)>8: raise GeminiPredictionError("Gemini scenario likelihoods did not form a valid 100% distribution.")
     values={k:round(v*100/total,1) for k,v in values.items()}
     drift=round(100-sum(values.values()),1)
     if drift: values[max(values,key=values.get)]=round(max(values.values())+drift,1)
