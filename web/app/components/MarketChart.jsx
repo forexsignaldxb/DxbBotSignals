@@ -1022,6 +1022,46 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
         .dxb-chart-quotes b{font-size:clamp(11px,3.5vw,15px)!important;overflow-wrap:anywhere}
         .dxb-main-chart{min-height:430px!important}
       }
+      /* Responsive chart ergonomics: spacious desktop canvas, compact touch-first mobile controls. */
+      .dxb-chart-workspace{width:100%;max-width:100%;min-width:0;box-sizing:border-box}
+      .dxb-chart-toolbar{align-items:center!important;gap:9px!important;padding:11px!important}
+      .dxb-chart-toolbar>label{min-height:40px}
+      .dxb-chart-toolbar select{min-height:40px!important;max-width:100%;box-sizing:border-box}
+      .dxb-chart-toolbar button{min-height:40px!important;touch-action:manipulation}
+      .dxb-chart-toolbar [aria-label="Chart timeframe"]{min-width:0;scrollbar-width:thin}
+      .dxb-main-chart{height:clamp(500px,68vh,760px)!important;min-height:500px!important;max-height:760px}
+      .dxb-chart-workspace:not(.dxb-chart-expanded) .dxb-main-chart{flex:0 0 auto}
+      .dxb-chart-workspace .dxb-advanced-content{min-width:0}
+      .dxb-chart-workspace .dxb-advanced-content button{min-height:40px;touch-action:manipulation}
+      @media(min-width:1100px){
+        .dxb-chart-toolbar>label:first-child{flex:1 1 220px!important;max-width:320px}
+        .dxb-chart-toolbar [aria-label="Chart timeframe"]{flex:2 1 420px!important}
+      }
+      @media(max-width:760px){
+        .dxb-chart-workspace{gap:8px!important}
+        .dxb-chart-toolbar{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch!important;gap:7px!important;padding:9px!important}
+        .dxb-chart-toolbar>label:first-child{grid-column:1/-1;flex:none!important;width:100%;display:grid!important;grid-template-columns:52px minmax(0,1fr)!important}
+        .dxb-chart-toolbar [aria-label="Chart timeframe"]{grid-column:1/-1;grid-row:auto;display:flex!important;flex:initial!important;width:100%;max-width:100%!important;overflow-x:auto!important;overscroll-behavior-x:contain;padding:3px 1px 7px!important}
+        .dxb-chart-toolbar>label:not(:first-child){min-width:0;display:flex!important;justify-content:space-between;gap:5px!important}
+        .dxb-chart-toolbar>label:not(:first-child) select{min-width:0;max-width:calc(100% - 42px);padding:8px 6px!important}
+        .dxb-chart-toolbar>button{width:100%;min-width:0;padding:9px 7px!important;font-size:10px!important}
+        .dxb-chart-toolbar>span{justify-content:center;text-align:center}
+        .dxb-main-chart{height:clamp(380px,58svh,620px)!important;min-height:380px!important;max-height:620px}
+        .dxb-chart-workspace .dxb-chart-quotes{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+        .dxb-chart-workspace .dxb-chart-quotes>div:not([style*="grid-column"]){min-width:0}
+        .dxb-chart-workspace .dxb-advanced-group>summary{padding:12px!important}
+        .dxb-chart-workspace .dxb-advanced-group>summary span{max-width:46%;line-height:1.35}
+      }
+      @media(max-width:390px){
+        .dxb-chart-toolbar{grid-template-columns:minmax(0,1fr)!important}
+        .dxb-chart-toolbar>label:first-child,.dxb-chart-toolbar [aria-label="Chart timeframe"]{grid-column:1}
+        .dxb-chart-toolbar>label:not(:first-child){justify-content:flex-start}
+        .dxb-chart-toolbar>label:not(:first-child) select{flex:1;max-width:none}
+        .dxb-main-chart{height:420px!important;min-height:420px!important}
+      }
+      @media(min-width:761px) and (max-width:1099px){
+        .dxb-main-chart{height:clamp(460px,64vh,680px)!important;min-height:460px!important}
+      }
     `}</style>
 
   </div>;
