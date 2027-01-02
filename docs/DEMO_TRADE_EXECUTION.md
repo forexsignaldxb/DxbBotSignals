@@ -18,8 +18,8 @@ The migration adds atomic, service-role-only RPCs for opening and closing trades
 
 The migration is committed but must be applied to Supabase before order execution can work. Until then, the new order API remains unavailable rather than falling back to client-side or in-memory trade storage.
 
-## Remaining integration
-- Connect the terminal UI to preview, confirmation, positions, close, and history APIs.
+## UI and remaining integration
+- The React demo terminal is wired to preview, explicit confirmation, open-position close, and trade-history APIs.
 - Add persistent floating P/L refresh and a supervised position monitor for automatic SL/TP exits.
 - Add end-to-end tests against an isolated database and verify account isolation and concurrency.
 - Keep signal orders on explicit confirmation; Market Watch one-click execution stays opt-in and disabled by default.
