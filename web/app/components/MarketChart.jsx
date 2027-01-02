@@ -270,7 +270,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
       if(!indicatorPanels.rsi&&!indicatorPanels.macd){indicatorCharts.current={rsi:null,macd:null};setIndicatorChartsReady(v=>v+1);return;}
       const library=await import("lightweight-charts");
       if(!alive)return;
-      const common={layout:{background:{type:"solid",color:"#080f1b"},textColor:"#94a3b8",fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},grid:{vertLines:{color:"#162337"},horzLines:{color:"#162337"}},rightPriceScale:{borderColor:"#26384d"},timeScale:{borderColor:"#26384d",timeVisible:true,secondsVisible:false},crosshair:{mode:library.CrosshairMode?.Normal??0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}};
+      const common={layout:{background:{type:"solid",color:"#ffffff"},textColor:"#64748b",fontFamily:"Inter, system-ui, sans-serif",attributionLogo:false},grid:{vertLines:{color:"#f1f3f6"},horzLines:{color:"#f1f3f6"}},rightPriceScale:{borderColor:"#e2e6ed"},timeScale:{borderColor:"#e2e6ed",timeVisible:true,secondsVisible:false},crosshair:{mode:library.CrosshairMode?.Normal??0},handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true}};
       const mounted={rsi:null,macd:null};
       if(indicatorPanels.rsi&&rsiHost.current){
         const instance=library.createChart(rsiHost.current,{...common,width:rsiHost.current.clientWidth,height:142,rightPriceScale:{borderColor:"#26384d",scaleMargins:{top:.12,bottom:.12}}});
