@@ -15,6 +15,7 @@ from demo_accounts_api import create_demo_accounts_router
 from demo_execution_api import create_demo_execution_router
 from exness_instrument_specs import create_exness_specs_router, create_exness_specs_admin_router
 from economic_news import get_economic_news
+from economic_intelligence import analyze_news_impact
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
 SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
@@ -75,6 +76,22 @@ def health():
 def economic_news(refresh: bool = Query(default=False), authorization: str | None = Header(default=None)):
     require_member(authorization)
     return get_economic_news(force=refresh)
+
+class EconomicNewsIntelligenceRequest(BaseModel):
+    symbol: str = Field(min_length=2, max_length=32)
+    event_key: str = Field(min_length=2, max_length=32)
+    stage: str = Field(min_length=4, max_length=20)
+
+
+@app.post("/v1/economic-news/intelligence")
+def economic_news_intelligence(
+    payload: EconomicNewsIntelligenceRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_member(authorization)
+    return analyze_news_impact(
+        payload.symbol, payload.event_key, payload.stage, exness_feed, get_economic_news
+    )
 
 TD_API_KEY = os.getenv("TWELVE_DATA_API_KEY", "")
 MARKET_DATA_INTERNAL_DISPLAY_ENABLED = os.getenv("MARKET_DATA_INTERNAL_DISPLAY_ENABLED", "false").strip().lower() == "true"
