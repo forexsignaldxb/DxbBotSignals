@@ -120,7 +120,7 @@ def _call_gemini(prompt: str) -> dict[str, Any]:
     api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
     if not api_key:
         raise HTTPException(503, "Gemini AI is not configured on the API service. No analysis was generated.")
-    model = (os.getenv("GEMINI_MODEL") or "gemini-2.0-flash").strip()
+    model = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
     url = "https://generativelanguage.googleapis.com/v1beta/models/" + urllib.parse.quote(model, safe="-") + ":generateContent?key=" + urllib.parse.quote(api_key, safe="")
     payload = {
         "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -176,7 +176,7 @@ def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news
         "M15": _technical_context(m15.get("candles", []), quote),
         "H1": _technical_context(h1.get("candles", []), quote),
     }
-    news = news_provider(force=True)
+    news = news_provider(force=False)
     macro = _event_observations(event_key, news)
     # A spec lookup is advisory here; missing specifications never prevent analysis,
     # but it always blocks any claim that a prepared setup can be sized or ordered.
@@ -236,7 +236,7 @@ def analyze_news_impact(symbol: str, event_key: str, stage: str, feed: Any, news
     prepared_levels = candidates.get(setup_type) if setup_type != "WAIT" else None
     result = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "model": os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
+        "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         "symbol": symbol,
         "event_key": event_key,
         "event_name": _EVENT_CONFIG[event_key]["name"],
