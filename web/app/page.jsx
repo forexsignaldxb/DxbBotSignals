@@ -447,17 +447,32 @@ export default function Home() {
         .dxb-home-actions a{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 17px;border-radius:10px;text-decoration:none;font-size:13px;font-weight:850}
         .dxb-home-primary{background:linear-gradient(135deg,#f2d17a,#bd8c32);color:#171006;box-shadow:0 8px 24px rgba(212,163,64,.18)}
         .dxb-home-secondary{border:1px solid #3a4b60;color:#dbe6f3;background:#101c2c}
-        .dxb-home-visual{min-width:0;border:1px solid #344254;border-radius:17px;padding:14px;background:linear-gradient(145deg,rgba(15,27,43,.96),rgba(5,12,21,.98));box-shadow:0 18px 48px rgba(0,0,0,.32);transform:perspective(900px) rotateY(-4deg)}
+        .dxb-home-visual{min-width:0;border:1px solid #344254;border-radius:17px;padding:14px;background:linear-gradient(145deg,rgba(15,27,43,.96),rgba(5,12,21,.98));box-shadow:0 18px 48px rgba(0,0,0,.32);transform:perspective(900px) rotateY(-4deg);animation:dxb-visual-arrive .85s cubic-bezier(.2,.75,.25,1) both,dxb-visual-float 7s ease-in-out 1s infinite}
         .dxb-home-visual-head{display:flex;justify-content:space-between;gap:8px;align-items:center;padding:3px 2px 13px;color:#e5edf7;font-size:11px;font-weight:850}
-        .dxb-home-visual-head span:last-child{color:#6ee7b7;font-size:9px;letter-spacing:1px}
+        .dxb-home-visual-head span:last-child{color:#6ee7b7;font-size:9px;letter-spacing:1px;animation:dxb-status-glow 2.4s ease-in-out infinite}
         .dxb-home-chart{height:170px;position:relative;overflow:hidden;border:1px solid #26374b;border-radius:10px;background:repeating-linear-gradient(0deg,transparent 0 33px,rgba(148,163,184,.10) 34px),repeating-linear-gradient(90deg,transparent 0 47px,rgba(148,163,184,.08) 48px),#081321}
+        .dxb-home-chart:after{content:"";position:absolute;inset:-20% auto -20% -35%;width:22%;background:linear-gradient(90deg,transparent,rgba(110,231,183,.10),transparent);transform:skewX(-18deg);pointer-events:none;animation:dxb-chart-scan 6s ease-in-out 1.2s infinite}
         .dxb-home-chart svg{width:100%;height:100%;display:block}
+        .dxb-home-chart svg path:nth-of-type(2){stroke-dasharray:900;stroke-dashoffset:900;animation:dxb-line-draw 2.1s cubic-bezier(.2,.7,.2,1) .45s forwards}
+        .dxb-home-chart svg path:nth-of-type(1){opacity:0;animation:dxb-area-reveal 1.2s ease-out .8s forwards}
         .dxb-home-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
-        .dxb-home-metric{padding:10px;border:1px solid #26374b;border-radius:9px;background:#0b1726;min-width:0}
+        .dxb-home-metric{padding:10px;border:1px solid #26374b;border-radius:9px;background:#0b1726;min-width:0;animation:dxb-metric-rise .55s ease-out both}
+        .dxb-home-metric:nth-child(2){animation-delay:.16s}.dxb-home-metric:nth-child(3){animation-delay:.3s}
         .dxb-home-metric small{display:block;color:#8295aa;font-size:9px;letter-spacing:.7px}
         .dxb-home-metric b{display:block;color:#e5edf7;font-size:14px;margin-top:5px}
         .dxb-home-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
-        .dxb-home-card{padding:17px;border:1px solid #263548;border-radius:15px;background:linear-gradient(145deg,#101b2a,#0a121e);min-width:0}
+        .dxb-home-card{padding:17px;border:1px solid #263548;border-radius:15px;background:linear-gradient(145deg,#101b2a,#0a121e);min-width:0;animation:dxb-card-arrive .65s cubic-bezier(.2,.75,.25,1) both}
+        .dxb-home-card:nth-child(2){animation-delay:.08s}.dxb-home-card:nth-child(3){animation-delay:.16s}.dxb-home-card:nth-child(4){animation-delay:.24s}.dxb-home-card:nth-child(5){animation-delay:.32s}
+        .dxb-home-card:hover .dxb-home-icon{transform:translateY(-3px) rotate(-5deg);box-shadow:0 7px 18px rgba(212,163,64,.14)}
+        .dxb-home-icon{transition:transform .25s ease,box-shadow .25s ease}
+        @keyframes dxb-visual-arrive{from{opacity:0;transform:perspective(900px) rotateY(-4deg) translate3d(0,24px,0)}to{opacity:1;transform:perspective(900px) rotateY(-4deg) translate3d(0,0,0)}}
+        @keyframes dxb-visual-float{0%,100%{translate:0 0}50%{translate:0 -6px}}
+        @keyframes dxb-line-draw{to{stroke-dashoffset:0}}
+        @keyframes dxb-area-reveal{to{opacity:1}}
+        @keyframes dxb-chart-scan{0%,15%{left:-35%;opacity:0}30%{opacity:1}65%{left:120%;opacity:.8}80%,100%{left:120%;opacity:0}}
+        @keyframes dxb-status-glow{0%,100%{text-shadow:0 0 0 rgba(110,231,183,0)}50%{text-shadow:0 0 10px rgba(110,231,183,.75)}}
+        @keyframes dxb-metric-rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes dxb-card-arrive{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
         .dxb-home-icon{display:grid;place-items:center;width:35px;height:35px;border-radius:10px;background:rgba(212,163,64,.12);color:#e8c66f;font-size:17px;margin-bottom:13px}
         .dxb-home-card h3{margin:0 0 7px;color:#edf3fa;font-size:13px}
         .dxb-home-card p{margin:0;color:#91a3b8;font-size:11px;line-height:1.65}
@@ -469,6 +484,7 @@ export default function Home() {
         @media(max-width:760px){.dxb-home{margin-top:14px;gap:16px}.dxb-home-hero{grid-template-columns:minmax(0,1fr);padding:22px;border-radius:17px}.dxb-home-hero h2{font-size:clamp(34px,10vw,48px);letter-spacing:-1.5px}.dxb-home-visual{transform:none}.dxb-home-chart{height:145px}.dxb-home-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.dxb-home-card{padding:13px}.dxb-home-bottom{grid-template-columns:1fr}.dxb-home-login{padding:22px}}
         @media(max-width:390px){.dxb-home-grid{grid-template-columns:1fr}.dxb-home-metrics{gap:5px}.dxb-home-metric{padding:8px}.dxb-home-metric b{font-size:12px}}
         @media(prefers-reduced-motion:no-preference){.dxb-home-card{transition:transform .18s ease,border-color .18s ease}.dxb-home-card:hover{transform:translateY(-3px);border-color:#8a6a32}}
+        @media(prefers-reduced-motion:reduce){.dxb-home-visual,.dxb-home-card,.dxb-home-metric,.dxb-home-visual-head span:last-child,.dxb-home-chart:after,.dxb-home-chart svg path{animation:none!important;transition:none!important;stroke-dasharray:none!important;stroke-dashoffset:0!important;opacity:1!important}.dxb-home-visual{transform:none}.dxb-home-chart:after{display:none}}
       `}</style>
       <div className="dxb-home-hero">
         <div>
