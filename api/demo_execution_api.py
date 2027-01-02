@@ -181,7 +181,7 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         user_id = require_member(authorization)
         if x_trade_confirmation != "confirmed":
             raise HTTPException(400, "Explicit demo-order confirmation is required.")
-        preview, account, _, _ = _build_preview(payload, user_id, feed)
+        preview, account, spec_row, _quote_row = _build_preview(payload, user_id, feed)
         row = _rpc("open_demo_trade", {
             "p_user_id": user_id, "p_account_id": str(payload.account_id),
             "p_idempotency_key": idempotency_key, "p_source": payload.source,
@@ -190,6 +190,7 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
             "p_stop_loss": preview["stop_loss"], "p_take_profit": preview["take_profit"],
             "p_estimated_stop_loss": preview["estimated_stop_loss"],
             "p_margin_required": preview["margin_required"],
+            "p_price_value_per_lot": str(Decimal(str(spec_row["price_value_per_lot"]))),
             "p_specification_version": preview["specification_version"],
         })
         if not row:
@@ -229,12 +230,12 @@ def create_demo_execution_router(require_member: Callable[[str | None], str], fe
         if not rows:
             raise HTTPException(404, "Open demo trade not found.")
         trade = rows[0]
-        spec_row, _ = _spec(trade["symbol"])
+        _spec_row, _ = _spec(trade["symbol"])
         quote = _quote(feed, trade["symbol"])
         close_price = Decimal(str(quote["bid"] if trade["direction"] == "BUY" else quote["ask"]))
         entry = Decimal(str(trade["execution_entry"]))
         volume = Decimal(str(trade["volume"]))
-        value = Decimal(str(spec_row["price_value_per_lot"]))
+        value = Decimal(str(trade.get("price_value_per_lot") or _spec_row["price_value_per_lot"]))
         pnl = ((close_price - entry) if trade["direction"] == "BUY" else (entry - close_price)) * volume * value
         pnl = pnl.quantize(Decimal("0.01"))
         row = _rpc("close_demo_trade", {
