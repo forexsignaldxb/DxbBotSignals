@@ -181,3 +181,21 @@ main summary{font-weight:750}
 }
 @media(max-width:390px){main{padding-left:9px!important;padding-right:9px!important}main>header h1{font-size:21px!important}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+/* Workspace shell and three-column terminal surfaces */
+main{background:radial-gradient(ellipse at 50% -22%,rgba(20,111,226,.18),transparent 48%),radial-gradient(ellipse at 100% 18%,rgba(15,73,145,.11),transparent 32%),#050b18!important}
+main .terminal-watchlist,main .terminal-inspector,main .terminal-chart-area{
+  border:1px solid #1d3b63!important;border-radius:13px!important;
+  background:linear-gradient(165deg,#0b1a33,#071226)!important;
+  box-shadow:0 14px 34px rgba(0,0,0,.3),inset 0 1px rgba(255,255,255,.025)!important;
+}
+main .terminal-section-heading{color:#c9dcf5!important}
+main .terminal-search{background:#07152b!important;border-color:#214775!important}
+main .terminal-category{background:#102344!important;border-color:#214775!important;color:#d7e9ff!important}
+main .terminal-market-item:hover,main .terminal-market-item.selected{background:rgba(25,125,255,.16)!important;border-color:#278dff!important;color:#f4f9ff!important}
+main .terminal-market-tag{color:#8fc8ff!important;background:#102d52!important}
+main .terminal-chart-heading h2{color:#f4f8ff!important}
+main .terminal-inspector-card{border-color:#1e416e!important;background:linear-gradient(145deg,#0d2040,#09172e)!important}
+main .terminal-action{border-color:#214775!important;background:#102344!important;color:#dcecff!important}
+main .terminal-action:hover{border-color:#278dff!important;background:#12305a!important}
+main .terminal-note{border-color:#1d5a88!important;background:#0a2340!important}
