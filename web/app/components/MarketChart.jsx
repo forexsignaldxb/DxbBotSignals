@@ -974,7 +974,7 @@ export default function MarketChart({api,token,symbol,feedSymbol,timeframe,onTim
     {indicatorPanels.rsi&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#c4b5fd"}}><span>RSI · {indicatorSettings.rsiPeriod} · WILDER</span><span>{indicatorSettings.rsiUpper} / {indicatorSettings.rsiMiddle} / {indicatorSettings.rsiLower} reference levels</span></div><div ref={rsiHost} style={{height:142,width:"100%"}}/></div>}
     {indicatorPanels.macd&&<div style={{background:"#080f1b",border:"1px solid #26384d",borderRadius:10,overflow:"hidden"}}><div style={{display:"flex",justifyContent:"space-between",padding:"7px 10px",fontSize:10,fontWeight:800,color:"#7dd3fc"}}><span>MACD · {indicatorSettings.macdFast} / {indicatorSettings.macdSlow} / {indicatorSettings.macdSignal}</span><span style={{color:"#fbbf24"}}>Signal line · histogram</span></div><div ref={macdHost} style={{height:152,width:"100%"}}/></div>}
 
-    </div></details>
+    </div></div></details>
     {levels&&<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:8}}>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>AUTO DIRECTION</small><b style={{display:"block",color:levels.direction.startsWith("LONG")?"#34d399":"#fb7185"}}>{levels.direction}</b></div>
       <div style={{background:"#111827",padding:12,borderRadius:10}}><small style={{color:"#94a3b8"}}>SUGGESTED ENTRY</small><b style={{display:"block"}}>{levels.entry.toFixed(5)}</b></div>
