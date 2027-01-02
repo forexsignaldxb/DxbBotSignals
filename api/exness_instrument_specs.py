@@ -222,8 +222,8 @@ def create_exness_specs_admin_router(require_admin: Callable[[str | None], str],
                 skipped.append({"symbol": symbol, "reason": "not_in_current_tradable_account_catalogue"})
 
         candidates = []
-        requested = [symbol for symbol in requested if symbol in tradable]
-        for symbol in requested:
+        tradable_requested = [symbol for symbol in requested if symbol in tradable]
+        for symbol in tradable_requested:
             try:
                 raw = feed.instrument_conditions(symbol)
             except Exception:
