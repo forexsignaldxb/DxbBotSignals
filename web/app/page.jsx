@@ -441,7 +441,7 @@ export default function Home() {
       await load(session);
     }catch(e){bad(e);}finally{setBusy(false);}
   }
-  const nav=[["home","Home"],["charts","Trading Chart"],["market-watch","Market Watch"],["live-signals","Signals"],["ai-predictions","AI Predictions"],["demo-trading","Demo Trading"],["positions","Positions"],["demo-accounts","Demo Accounts"],["forex-news","Market News"],["settings","Settings"]].filter(([id])=>id!=="positions"||profile?.role==="admin");
+  const nav=[["home","Home"],["charts","Trading Chart"],["market-watch","Market Watch"],["live-signals","Signals"],["ai-predictions","AI Predictions"],["demo-trading","Demo Trading"],["positions","Positions"],["demo-accounts","Demo Accounts"],["forex-news","Market News"],["settings","Settings"]].filter(([id])=>(id!=="positions"||profile?.role==="admin")&&(id!=="ai-predictions"||profile?.role==="admin"));
   const title={fontSize:20,margin:"0 0 14px"};
   return <main className="dxb-ui" style={{maxWidth:1920,minHeight:"100vh",margin:"0 auto",padding:"12px clamp(8px,1.3vw,20px) 48px",color:"#f1f5f9",background:"radial-gradient(ellipse at 12% 0%,rgba(212,163,64,.10),transparent 34%),radial-gradient(ellipse at 95% 15%,rgba(16,185,129,.07),transparent 28%),#050a12"}}>
     <header className="dxb-topbar" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:14,flexWrap:"wrap",marginBottom:24,padding:"15px 18px",border:"1px solid #26384d",borderRadius:18,background:"rgba(8,15,27,.88)",backdropFilter:"blur(14px)",boxShadow:"0 12px 30px rgba(0,0,0,.2)"}}>
