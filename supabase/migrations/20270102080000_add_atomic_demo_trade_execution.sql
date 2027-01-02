@@ -71,8 +71,13 @@ begin
     where idempotency_key = p_idempotency_key;
     if found then
         if prior.user_id <> p_user_id or prior.account_id <> p_account_id
-           or prior.symbol <> p_symbol or prior.direction <> p_direction
-           or prior.volume <> p_volume then
+           or prior.source <> p_source or prior.symbol <> p_symbol
+           or prior.direction <> p_direction or prior.volume <> p_volume
+           or prior.execution_entry <> p_execution_entry
+           or prior.stop_loss <> p_stop_loss
+           or prior.take_profit is distinct from p_take_profit
+           or prior.specification_version <> p_specification_version
+           or prior.price_value_per_lot <> p_price_value_per_lot then
             raise exception 'Idempotency key was already used for different order details' using errcode = '23505';
         end if;
         return prior;
@@ -167,7 +172,8 @@ begin
     select * into prior from public.demo_trades
     where close_idempotency_key = p_idempotency_key;
     if found then
-        if prior.user_id <> p_user_id or prior.account_id <> p_account_id or prior.id <> p_trade_id then
+        if prior.user_id <> p_user_id or prior.account_id <> p_account_id or prior.id <> p_trade_id
+           or prior.close_price <> p_close_price or prior.realized_pnl <> p_realized_pnl then
             raise exception 'Close idempotency key was already used for another trade' using errcode = '23505';
         end if;
         return prior;
