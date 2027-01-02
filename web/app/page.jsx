@@ -588,6 +588,36 @@ export default function Home() {
         main table{font-variant-numeric:tabular-nums}
         main details{border:1px solid #26384d;border-radius:10px;padding:10px 12px;background:rgba(8,17,31,.55)}
         main summary{cursor:pointer;font-weight:700}
+
+        /* Mobile navigation correction: match the light terminal shell, not the legacy dark menu. */
+        @media(max-width:700px){
+          .mobile-workspace-menu{
+            background:#ffffff!important;
+            border:1px solid #dbe3ec!important;
+            border-radius:16px!important;
+            box-shadow:0 14px 34px rgba(15,23,42,.10)!important;
+          }
+          .mobile-workspace-menu button{
+            background:#f8fafc!important;
+            border:1px solid #e2e8f0!important;
+            color:#172033!important;
+            border-radius:11px!important;
+            font-weight:750!important;
+          }
+          .mobile-workspace-menu button[aria-current="page"]{
+            background:#eaf3ff!important;
+            border:1px solid #2563eb!important;
+            color:#1d4ed8!important;
+            box-shadow:inset 0 0 0 1px rgba(37,99,235,.08)!important;
+          }
+          .mobile-menu-toggle{
+            background:#ffffff!important;
+            color:#172033!important;
+            border:1px solid #d7e0ea!important;
+            box-shadow:0 4px 14px rgba(15,23,42,.06)!important;
+          }
+          .mobile-menu-toggle span{color:#64748b!important}
+        }
         main [role="status"]{line-height:1.5}
         @media(max-width:900px){
           main{padding:12px!important}
