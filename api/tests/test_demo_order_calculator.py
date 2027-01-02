@@ -58,6 +58,17 @@ class DemoOrderCalculatorTests(unittest.TestCase):
         with self.assertRaises(DemoOrderCalculationError):
             self.preview(spec=bad)
 
+    def test_accepts_manual_volume_only_when_within_risk_budget(self):
+        result = self.preview(requested_volume="0.50")
+        self.assertEqual(result.volume, Decimal("0.50"))
+        self.assertEqual(result.estimated_stop_loss, Decimal("50.00"))
+
+    def test_rejects_manual_volume_outside_broker_steps_or_risk(self):
+        with self.assertRaises(DemoOrderCalculationError):
+            self.preview(requested_volume="0.505")
+        with self.assertRaises(DemoOrderCalculationError):
+            self.preview(requested_volume="1.01")
+
 
 if __name__ == "__main__":
     unittest.main()
