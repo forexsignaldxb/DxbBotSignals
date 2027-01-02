@@ -26,8 +26,8 @@ class EconomicIntelligenceTests(unittest.TestCase):
         self.assertIn("LONG_BREAKOUT", result["candidate_levels"])
         candidate = result["candidate_levels"]["LONG_BREAKOUT"]
         self.assertAlmostEqual(candidate["target_1"] - candidate["entry"],
-                               2 * candidate["risk_distance"], places=6)
-        self.assertEqual(candidate["risk_reward"], "1:2")
+                               1.3 * candidate["risk_distance"], places=6)
+        self.assertEqual(candidate["risk_reward"], "1:1.3")
 
     def test_event_observations_do_not_invent_consensus(self):
         news = {
